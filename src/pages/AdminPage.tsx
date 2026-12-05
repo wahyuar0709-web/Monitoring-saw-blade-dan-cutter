@@ -348,7 +348,7 @@ export const AdminPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Administrasi, Impor Master & Audit
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -356,7 +356,7 @@ export const AdminPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="inline-flex rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#111B2E] p-0.5 overflow-x-auto">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs overflow-x-auto">
           {(
             [
               { id: 'import', label: 'Impor Master' },
@@ -371,7 +371,7 @@ export const AdminPage: React.FC = () => {
               onClick={() => setTab(t.id as Tab)}
               className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap cursor-pointer ${
                 tab === t.id
-                  ? 'bg-white dark:bg-[#1E2D45] text-slate-900 dark:text-amber-400'
+                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
                   : 'text-slate-500'
               }`}
             >
@@ -385,7 +385,7 @@ export const AdminPage: React.FC = () => {
       {tab === 'import' && (
         <div className="space-y-5 max-w-4xl">
           {/* Status Live + Progress */}
-          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-5 space-y-4">
+          <div className="exec-card bg-white dark:bg-[#111B2E] p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 Status Koleksi Cloud Firestore Saat Ini
@@ -413,7 +413,7 @@ export const AdminPage: React.FC = () => {
               ].map((c) => (
                 <div
                   key={c.label}
-                  className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5"
+                  className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5"
                 >
                   <div className="text-slate-500 text-[11px] truncate">{c.label}</div>
                   <div className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
@@ -434,7 +434,7 @@ export const AdminPage: React.FC = () => {
                 </div>
                 <div className="h-2 w-full rounded bg-slate-200 dark:bg-[#0B1220] overflow-hidden">
                   <div
-                    className="h-full bg-amber-500 transition-all"
+                    className="h-full bg-gradient-to-r from-cyan-500 to-blue-600 transition-all"
                     style={{
                       width: `${Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))}%`,
                     }}
@@ -445,7 +445,7 @@ export const AdminPage: React.FC = () => {
           </div>
 
           {/* Card 1: Download Excel Bersih + Impor Full Clean */}
-          <div className="rounded-lg border border-emerald-500/40 bg-white dark:bg-[#111B2E] p-6 space-y-4">
+          <div className="exec-card border-emerald-500/40 bg-white dark:bg-[#111B2E] p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <FileSpreadsheet className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
@@ -473,25 +473,25 @@ export const AdminPage: React.FC = () => {
 
             {fullInfo && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
                   <div className="text-[11px] text-slate-500">MIGRASI_ASLI</div>
                   <div className="font-mono text-sm font-semibold tabular-nums">
                     {fullInfo.summary.bySource.MIGRASI_ASLI ?? 0}
                   </div>
                 </div>
-                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
                   <div className="text-[11px] text-slate-500">MIGRASI_DILENGKAPI</div>
                   <div className="font-mono text-sm font-semibold tabular-nums text-amber-500">
                     {fullInfo.summary.bySource.MIGRASI_DILENGKAPI ?? 0}
                   </div>
                 </div>
-                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
                   <div className="text-[11px] text-slate-500">MIGRASI_REKONSTRUKSI</div>
                   <div className="font-mono text-sm font-semibold tabular-nums text-sky-500">
                     {fullInfo.summary.bySource.MIGRASI_REKONSTRUKSI ?? 0}
                   </div>
                 </div>
-                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
                   <div className="text-[11px] text-slate-500">Catatan Audit</div>
                   <div className="font-mono text-sm font-semibold tabular-nums">
                     {fullInfo.counts.auditChanges} baris
@@ -518,7 +518,7 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   disabled={Boolean(importing) || !fullInfo}
                   onClick={handleImportFullClean}
-                  className="inline-flex items-center gap-2 rounded-md bg-amber-500 px-5 py-2.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <History className="h-4 w-4" />
                   {importing === 'full'
@@ -546,7 +546,7 @@ export const AdminPage: React.FC = () => {
           </div>
 
           {/* Card 2: Opsi Alternatif — Impor Master Saja */}
-          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-4">
+          <div className="exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4">
             <div className="flex items-start gap-3">
               <Database className="h-5 w-5 text-slate-400 mt-0.5 shrink-0" />
               <div>
@@ -568,7 +568,7 @@ export const AdminPage: React.FC = () => {
                   <label
                     className={`rounded-md border p-3.5 cursor-pointer ${
                       importMode === 'ACTUAL_STATUS'
-                        ? 'border-amber-500 bg-amber-500/10'
+                        ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10'
                         : 'border-slate-200 dark:border-[#1E2D45]'
                     }`}
                   >
@@ -577,7 +577,7 @@ export const AdminPage: React.FC = () => {
                         type="radio"
                         checked={importMode === 'ACTUAL_STATUS'}
                         onChange={() => setImportMode('ACTUAL_STATUS')}
-                        className="accent-amber-500"
+                        className="accent-blue-600"
                       />
                       Status Aktual Sheet
                     </div>
@@ -590,7 +590,7 @@ export const AdminPage: React.FC = () => {
                   <label
                     className={`rounded-md border p-3.5 cursor-pointer ${
                       importMode === 'RESET_READY'
-                        ? 'border-amber-500 bg-amber-500/10'
+                        ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10'
                         : 'border-slate-200 dark:border-[#1E2D45]'
                     }`}
                   >
@@ -599,7 +599,7 @@ export const AdminPage: React.FC = () => {
                         type="radio"
                         checked={importMode === 'RESET_READY'}
                         onChange={() => setImportMode('RESET_READY')}
-                        className="accent-amber-500"
+                        className="accent-blue-600"
                       />
                       Reset Semua ke SIAP PAKAI
                     </div>
@@ -614,7 +614,7 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   disabled={Boolean(importing) || !seedInfo}
                   onClick={handleImportSeed}
-                  className="inline-flex items-center gap-2 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-amber-500 disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-blue-500 disabled:opacity-50 cursor-pointer"
                 >
                   <Database className="h-4 w-4" />
                   {importing === 'master'
@@ -635,11 +635,11 @@ export const AdminPage: React.FC = () => {
       {tab === 'settings' && (
         <form
           onSubmit={handleSaveSettings}
-          className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-5 max-w-2xl text-xs"
+          className="exec-card bg-white dark:bg-[#111B2E] p-6 space-y-5 max-w-2xl text-xs"
         >
           <div className="space-y-3">
             <h2 className="font-display text-sm font-semibold flex items-center gap-2">
-              <Shield className="h-4 w-4 text-amber-500" />
+              <Shield className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
               Feature Flags (Aktifkan Bertahap)
             </h2>
 
@@ -660,7 +660,7 @@ export const AdminPage: React.FC = () => {
                 onChange={(e) =>
                   setFormSettings({ ...formSettings, requireSpvApproval: e.target.checked })
                 }
-                className="h-4 w-4 mt-1 accent-amber-500"
+                className="h-4 w-4 mt-1 accent-blue-600"
               />
             </label>
 
@@ -681,7 +681,7 @@ export const AdminPage: React.FC = () => {
                 onChange={(e) =>
                   setFormSettings({ ...formSettings, enableOfflineQueue: e.target.checked })
                 }
-                className="h-4 w-4 mt-1 accent-amber-500"
+                className="h-4 w-4 mt-1 accent-blue-600"
               />
             </label>
           </div>
@@ -769,7 +769,7 @@ export const AdminPage: React.FC = () => {
             <button
               type="submit"
               disabled={savingSettings}
-              className="inline-flex items-center gap-2 rounded-md bg-amber-500 px-4 py-2 font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl exec-btn-primary px-4 py-2 font-semibold cursor-pointer"
             >
               <Save className="h-3.5 w-3.5" />
               {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
@@ -780,16 +780,16 @@ export const AdminPage: React.FC = () => {
 
       {/* Tab: Users & Roles */}
       {tab === 'users' && isAdmin && (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1E2D45] flex items-center justify-between text-xs">
             <span className="font-semibold flex items-center gap-2">
-              <Users className="h-4 w-4 text-amber-500" />
+              <Users className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
               Pengguna Terdaftar ({users.length})
             </span>
             <button
               type="button"
               onClick={() => fetchAllUsers().then(setUsers)}
-              className="text-slate-400 hover:text-amber-500 cursor-pointer"
+              className="text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingSub ? 'animate-spin' : ''}`} />
             </button>
@@ -852,7 +852,7 @@ export const AdminPage: React.FC = () => {
                         notify(`Status akun ${u.email} diperbarui.`, 'info');
                         setUsers(await fetchAllUsers());
                       }}
-                      className="accent-amber-500"
+                      className="accent-blue-600"
                     />
                   </td>
                 </tr>
@@ -864,7 +864,7 @@ export const AdminPage: React.FC = () => {
 
       {/* Tab: Audit Logs */}
       {tab === 'audit' && (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
               <tr>

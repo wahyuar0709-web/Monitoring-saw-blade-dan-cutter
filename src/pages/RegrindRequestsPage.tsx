@@ -108,7 +108,7 @@ export const RegrindRequestsPage: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Tiket Pengajuan Asah ({pendingCount} menunggu)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -119,7 +119,7 @@ export const RegrindRequestsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setOpenNew(true)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             Buat Tiket Tumpul
@@ -132,7 +132,7 @@ export const RegrindRequestsPage: React.FC = () => {
           Belum ada tiket pengajuan asah sejak cutover.
         </div>
       ) : (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
               <tr>
@@ -243,7 +243,7 @@ export const RegrindRequestsPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-md rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold">Buat Tiket Pengajuan Asah</h3>
@@ -330,7 +330,7 @@ export const RegrindRequestsPage: React.FC = () => {
               <button type="button" onClick={() => setOpenNew(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
-              <button type="submit" disabled={busy} className="rounded bg-amber-500 px-4 py-1.5 font-semibold text-slate-950 cursor-pointer">
+              <button type="submit" disabled={busy} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
                 {busy ? 'Mengirim...' : 'Kirim Tiket'}
               </button>
             </div>

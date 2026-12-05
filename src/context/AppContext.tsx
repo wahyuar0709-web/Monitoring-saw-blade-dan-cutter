@@ -91,7 +91,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = localStorage.getItem('bladetrack_theme');
-    return saved === 'light' ? 'light' : 'dark';
+    return saved === 'dark' ? 'dark' : 'light';
   });
 
   const [loadingData, setLoadingData] = useState(false);
@@ -169,7 +169,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchAllToolMachines(),
         fetchAllVendors(),
         fetchRegrindRequests(200),
-        fetchRegrindOrders(200),
+        fetchRegrindOrders(350),
         fetchProblemActions(200),
         fetchApprovalRequests(150),
       ]);

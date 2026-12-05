@@ -61,7 +61,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             {tab === 'machines' ? 'Monitoring Mesin' : 'Performa Vendor Asah'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -71,13 +71,13 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
           </p>
         </div>
 
-        <div className="inline-flex rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#111B2E] p-0.5">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs">
           <button
             type="button"
             onClick={() => setTab('machines')}
             className={`px-3 py-1.5 text-xs font-medium rounded cursor-pointer ${
               tab === 'machines'
-                ? 'bg-white dark:bg-[#1E2D45] text-slate-900 dark:text-amber-400'
+                ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
                 : 'text-slate-500'
             }`}
           >
@@ -88,7 +88,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
             onClick={() => setTab('vendors')}
             className={`px-3 py-1.5 text-xs font-medium rounded cursor-pointer ${
               tab === 'vendors'
-                ? 'bg-white dark:bg-[#1E2D45] text-slate-900 dark:text-amber-400'
+                ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
                 : 'text-slate-500'
             }`}
           >
@@ -109,7 +109,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
             {machineRows.map((m) => (
               <div
                 key={m.machineId}
-                className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4 flex flex-col justify-between"
+                className="exec-card bg-white dark:bg-[#111B2E] p-4 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between">
@@ -134,7 +134,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
                           <button
                             type="button"
                             onClick={() => onNavigate('scan', u.unitId)}
-                            className="font-mono text-slate-900 dark:text-slate-200 hover:text-amber-500 hover:underline cursor-pointer"
+                            className="font-mono text-slate-900 dark:text-slate-200 hover:text-blue-600 dark:hover:text-cyan-400 hover:underline cursor-pointer"
                           >
                             {u.unitId}
                           </button>
@@ -156,7 +156,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
           </div>
         </div>
       ) : (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
               <tr>

@@ -3,6 +3,8 @@ import { LogOut, ShieldAlert } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PWAInstallButton } from './PWAControls';
 
+const ICON_SRC = `${import.meta.env.BASE_URL || '/'}icon.svg`;
+
 export const LoginScreen: React.FC = () => {
   const { fbUser, profile, loginWithGoogle, logout } = useApp();
   const [busy, setBusy] = useState(false);
@@ -19,36 +21,43 @@ export const LoginScreen: React.FC = () => {
   const isPending = Boolean(fbUser && profile && (!profile.active || profile.role === 'PENDING'));
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-[#0B1220] text-slate-100 p-6">
+    <div className="min-h-screen flex flex-col justify-between exec-sidebar-bg text-white p-6">
       <div className="flex items-center justify-between max-w-5xl w-full mx-auto">
-        <div className="flex items-center gap-2.5">
-          <img src="/icon.svg" alt="BladeTrack" className="h-7 w-7 rounded" />
-          <span className="font-display text-base font-bold tracking-tight whitespace-nowrap">
-            BladeTrack
-          </span>
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-xl bg-white/10 ring-1 ring-white/15 flex items-center justify-center">
+            <img src={ICON_SRC} alt="BladeTrack" className="h-7 w-7 rounded-md" />
+          </div>
+          <div className="leading-tight">
+            <div className="font-display text-sm font-extrabold tracking-tight text-white">
+              BLADETRACK
+            </div>
+            <div className="font-display text-[10px] font-bold tracking-wider text-cyan-400">
+              TOOL DASHBOARD
+            </div>
+          </div>
         </div>
         <PWAInstallButton compact />
       </div>
 
       <main className="flex-1 flex items-center justify-center py-12">
-        <div className="w-full max-w-md rounded-lg border border-[#1E2D45] bg-[#111B2E] p-8">
+        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111B2E] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-[#1E2D45] shadow-2xl p-8">
           {isPending ? (
             <>
-              <div className="flex items-center gap-3 text-amber-400">
+              <div className="flex items-center gap-3 text-amber-500">
                 <ShieldAlert className="h-6 w-6 shrink-0" />
-                <h1 className="font-display text-xl font-bold text-slate-100">
+                <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
                   Menunggu Aktivasi Akun
                 </h1>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                Akun <span className="font-mono text-slate-100">{profile?.email}</span> sudah
+              <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                Akun <span className="font-mono font-medium text-slate-900 dark:text-white">{profile?.email}</span> sudah
                 tercatat. Hubungi <strong>Admin Sistem</strong> untuk menetapkan peran (role) dan
                 mengaktifkan akses Anda.
               </p>
               <button
                 type="button"
                 onClick={logout}
-                className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-md border border-slate-700 bg-slate-800/60 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+                className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <LogOut className="h-4 w-4" />
                 Keluar & Ganti Akun
@@ -56,29 +65,31 @@ export const LoginScreen: React.FC = () => {
             </>
           ) : (
             <>
-              <div className="flex items-center gap-3">
-                <img src="/icon.svg" alt="BladeTrack Emblem" className="h-11 w-11 rounded-md" />
+              <div className="flex items-center gap-3.5">
+                <div className="h-12 w-12 rounded-2xl bg-[#070D24] flex items-center justify-center shadow-md shrink-0">
+                  <img src={ICON_SRC} alt="BladeTrack Emblem" className="h-9 w-9 rounded-lg" />
+                </div>
                 <div>
-                  <h1 className="font-display text-xl font-bold tracking-tight text-slate-100">
+                  <h1 className="font-display text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                     Monitoring Saw Blade & Cutter
                   </h1>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Plant RDJ-01 · Warehouse Tool Control
                   </p>
                 </div>
               </div>
 
-              <p className="mt-5 text-sm leading-relaxed text-slate-300">
+              <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                 Sistem pelacakan siklus hidup alat potong berbasis <strong>Unit_ID</strong>, pemindaian
                 QR Code, Movement Log append-only, dan kontrol pengasahan vendor.
               </p>
 
-              <div className="mt-6 border-t border-[#1E2D45] pt-6">
+              <div className="mt-6 border-t border-slate-200 dark:border-[#1E2D45] pt-6">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={handleLogin}
-                  className="w-full inline-flex items-center justify-center gap-3 rounded-md bg-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 transition-colors cursor-pointer"
+                  className="w-full exec-btn-primary inline-flex items-center justify-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-60 cursor-pointer"
                 >
                   <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -100,7 +111,7 @@ export const LoginScreen: React.FC = () => {
                   </svg>
                   <span>{busy ? 'Membuka Google Sign-In...' : 'Masuk dengan Akun Google'}</span>
                 </button>
-                <p className="mt-3 text-center text-xs text-slate-400">
+                <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">
                   Gunakan akun individual untuk pencatatan audit trail yang sah.
                 </p>
               </div>
@@ -109,7 +120,7 @@ export const LoginScreen: React.FC = () => {
         </div>
       </main>
 
-      <footer className="max-w-5xl w-full mx-auto text-center text-xs text-slate-500">
+      <footer className="max-w-5xl w-full mx-auto text-center text-xs text-slate-400">
         BladeTrack · 10 Aktivitas Resmi · Cloud Firestore
       </footer>
     </div>

@@ -175,7 +175,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Tool Unit ({filtered.length})
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -206,7 +206,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
                 setNewRemark('');
                 setRegisterOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
               Registrasi Unit Baru
@@ -227,7 +227,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
               setPage(1);
             }}
             placeholder="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi..."
-            className="w-full rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
+            className="w-full rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
           />
         </div>
         <select
@@ -275,7 +275,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
       </div>
 
       {/* Table */}
-      <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-hidden">
+      <div className="exec-card bg-white dark:bg-[#111B2E] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 dark:text-slate-400">
@@ -296,7 +296,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
                         setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
                       }
                     }}
-                    className="accent-amber-500"
+                    className="accent-blue-600"
                   />
                 </th>
                 <th className="px-3 py-2.5 font-medium">Unit_ID</th>
@@ -335,14 +335,14 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
                           type="checkbox"
                           checked={selectedIds.includes(u.unitId)}
                           onChange={() => toggleSelect(u.unitId)}
-                          className="accent-amber-500"
+                          className="accent-blue-600"
                         />
                       </td>
                       <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openDetail(u)}
-                          className="hover:text-amber-500 hover:underline cursor-pointer"
+                          className="hover:text-blue-600 dark:hover:text-cyan-400 hover:underline cursor-pointer"
                         >
                           {u.unitId}
                         </button>
@@ -378,7 +378,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
                         <button
                           type="button"
                           onClick={() => openBatchQr([u.unitId])}
-                          className="text-slate-500 hover:text-amber-500 cursor-pointer"
+                          className="text-slate-500 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"
                           title="Label QR"
                         >
                           QR
@@ -386,7 +386,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
                         <button
                           type="button"
                           onClick={() => onNavigate('scan', u.unitId)}
-                          className="text-amber-600 dark:text-amber-400 hover:underline font-medium cursor-pointer"
+                          className="text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                         >
                           Transaksi
                         </button>
@@ -508,7 +508,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
                   setDetailUnit(null);
                   onNavigate('scan', id);
                 }}
-                className="flex-1 rounded-md bg-amber-500 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                className="flex-1 rounded-xl exec-btn-primary py-2 text-xs font-semibold cursor-pointer"
               >
                 Jalankan Transaksi
               </button>
@@ -554,7 +554,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={handleRegister}
-            className="w-full max-w-lg rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-4"
+            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -689,7 +689,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
               <button
                 type="submit"
                 disabled={savingNew}
-                className="rounded-md bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+                className="rounded-xl exec-btn-primary px-4 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
               >
                 {savingNew ? 'Menyimpan...' : 'Simpan & Buat QR'}
               </button>

@@ -76,7 +76,7 @@ export const QrLabelModal: React.FC<Props> = ({ items, onClose }) => {
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5" />
               Cetak Label

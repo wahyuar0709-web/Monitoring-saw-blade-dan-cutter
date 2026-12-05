@@ -147,7 +147,7 @@ export const MasterDataPage: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Master Data
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -173,7 +173,7 @@ export const MasterDataPage: React.FC = () => {
               }}
               className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap cursor-pointer ${
                 tab === t.id
-                  ? 'bg-white dark:bg-[#1E2D45] text-slate-900 dark:text-amber-400'
+                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
@@ -216,7 +216,7 @@ export const MasterDataPage: React.FC = () => {
                 active: true,
               })
             }
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah Tool
@@ -233,7 +233,7 @@ export const MasterDataPage: React.FC = () => {
                 active: true,
               })
             }
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah Mesin
@@ -252,7 +252,7 @@ export const MasterDataPage: React.FC = () => {
                 notes: '',
               })
             }
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah Vendor
@@ -262,7 +262,7 @@ export const MasterDataPage: React.FC = () => {
 
       {/* Tab: Master Tools */}
       {tab === 'tools' && (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500">
               <tr>
@@ -314,7 +314,7 @@ export const MasterDataPage: React.FC = () => {
 
       {/* Tab: Machines */}
       {tab === 'machines' && (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500">
               <tr>
@@ -360,7 +360,7 @@ export const MasterDataPage: React.FC = () => {
           {editable && (
             <form
               onSubmit={handleAddRel}
-              className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-3.5 flex flex-col sm:flex-row gap-2"
+              className="exec-card bg-white dark:bg-[#111B2E] p-3.5 flex flex-col sm:flex-row gap-2"
             >
               <select
                 required
@@ -398,13 +398,13 @@ export const MasterDataPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-md bg-amber-500 px-4 py-1.5 text-xs font-semibold text-slate-950 cursor-pointer whitespace-nowrap"
+                className="rounded-xl exec-btn-primary px-4 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 + Petakan
               </button>
             </form>
           )}
-          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+          <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500">
                 <tr>
@@ -445,7 +445,7 @@ export const MasterDataPage: React.FC = () => {
 
       {/* Tab: Vendors */}
       {tab === 'vendors' && (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500">
               <tr>
@@ -490,7 +490,7 @@ export const MasterDataPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={saveTool}
-            className="w-full max-w-lg rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold">Master Tool</h3>
@@ -592,7 +592,7 @@ export const MasterDataPage: React.FC = () => {
                     type="checkbox"
                     checked={editTool.active}
                     onChange={(e) => setEditTool({ ...editTool, active: e.target.checked })}
-                    className="accent-amber-500"
+                    className="accent-blue-600"
                   />
                   Aktif
                 </label>
@@ -602,7 +602,7 @@ export const MasterDataPage: React.FC = () => {
               <button type="button" onClick={() => setEditTool(null)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
-              <button type="submit" disabled={saving} className="rounded bg-amber-500 px-4 py-1.5 font-semibold text-slate-950 cursor-pointer">
+              <button type="submit" disabled={saving} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
                 {saving ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
@@ -614,7 +614,7 @@ export const MasterDataPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={saveMachine}
-            className="w-full max-w-md rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold">Master Mesin</h3>
@@ -653,7 +653,7 @@ export const MasterDataPage: React.FC = () => {
                 type="checkbox"
                 checked={editMachine.active}
                 onChange={(e) => setEditMachine({ ...editMachine, active: e.target.checked })}
-                className="accent-amber-500"
+                className="accent-blue-600"
               />
               Aktif
             </label>
@@ -661,7 +661,7 @@ export const MasterDataPage: React.FC = () => {
               <button type="button" onClick={() => setEditMachine(null)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
-              <button type="submit" disabled={saving} className="rounded bg-amber-500 px-4 py-1.5 font-semibold text-slate-950 cursor-pointer">
+              <button type="submit" disabled={saving} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
                 Simpan
               </button>
             </div>
@@ -673,7 +673,7 @@ export const MasterDataPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={saveVendor}
-            className="w-full max-w-md rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold">Master Vendor</h3>
@@ -735,7 +735,7 @@ export const MasterDataPage: React.FC = () => {
                 type="checkbox"
                 checked={editVendor.active}
                 onChange={(e) => setEditVendor({ ...editVendor, active: e.target.checked })}
-                className="accent-amber-500"
+                className="accent-blue-600"
               />
               Aktif (dapat dipilih saat kirim asah)
             </label>
@@ -743,7 +743,7 @@ export const MasterDataPage: React.FC = () => {
               <button type="button" onClick={() => setEditVendor(null)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
-              <button type="submit" disabled={saving} className="rounded bg-amber-500 px-4 py-1.5 font-semibold text-slate-950 cursor-pointer">
+              <button type="submit" disabled={saving} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
                 Simpan
               </button>
             </div>

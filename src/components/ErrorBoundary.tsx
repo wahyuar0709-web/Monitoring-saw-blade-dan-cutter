@@ -41,7 +41,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-5 inline-flex items-center gap-2 rounded-md bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl exec-btn-primary px-4 py-2 text-sm font-semibold cursor-pointer"
             >
               <RefreshCw className="h-4 w-4" />
               Muat Ulang

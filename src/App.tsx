@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Boxes,
@@ -41,7 +41,7 @@ import { RegrindRequestsPage } from './pages/RegrindRequestsPage';
 import { ScanPage } from './pages/ScanPage';
 import { StockStatusPage } from './pages/StockStatusPage';
 import { ToolUnitsPage } from './pages/ToolUnitsPage';
-import { ROLE_LABELS } from './types/domain';
+import { daysBetween, ROLE_LABELS } from './types/domain';
 
 type PageId =
   | 'dashboard'
@@ -60,7 +60,7 @@ type PageId =
   | 'admin';
 
 const PAGE_LABELS: Record<PageId, string> = {
-  dashboard: 'Dashboard',
+  dashboard: 'Overview',
   scan: 'Scan QR & Transaksi',
   units: 'Tool Unit',
   stock: 'Stock Status',
@@ -76,6 +76,8 @@ const PAGE_LABELS: Record<PageId, string> = {
   admin: 'Administrasi',
 };
 
+const ICON_SRC = `${import.meta.env.BASE_URL || '/'}icon.svg`;
+
 const Shell: React.FC = () => {
   const {
     authReady,
@@ -85,6 +87,7 @@ const Shell: React.FC = () => {
     theme,
     toggleTheme,
     settings,
+    toolUnits,
     regrindRequests,
     problemActions,
     approvalRequests,
@@ -103,9 +106,19 @@ const Shell: React.FC = () => {
     setMobileMenuOpen(false);
   };
 
+  const agingCount = useMemo(() => {
+    let n = 0;
+    toolUnits.forEach((u) => {
+      const d = daysBetween(u.lastEventDate) ?? 0;
+      if (u.currentStatus === 'MENUNGGU ASAH' && d > settings.waitingAgingLimitDays) n += 1;
+      if (u.currentStatus === 'DIASAH' && d > settings.vendorAgingLimitDays) n += 1;
+    });
+    return n;
+  }, [toolUnits, settings.waitingAgingLimitDays, settings.vendorAgingLimitDays]);
+
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0B1220] text-slate-300 text-xs font-mono">
+      <div className="min-h-screen flex items-center justify-center exec-sidebar-bg text-slate-200 text-xs font-mono">
         Memuat BladeTrack...
       </div>
     );
@@ -126,7 +139,7 @@ const Shell: React.FC = () => {
     {
       title: 'Operasional',
       items: [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
         { id: 'scan', label: 'Scan QR', icon: QrCode },
         { id: 'units', label: 'Tool Unit', icon: Wrench },
         { id: 'stock', label: 'Stock Status', icon: Boxes },
@@ -138,7 +151,7 @@ const Shell: React.FC = () => {
       items: [
         { id: 'requests', label: 'Tiket Asah', icon: ClipboardList, count: pendingTickets },
         { id: 'orders', label: 'Kontrol Asah', icon: Truck },
-        { id: 'machines', label: 'Mesin', icon: Cpu },
+        { id: 'machines', label: 'Mesin & Vendor', icon: Cpu },
         { id: 'problems', label: 'Problem & Action', icon: AlertTriangle, count: openProblems },
       ],
     },
@@ -164,55 +177,68 @@ const Shell: React.FC = () => {
   ];
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full">
-      <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-[#1E2D45] shrink-0">
+    <div className="flex flex-col h-full text-slate-200 select-none">
+      {/* Brand Lockup */}
+      <div className="h-16 px-5 flex items-center justify-between shrink-0">
         <button
           type="button"
           onClick={() => navigate('dashboard')}
-          className="flex items-center gap-2.5 text-left cursor-pointer"
+          className="flex items-center gap-3 text-left cursor-pointer min-w-0"
         >
-          <img src="/icon.svg" alt="BladeTrack" className="h-7 w-7 rounded" />
-          <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            BladeTrack
-          </span>
+          <div className="h-9 w-9 rounded-xl bg-white/10 ring-1 ring-white/15 flex items-center justify-center shrink-0 overflow-hidden">
+            <img src={ICON_SRC} alt="BladeTrack" className="h-7 w-7 rounded-md" />
+          </div>
+          <div className="min-w-0 leading-tight">
+            <div className="font-display text-[15px] font-extrabold tracking-tight text-white truncate">
+              BLADETRACK
+            </div>
+            <div className="font-display text-[10px] font-bold tracking-wider text-cyan-400 truncate">
+              TOOL DASHBOARD
+            </div>
+          </div>
         </button>
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="md:hidden p-1 text-slate-400"
+          className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
           aria-label="Tutup menu"
         >
           <X className="h-5 w-5" />
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+      {/* Navigation Links */}
+      <nav className="flex-1 overflow-y-auto px-3.5 py-2 space-y-4">
         {navGroups.map((g) => (
           <div key={g.title}>
-            <div className="px-2.5 mb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            <div className="px-3 mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400/80 uppercase">
               {g.title}
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {g.items.map((item) => {
                 const Icon = item.icon;
-                const active = page === item.id;
+                const active = page === item.id || (item.id === 'machines' && page === 'vendors');
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => navigate(item.id)}
-                    className={`w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all cursor-pointer ${
                       active
-                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#16233A]'
+                        ? 'exec-nav-active text-white font-semibold'
+                        : 'text-slate-300 hover:text-white hover:bg-white/[0.07]'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <Icon className="h-4 w-4 shrink-0" />
+                    <span className="flex items-center gap-3 truncate">
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.count ? (
-                      <span className="font-mono text-[11px] text-amber-500 tabular-nums">
+                      <span
+                        className={`font-mono text-[11px] font-semibold tabular-nums ${
+                          active ? 'text-white' : 'text-cyan-300'
+                        }`}
+                      >
                         {item.count}
                       </span>
                     ) : null}
@@ -224,68 +250,99 @@ const Shell: React.FC = () => {
         ))}
       </nav>
 
-      <div className="border-t border-slate-200 dark:border-[#1E2D45] p-3 space-y-2 shrink-0">
-        <div className="px-2">
-          <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-            {profile.displayName}
+      {/* Bottom Quick Status & Scan QR Card (confirmed preference) */}
+      <div className="px-3.5 pb-3 pt-1 shrink-0 space-y-3">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.06] backdrop-blur-sm p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-white">Status Cepat</span>
+            <span
+              className={`font-mono font-semibold tabular-nums ${
+                agingCount > 0 || openProblems > 0 ? 'text-amber-300' : 'text-emerald-300'
+              }`}
+            >
+              {agingCount > 0 ? `${agingCount} aging` : openProblems > 0 ? `${openProblems} problem` : 'Aman'}
+            </span>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            {ROLE_LABELS[profile.role]} · {profile.plant || 'RDJ-01'}
-          </div>
+          <p className="text-[11px] leading-snug text-slate-300/90">
+            {agingCount > 0
+              ? `${agingCount} unit melewati batas aging asah/vendor. Segera proses.`
+              : `${toolUnits.length} unit termonitor aktif di Plant ${profile.plant || 'RDJ-01'}.`}
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('scan')}
+            className="w-full exec-btn-primary rounded-xl py-2 px-3 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span>Scan QR Sekarang</span>
+          </button>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-200 dark:border-[#1E2D45] py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            {theme === 'dark' ? 'Terang' : 'Gelap'}
-          </button>
-          <button
-            type="button"
-            onClick={logout}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-200 dark:border-[#1E2D45] py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Keluar
-          </button>
+
+        {/* User Footer + Theme Toggle + Logout */}
+        <div className="border-t border-white/10 pt-2.5 space-y-2">
+          <div className="px-1.5">
+            <div className="text-xs font-semibold text-white truncate">{profile.displayName}</div>
+            <div className="text-[11px] text-slate-400 truncate">
+              {ROLE_LABELS[profile.role]} · {profile.plant || 'RDJ-01'}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-cyan-300" />}
+              <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] py-1.5 text-[11px] font-medium text-slate-200 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Keluar</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-[#0B1220] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex exec-sidebar-bg text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden md:block w-[248px] shrink-0 border-r border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0F172A] sticky top-0 h-screen">
+      <aside className="no-print hidden md:block w-[248px] shrink-0 sticky top-0 h-screen">
         {renderSidebarContent()}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="no-print fixed inset-0 z-50 md:hidden flex">
-          <div className="w-72 max-w-[85vw] bg-white dark:bg-[#0F172A] border-r border-slate-200 dark:border-[#1E2D45] h-full">
+          <div className="w-72 max-w-[85vw] exec-sidebar-bg h-full shadow-2xl">
             {renderSidebarContent()}
           </div>
           <div
-            className="flex-1 bg-black/60"
+            className="flex-1 bg-slate-950/60 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
         </div>
       )}
 
-      {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar (Clean breadcrumb + Install PWA + 1 primary CTA) */}
-        <header className="no-print sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-[#1E2D45] bg-white/95 dark:bg-[#0B1220]/95 backdrop-blur px-4 md:px-6 flex items-center justify-between gap-4">
+      {/* Main Content Curved Executive Canvas */}
+      <div className="flex-1 min-w-0 flex flex-col bg-[#F3F6FB] dark:bg-[#0B1220] md:rounded-l-[28px] md:my-2 md:mr-2 md:rounded-r-[22px] shadow-2xl overflow-x-clip exec-canvas">
+        {/* Compact Top Bar (shown cleanly on subpages & mobile) */}
+        <header className="no-print sticky top-0 z-30 h-14 border-b border-slate-200/80 dark:border-[#1E2D45] bg-white/85 dark:bg-[#0B1220]/90 backdrop-blur-md px-4 md:px-7 flex items-center justify-between gap-4 md:rounded-tl-[28px] md:rounded-tr-[22px]">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
-            <span className="md:hidden font-display text-sm font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            <img src={ICON_SRC} alt="" className="md:hidden h-6 w-6 rounded-md shrink-0" />
+            <span className="md:hidden font-display text-sm font-extrabold text-slate-900 dark:text-white whitespace-nowrap">
               BladeTrack
             </span>
-            <span className="hidden md:inline whitespace-nowrap">BladeTrack</span>
-            <span aria-hidden="true">/</span>
-            <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
+            <span className="hidden md:inline font-medium text-slate-400 whitespace-nowrap">
+              BladeTrack
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">/</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
               {PAGE_LABELS[page]}
             </span>
           </div>
@@ -295,7 +352,7 @@ const Shell: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('scan')}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="exec-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <QrCode className="h-3.5 w-3.5" />
               <span>Scan QR</span>
@@ -303,7 +360,7 @@ const Shell: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 px-4 md:px-6 py-5 pb-24 md:pb-8 max-w-[1400px] w-full mx-auto">
+        <main className="flex-1 px-4 md:px-7 py-5 pb-24 md:pb-8 max-w-[1440px] w-full mx-auto">
           {page === 'dashboard' && <DashboardPage onNavigate={navigate} />}
           {page === 'scan' && <ScanPage initialUnitId={scanUnitId} onNavigate={navigate} />}
           {page === 'units' && <ToolUnitsPage onNavigate={navigate} />}
@@ -321,10 +378,10 @@ const Shell: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation (5 touch-friendly buttons, compact height <= 56px) */}
-      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 h-14 border-t border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0F172A] grid grid-cols-5">
+      {/* Mobile Bottom Navigation (5 touch-friendly buttons, height 56px <= 15% viewport) */}
+      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 h-14 border-t border-slate-200 dark:border-[#1E2D45] bg-white/95 dark:bg-[#09122F]/95 backdrop-blur grid grid-cols-5">
         {[
-          { id: 'dashboard', label: 'Beranda', icon: LayoutDashboard },
+          { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
           { id: 'units', label: 'Unit', icon: Wrench },
           { id: 'scan', label: 'Scan', icon: QrCode, accent: true },
           { id: 'orders', label: 'Asah', icon: Truck },
@@ -336,11 +393,11 @@ const Shell: React.FC = () => {
               key={b.id}
               type="button"
               onClick={() => navigate(b.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
                 b.accent
-                  ? 'text-amber-500'
+                  ? 'text-blue-600 dark:text-cyan-400'
                   : active
-                  ? 'text-slate-900 dark:text-amber-400'
+                  ? 'text-blue-600 dark:text-cyan-400'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
@@ -352,7 +409,7 @@ const Shell: React.FC = () => {
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400"
+          className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 cursor-pointer"
         >
           <Menu className="h-4 w-4" />
           <span>Menu</span>
@@ -364,14 +421,14 @@ const Shell: React.FC = () => {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-start justify-between gap-2 rounded-md border px-3.5 py-2.5 text-xs shadow-lg ${
+            className={`pointer-events-auto flex items-start justify-between gap-2 rounded-xl border px-4 py-3 text-xs shadow-xl backdrop-blur ${
               t.type === 'success'
-                ? 'border-emerald-500/40 bg-emerald-950/95 text-emerald-100'
+                ? 'border-emerald-500/40 bg-emerald-950/95 text-emerald-50'
                 : t.type === 'error'
-                ? 'border-red-500/40 bg-red-950/95 text-red-100'
+                ? 'border-rose-500/40 bg-rose-950/95 text-rose-50'
                 : t.type === 'warning'
-                ? 'border-amber-500/40 bg-amber-950/95 text-amber-100'
-                : 'border-slate-700 bg-slate-900/95 text-slate-100'
+                ? 'border-amber-500/40 bg-amber-950/95 text-amber-50'
+                : 'border-blue-500/40 bg-[#091432]/95 text-slate-50'
             }`}
           >
             <span className="flex items-start gap-2">
@@ -382,6 +439,7 @@ const Shell: React.FC = () => {
               type="button"
               onClick={() => dismissToast(t.id)}
               className="text-white/60 hover:text-white cursor-pointer"
+              aria-label="Tutup notifikasi"
             >
               <X className="h-3.5 w-3.5" />
             </button>

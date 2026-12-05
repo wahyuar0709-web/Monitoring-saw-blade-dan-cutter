@@ -372,7 +372,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
           Scan QR & Transaksi Alat
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -383,7 +383,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Scanner + Manual Lookup */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4">
+          <div className="exec-card bg-white dark:bg-[#111B2E] p-4">
             <div className="flex items-center justify-between gap-2 mb-3">
               <span className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Pemindai Kamera QR
@@ -401,7 +401,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 <button
                   type="button"
                   onClick={() => startCamera()}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3 py-1.5 text-xs font-semibold cursor-pointer"
                 >
                   <Camera className="h-3.5 w-3.5" />
                   Aktifkan Kamera
@@ -463,7 +463,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           </div>
 
           {/* Manual Fallback */}
-          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4">
+          <div className="exec-card bg-white dark:bg-[#111B2E] p-4">
             <label className="block font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
               Input Manual Unit_ID / Ident Nr
             </label>
@@ -479,7 +479,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Contoh: AKE-SB-01-001"
-                className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+                className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
               />
               <button
                 type="submit"
@@ -492,7 +492,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             </form>
 
             {suggestions.length > 0 && (
-              <div className="mt-2 divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220]">
+              <div className="mt-2 divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220]">
                 {suggestions.map((s) => (
                   <button
                     key={s.unitId}
@@ -567,7 +567,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               </p>
             </div>
           ) : (
-            <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-5 space-y-5">
+            <div className="exec-card bg-white dark:bg-[#111B2E] p-5 space-y-5">
               {/* Unit Header */}
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-200 dark:border-[#1E2D45] pb-4">
                 <div>
@@ -632,7 +632,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                             onClick={() => setActivity(act)}
                             className={`rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                               selected
-                                ? 'border-amber-500 bg-amber-500/10 text-slate-900 dark:text-amber-300'
+                                ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-slate-900 dark:text-amber-300'
                                 : 'border-slate-200 dark:border-[#1E2D45] hover:border-slate-400 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200'
                             }`}
                           >
@@ -780,7 +780,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                                 onClick={() => setReceiptOutcome(opt.val)}
                                 className={`rounded-md border px-2.5 py-2 text-xs font-medium cursor-pointer ${
                                   receiptOutcome === opt.val
-                                    ? 'border-amber-500 bg-amber-500/10 text-amber-500'
+                                    ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-amber-500'
                                     : 'border-slate-200 dark:border-[#1E2D45] text-slate-600 dark:text-slate-300'
                                 }`}
                               >
@@ -797,7 +797,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                             type="checkbox"
                             checked={isMissingScrap}
                             onChange={(e) => setIsMissingScrap(e.target.checked)}
-                            className="rounded border-slate-400 accent-amber-500"
+                            className="rounded border-slate-400 accent-blue-600"
                           />
                           Tandai sebagai <strong>HILANG / TIDAK KEMBALI</strong> (sertakan nomor BA di keterangan)
                         </label>
@@ -852,7 +852,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                         <button
                           type="submit"
                           disabled={submitting}
-                          className="rounded-md bg-amber-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+                          className="rounded-xl exec-btn-primary px-5 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
                         >
                           Tinjau & Konfirmasi
                         </button>
@@ -869,7 +869,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
       {/* Confirmation Modal */}
       {confirmOpen && unit && activity && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6">
+          <div className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6">
             <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Konfirmasi Transaksi
             </h3>
@@ -932,7 +932,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 type="button"
                 disabled={submitting}
                 onClick={handleCommit}
-                className="rounded-md bg-amber-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+                className="rounded-xl exec-btn-primary px-5 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
               >
                 {submitting
                   ? 'Memproses...'

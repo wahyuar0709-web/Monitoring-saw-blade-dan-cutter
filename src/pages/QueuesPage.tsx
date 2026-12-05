@@ -74,7 +74,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
               Antrean Approval Warehouse SPV
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -95,7 +95,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
 
         {!settings.requireSpvApproval && (
           <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#111B2E] p-4 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
-            <ShieldCheck className="h-5 w-5 text-amber-500 shrink-0" />
+            <ShieldCheck className="h-5 w-5 text-blue-600 dark:text-cyan-400 shrink-0" />
             <span>
               Sesuai kesepakatan tahap awal, Approval SPV sedang <strong>nonaktif</strong> (operator bisa
               langsung menyimpan transaksi). Aktifkan kapan saja melalui menu{' '}
@@ -113,7 +113,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
             {approvalRequests.map((r) => (
               <div
                 key={r.requestId}
-                className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4 text-xs flex flex-col md:flex-row md:items-center justify-between gap-3"
+                className="exec-card bg-white dark:bg-[#111B2E] p-4 text-xs flex flex-col md:flex-row md:items-center justify-between gap-3"
               >
                 <div>
                   <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
@@ -212,7 +212,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Antrean Transaksi Offline (IndexedDB)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -233,7 +233,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
       </div>
 
       <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#111B2E] p-4 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
-        <WifiOff className="h-5 w-5 text-amber-500 shrink-0" />
+        <WifiOff className="h-5 w-5 text-blue-600 dark:text-cyan-400 shrink-0" />
         <span>
           Transaksi yang dibuat saat offline disimpan lokal per akun sebagai{' '}
           <span className="font-mono">PENDING_SYNC</span>. Status resmi alat{' '}
@@ -250,7 +250,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
           {offlineDrafts.map((d) => (
             <div
               key={d.id}
-              className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="exec-card bg-white dark:bg-[#111B2E] p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div>
                 <div className="font-mono font-semibold">
@@ -269,7 +269,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                     type="button"
                     disabled={!isOnline || busyId === d.id}
                     onClick={() => syncSingleDraft(d)}
-                    className="inline-flex items-center gap-1 rounded bg-amber-500 px-3 py-1.5 font-semibold text-slate-950 disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-xl exec-btn-primary px-3 py-1.5 font-semibold disabled:opacity-40 cursor-pointer"
                   >
                     <RefreshCw className={`h-3 w-3 ${busyId === d.id ? 'animate-spin' : ''}`} />
                     Sinkronkan

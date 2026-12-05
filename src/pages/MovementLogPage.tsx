@@ -74,7 +74,7 @@ export const MovementLogPage: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Movement Log ({filtered.length})
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
@@ -96,7 +96,7 @@ export const MovementLogPage: React.FC = () => {
             type="button"
             onClick={exportXlsx}
             disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             Ekspor XLSX
@@ -129,7 +129,7 @@ export const MovementLogPage: React.FC = () => {
         </select>
       </div>
 
-      <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+      <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
             <tr>

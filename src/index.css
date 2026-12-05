@@ -7,6 +7,24 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --sidebar-bg: #070D24;
+  --sidebar-bg-deep: #0B1538;
+  --canvas-bg: #F3F6FB;
+  --surface-bg: #FFFFFF;
+  --surface-border: #E5EBF4;
+  --table-head-bg: #091432;
+}
+
+.dark {
+  --sidebar-bg: #050919;
+  --sidebar-bg-deep: #09112A;
+  --canvas-bg: #0B1220;
+  --surface-bg: #111B2E;
+  --surface-border: #1E2D45;
+  --table-head-bg: #081024;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -22,7 +40,83 @@
   }
 }
 
-/* Custom subtle scrollbars for high-density industrial tables */
+/* Executive shared surface & table classes (single elevation depth) */
+.exec-card {
+  background-color: var(--surface-bg);
+  border: 1px solid var(--surface-border);
+  border-radius: 1rem;
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.045);
+}
+
+.dark .exec-card {
+  box-shadow: 0 2px 14px rgba(2, 6, 23, 0.35);
+}
+
+.exec-sidebar-bg {
+  background:
+    radial-gradient(ellipse 110% 42% at 15% 102%, rgba(56, 189, 248, 0.28) 0%, rgba(37, 99, 235, 0.26) 40%, transparent 75%),
+    radial-gradient(ellipse 80% 35% at 88% 98%, rgba(99, 102, 241, 0.26) 0%, transparent 70%),
+    linear-gradient(180deg, #070D24 0%, #09122F 68%, #0B153A 100%);
+}
+
+.exec-nav-active {
+  background: linear-gradient(90deg, #06B6D4 0%, #2563EB 100%);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+}
+
+.exec-btn-primary {
+  background: linear-gradient(90deg, #06B6D4 0%, #2563EB 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+}
+
+.exec-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.exec-btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Automatic visual uplift for tables across all operational pages */
+.exec-canvas table thead {
+  background-color: var(--table-head-bg);
+  color: #e2e8f0;
+}
+
+.exec-canvas table thead th {
+  color: #f1f5f9;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.exec-kpi-card {
+  border-radius: 1rem;
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.18);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
+}
+
+.exec-kpi-card:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.03);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exec-kpi-card,
+  .exec-btn-primary {
+    transition: none;
+  }
+  .exec-kpi-card:hover,
+  .exec-btn-primary:hover:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -33,12 +127,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
-  border-radius: 3px;
+  background: rgba(100, 116, 139, 0.32);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+  background: rgba(100, 116, 139, 0.55);
 }
 
 @media print {
@@ -51,5 +145,10 @@
   body {
     background: #ffffff !important;
     color: #000000 !important;
+  }
+  .exec-card {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    break-inside: avoid;
   }
 }

@@ -13,9 +13,9 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact }) =
       <button
         type="button"
         onClick={install}
-        className="inline-flex items-center gap-2 rounded-md border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
       >
-        <Download className="h-3.5 w-3.5 text-amber-500" />
+        <Download className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
         <span>{compact ? 'Install' : 'Install PWA'}</span>
       </button>
     );
@@ -27,15 +27,15 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact }) =
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Download className="h-3.5 w-3.5 text-amber-500" />
+          <Download className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
           <span>Install iOS</span>
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-            <div className="w-full max-w-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-6">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+            <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-6 shadow-2xl">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                   Pasang di iPhone / iPad
@@ -43,7 +43,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact }) =
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="rounded p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="rounded-lg p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                   aria-label="Tutup"
                 >
                   <X className="h-4 w-4" />
@@ -57,7 +57,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact }) =
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full rounded-md bg-amber-500 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer"
+                className="mt-5 w-full exec-btn-primary rounded-xl py-2.5 text-sm font-semibold cursor-pointer"
               >
                 Mengerti
               </button>
