@@ -112,14 +112,14 @@ export const QrLabelModal: React.FC<Props> = ({ items, onClose }) => {
                   <div className="font-mono text-sm font-semibold tracking-tight text-slate-950">
                     {it.unitId}
                   </div>
-                  <div className="mt-0.5 text-[11px] font-medium text-slate-700 truncate">
-                    {it.toolCode} {it.rack ? `· Rak ${it.rack}` : ''}
-                  </div>
                   {it.specification && (
-                    <div className="mt-0.5 font-mono text-[10px] text-slate-500 truncate">
+                    <div className="mt-0.5 font-mono text-[11px] font-bold text-slate-900 truncate">
                       {it.specification}
                     </div>
                   )}
+                  <div className="mt-0.5 text-[10px] font-medium text-slate-600 truncate">
+                    {it.toolCode} {it.rack ? `· Rak ${it.rack}` : ''}
+                  </div>
                 </div>
               </div>
             ))}

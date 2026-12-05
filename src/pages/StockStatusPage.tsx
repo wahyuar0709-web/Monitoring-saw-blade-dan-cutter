@@ -141,8 +141,8 @@ export const StockStatusPage: React.FC = () => {
           <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
             <tr>
               <th className="px-3 py-2.5 font-medium">Kode Alat</th>
+              <th className="px-3 py-2.5 font-medium">Spesifikasi / Ukuran</th>
               <th className="px-3 py-2.5 font-medium">Kategori / Rak</th>
-              <th className="px-3 py-2.5 font-medium">Spesifikasi</th>
               <th className="px-3 py-2.5 font-medium text-right">Siap</th>
               <th className="px-3 py-2.5 font-medium text-right">Dipakai</th>
               <th className="px-3 py-2.5 font-medium text-right">Tunggu</th>
@@ -160,11 +160,14 @@ export const StockStatusPage: React.FC = () => {
                 <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100">
                   {r.toolCode}
                 </td>
+                <td
+                  className="px-3 py-2 font-mono text-xs font-medium text-slate-800 dark:text-slate-100 max-w-[260px] truncate"
+                  title={r.specification}
+                >
+                  {r.specification || '—'}
+                </td>
                 <td className="px-3 py-2 text-slate-500">
                   {r.toolType} · {r.defaultRack || '—'}
-                </td>
-                <td className="px-3 py-2 font-mono text-[11px] text-slate-500 max-w-[200px] truncate">
-                  {r.specification}
                 </td>
                 <td className="px-3 py-2 font-mono text-right tabular-nums text-emerald-500 font-semibold">
                   {r.ready}

@@ -157,8 +157,13 @@ export const RegrindRequestsPage: React.FC = () => {
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <span className="font-mono text-slate-500">{r.date}</span> · {r.operatorName}
                     </td>
-                    <td className="px-3 py-2.5 font-mono whitespace-nowrap">
-                      {r.machineId} · {r.toolCode}
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {r.machineId} · {toolTypeMap[r.toolCode]?.specification || r.toolCode}
+                      </div>
+                      <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                        {r.toolCode}
+                      </div>
                     </td>
                     <td className="px-3 py-2.5">
                       <div>
@@ -277,10 +282,10 @@ export const RegrindRequestsPage: React.FC = () => {
                 onChange={(e) => setToolCode(e.target.value)}
                 className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
               >
-                <option value="">— Pilih Kode Alat —</option>
+                <option value="">— Pilih Ukuran / Kode Alat —</option>
                 {toolTypes.map((t) => (
                   <option key={t.toolCode} value={t.toolCode}>
-                    {t.toolCode} — {t.toolName}
+                    {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
                   </option>
                 ))}
               </select>

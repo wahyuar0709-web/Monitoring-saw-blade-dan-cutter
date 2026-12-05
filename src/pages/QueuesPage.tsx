@@ -110,14 +110,19 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
           </div>
         ) : (
           <div className="space-y-2.5">
-            {approvalRequests.map((r) => (
+            {approvalRequests.map((r) => {
+              const matched = toolUnits.find((u) => u.unitId === r.unitId);
+              const unitSpec = matched ? toolTypeMap[matched.toolCode]?.specification : '';
+              return (
               <div
                 key={r.requestId}
                 className="exec-card bg-white dark:bg-[#111B2E] p-4 text-xs flex flex-col md:flex-row md:items-center justify-between gap-3"
               >
                 <div>
                   <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                    {r.requestId} · {r.unitId} · <span className="text-amber-500">{r.activity}</span>
+                    {r.requestId} · {r.unitId}
+                    {unitSpec ? <span className="text-slate-500 dark:text-slate-300 font-normal"> ({unitSpec})</span> : ''} ·{' '}
+                    <span className="text-blue-700 dark:text-cyan-300">{r.activity}</span>
                   </div>
                   <div className="text-slate-500 mt-0.5">
                     Pemohon: {r.requestedByName} · Alasan: {r.reason || '—'}
@@ -201,7 +206,8 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                   </span>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -247,14 +253,19 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {offlineDrafts.map((d) => (
+          {offlineDrafts.map((d) => {
+            const matched = toolUnits.find((u) => u.unitId === d.unitId);
+            const unitSpec = matched ? toolTypeMap[matched.toolCode]?.specification : '';
+            return (
             <div
               key={d.id}
               className="exec-card bg-white dark:bg-[#111B2E] p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div>
                 <div className="font-mono font-semibold">
-                  {d.id} · {d.unitId} · <span className="text-amber-500">{d.activity}</span>
+                  {d.id} · {d.unitId}
+                  {unitSpec ? <span className="text-slate-500 dark:text-slate-300 font-normal"> ({unitSpec})</span> : ''} ·{' '}
+                  <span className="text-blue-700 dark:text-cyan-300">{d.activity}</span>
                 </div>
                 <div className="text-slate-500 mt-0.5 font-mono text-[11px]">
                   {d.eventDate} · {d.createdByName} · {d.status}
@@ -288,7 +299,8 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

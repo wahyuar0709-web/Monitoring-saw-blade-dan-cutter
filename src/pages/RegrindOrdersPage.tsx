@@ -389,12 +389,19 @@ export const RegrindOrdersPage: React.FC = () => {
                     Unit:{' '}
                     {o.unitIdsSent.map((uid, idx) => {
                       const back = (o.unitIdsReceived || []).includes(uid);
+                      const matchedUnit = toolUnits.find((x) => x.unitId === uid);
+                      const unitSpec = matchedUnit ? toolTypeMap[matchedUnit.toolCode]?.specification : '';
                       return (
-                        <span key={uid}>
+                        <span key={uid} title={unitSpec || uid}>
                           {idx > 0 ? ' · ' : ''}
                           <span className={back ? 'text-emerald-500 line-through' : 'text-slate-900 dark:text-slate-200'}>
                             {uid}
                           </span>
+                          {unitSpec && (
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {' '}({unitSpec})
+                            </span>
+                          )}
                         </span>
                       );
                     })}
@@ -644,9 +651,11 @@ export const RegrindOrdersPage: React.FC = () => {
                 .filter((id) => !(recvOrder.unitIdsReceived || []).includes(id))
                 .map((uid) => {
                   const checked = selectedToRecv.includes(uid);
+                  const matchedUnit = toolUnits.find((x) => x.unitId === uid);
+                  const unitSpec = matchedUnit ? toolTypeMap[matchedUnit.toolCode]?.specification : '';
                   return (
                     <div key={uid} className="flex items-center justify-between gap-2 px-3 py-2">
-                      <label className="flex items-center gap-2 cursor-pointer">
+                      <label className="flex items-center gap-2 cursor-pointer min-w-0">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -655,9 +664,16 @@ export const RegrindOrdersPage: React.FC = () => {
                               checked ? prev.filter((x) => x !== uid) : [...prev, uid]
                             )
                           }
-                          className="accent-blue-600"
+                          className="accent-blue-600 shrink-0"
                         />
-                        <span className="font-mono font-semibold">{uid}</span>
+                        <div className="min-w-0">
+                          <div className="font-mono font-semibold truncate">{uid}</div>
+                          {unitSpec && (
+                            <div className="font-mono text-[10px] text-slate-600 dark:text-slate-300 truncate">
+                              {unitSpec}
+                            </div>
+                          )}
+                        </div>
                       </label>
                       <select
                         disabled={!checked}

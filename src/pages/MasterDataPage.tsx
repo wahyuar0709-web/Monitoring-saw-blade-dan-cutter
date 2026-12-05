@@ -21,7 +21,9 @@ export const MasterDataPage: React.FC = () => {
   const {
     profile,
     toolTypes,
+    toolTypeMap,
     machines,
+    machineMap,
     toolMachines,
     vendors,
     refreshAll,
@@ -70,13 +72,18 @@ export const MasterDataPage: React.FC = () => {
 
   const filteredRels = useMemo(
     () =>
-      toolMachines.filter(
-        (r) =>
-          !q ||
+      toolMachines.filter((r) => {
+        if (!q) return true;
+        const sp = toolTypeMap[r.toolCode]?.specification || '';
+        const mn = machineMap[r.machineId]?.machineName || '';
+        return (
           r.toolCode.toLowerCase().includes(q) ||
-          r.machineId.toLowerCase().includes(q)
-      ),
-    [toolMachines, q]
+          r.machineId.toLowerCase().includes(q) ||
+          sp.toLowerCase().includes(q) ||
+          mn.toLowerCase().includes(q)
+        );
+      }),
+    [toolMachines, toolTypeMap, machineMap, q]
   );
 
   const saveTool = async (e: React.FormEvent) => {
@@ -288,8 +295,8 @@ export const MasterDataPage: React.FC = () => {
                   <td className="px-3 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
                     {t.toolType} · {t.material}
                   </td>
-                  <td className="px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    {t.specification}
+                  <td className="px-3 py-2 font-mono text-xs font-medium text-slate-800 dark:text-slate-100">
+                    {t.specification || '—'}
                   </td>
                   <td className="px-3 py-2 font-mono">{t.defaultRack || '—'}</td>
                   <td className="px-3 py-2 font-mono">{t.defaultVendorId || '—'}</td>
@@ -368,10 +375,10 @@ export const MasterDataPage: React.FC = () => {
                 onChange={(e) => setRelTool(e.target.value)}
                 className="rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-1.5 font-mono text-xs flex-1"
               >
-                <option value="">— Pilih Kode Alat —</option>
+                <option value="">— Pilih Ukuran / Kode Alat —</option>
                 {toolTypes.map((t) => (
                   <option key={t.toolCode} value={t.toolCode}>
-                    {t.toolCode} · {t.toolName}
+                    {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
                   </option>
                 ))}
               </select>
@@ -408,17 +415,30 @@ export const MasterDataPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium">Tool_Code</th>
-                  <th className="px-4 py-2.5 font-medium">Machine_ID</th>
+                  <th className="px-4 py-2.5 font-medium">Kode Alat / Spesifikasi</th>
+                  <th className="px-4 py-2.5 font-medium">Mesin</th>
                   <th className="px-4 py-2.5 font-medium">Catatan</th>
                   {editable && <th className="px-4 py-2.5 font-medium text-right">Hapus</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {filteredRels.map((r) => (
-                  <tr key={r.id} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
-                    <td className="px-4 py-2 font-mono font-medium">{r.toolCode}</td>
-                    <td className="px-4 py-2 font-mono">{r.machineId}</td>
+                {filteredRels.map((r) => {
+                  const sp = toolTypeMap[r.toolCode]?.specification;
+                  const mn = machineMap[r.machineId]?.machineName;
+                  return (
+                  <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-[#16233A]">
+                    <td className="px-4 py-2">
+                      <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                        {sp || r.toolCode}
+                      </div>
+                      <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                        {r.toolCode}
+                      </div>
+                    </td>
+                    <td className="px-4 py-2">
+                      <span className="font-mono font-medium">{r.machineId}</span>
+                      {mn && <span className="text-slate-500 dark:text-slate-400"> · {mn}</span>}
+                    </td>
                     <td className="px-4 py-2 text-slate-500">{r.notes || '—'}</td>
                     {editable && (
                       <td className="px-4 py-2 text-right">
@@ -436,7 +456,8 @@ export const MasterDataPage: React.FC = () => {
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

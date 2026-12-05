@@ -217,14 +217,18 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     const q = searchInput.trim().toLowerCase();
     if (!q || (unit && unit.unitId.toLowerCase() === q)) return [];
     return toolUnits
-      .filter(
-        (u) =>
+      .filter((u) => {
+        const tt = toolTypeMap[u.toolCode];
+        return (
           u.unitId.toLowerCase().includes(q) ||
           u.toolCode.toLowerCase().includes(q) ||
-          (u.identNr && u.identNr.toLowerCase().includes(q))
-      )
-      .slice(0, 6);
-  }, [searchInput, toolUnits, unit]);
+          (u.identNr && u.identNr.toLowerCase().includes(q)) ||
+          (tt?.specification && tt.specification.toLowerCase().includes(q)) ||
+          (tt?.toolName && tt.toolName.toLowerCase().includes(q))
+        );
+      })
+      .slice(0, 8);
+  }, [searchInput, toolUnits, toolTypeMap, unit]);
 
   const validActivities = useMemo(
     () => (unit ? getValidActivitiesForStatus(unit.currentStatus) : []),
@@ -465,7 +469,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           {/* Manual Fallback */}
           <div className="exec-card bg-white dark:bg-[#111B2E] p-4">
             <label className="block font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
-              Input Manual Unit_ID / Ident Nr
+              Cari Manual Unit_ID / Ukuran / Ident Nr
             </label>
             <form
               onSubmit={(e) => {
@@ -478,7 +482,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Contoh: AKE-SB-01-001"
+                placeholder="Contoh: 300x3.2 atau AKE-SB-01-001"
                 className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
               />
               <button
@@ -493,21 +497,31 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
             {suggestions.length > 0 && (
               <div className="mt-2 divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220]">
-                {suggestions.map((s) => (
-                  <button
-                    key={s.unitId}
-                    type="button"
-                    onClick={() => loadUnit(s.unitId)}
-                    className="w-full px-3 py-2 flex items-center justify-between text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
-                  >
-                    <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
-                      {s.unitId}
-                    </span>
-                    <span className={`font-mono text-[11px] ${STATUS_META[s.currentStatus].textClass}`}>
-                      {s.currentStatus}
-                    </span>
-                  </button>
-                ))}
+                {suggestions.map((s) => {
+                  const sp = toolTypeMap[s.toolCode]?.specification;
+                  return (
+                    <button
+                      key={s.unitId}
+                      type="button"
+                      onClick={() => loadUnit(s.unitId)}
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {s.unitId}
+                        </div>
+                        {sp && (
+                          <div className="font-mono text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                            {sp}
+                          </div>
+                        )}
+                      </div>
+                      <span className={`font-mono text-[11px] shrink-0 ${STATUS_META[s.currentStatus].textClass}`}>
+                        {s.currentStatus}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -574,15 +588,15 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                   <div className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
                     {unit.unitId}
                   </div>
-                  <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                    {spec?.toolName || unit.toolCode} · {spec?.toolType || 'Alat Potong'} ·{' '}
-                    {spec?.material || '—'}
-                  </div>
                   {spec?.specification && (
-                    <div className="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400">
+                    <div className="mt-0.5 font-mono text-sm font-semibold text-blue-700 dark:text-cyan-300">
                       {spec.specification}
                     </div>
                   )}
+                  <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                    {unit.toolCode} · {spec?.toolName || '—'} · {spec?.toolType || 'Alat Potong'} ·{' '}
+                    {spec?.material || '—'}
+                  </div>
                 </div>
                 <div className="sm:text-right">
                   <div className={`font-mono text-sm font-semibold ${STATUS_META[unit.currentStatus].textClass}`}>

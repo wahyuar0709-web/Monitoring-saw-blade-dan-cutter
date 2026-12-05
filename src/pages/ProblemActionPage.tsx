@@ -15,7 +15,7 @@ interface Props {
 }
 
 export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
-  const { profile, problemActions, refreshAll, notify } = useApp();
+  const { profile, problemActions, toolUnits, toolTypeMap, refreshAll, notify } = useApp();
   const operable = canOperate(profile?.role);
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ACTIVE');
@@ -157,18 +157,27 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{p.issueId}</span>
                   <span className="text-slate-400">·</span>
                   <span className="text-orange-500 font-semibold">{p.category}</span>
-                  {p.unitId && (
-                    <>
-                      <span className="text-slate-400">·</span>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('scan', p.unitId)}
-                        className="text-amber-500 hover:underline cursor-pointer"
-                      >
-                        {p.unitId}
-                      </button>
-                    </>
-                  )}
+                  {p.unitId && (() => {
+                    const matched = toolUnits.find((u) => u.unitId === p.unitId);
+                    const unitSpec = matched ? toolTypeMap[matched.toolCode]?.specification : '';
+                    return (
+                      <>
+                        <span className="text-slate-400">·</span>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('scan', p.unitId)}
+                          className="text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                        >
+                          {p.unitId}
+                        </button>
+                        {unitSpec && (
+                          <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                            ({unitSpec})
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
                   {p.orderId && (
                     <>
                       <span className="text-slate-400">·</span>

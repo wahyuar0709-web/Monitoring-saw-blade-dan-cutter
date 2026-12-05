@@ -359,7 +359,10 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
                         <span className="font-mono">{u.toolCode}</span>
                         <span className="text-slate-400"> · {tt?.toolType || '—'}</span>
                       </td>
-                      <td className="px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 max-w-[220px] truncate">
+                      <td
+                        className="px-3 py-2 font-mono text-xs font-medium text-slate-800 dark:text-slate-100 max-w-[240px] truncate"
+                        title={tt?.specification || ''}
+                      >
                         {tt?.specification || '—'}
                       </td>
                       <td className={`px-3 py-2 font-mono font-medium whitespace-nowrap ${STATUS_META[u.currentStatus].textClass}`}>
@@ -592,7 +595,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
                   <option value="">— Pilih Kode Alat —</option>
                   {toolTypes.map((t) => (
                     <option key={t.toolCode} value={t.toolCode}>
-                      {t.toolCode} — {t.toolName}
+                      {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
                     </option>
                   ))}
                 </select>

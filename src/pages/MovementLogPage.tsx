@@ -44,6 +44,7 @@ export const MovementLogPage: React.FC = () => {
       return (
         l.unitId.toLowerCase().includes(q) ||
         l.toolCode.toLowerCase().includes(q) ||
+        (l.specificationSnapshot && l.specificationSnapshot.toLowerCase().includes(q)) ||
         l.transactionId.toLowerCase().includes(q) ||
         l.pic.toLowerCase().includes(q) ||
         (l.cycleId && l.cycleId.toLowerCase().includes(q)) ||
@@ -125,7 +126,7 @@ export const MovementLogPage: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari Unit_ID, ID_Transaksi, Cycle_ID, Order_ID, PIC..."
+            placeholder="Cari Unit_ID, Kode, Ukuran/Spesifikasi, ID_Transaksi, Cycle_ID, Order_ID, PIC..."
             className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
           />
         </div>
@@ -184,7 +185,10 @@ export const MovementLogPage: React.FC = () => {
                     {l.unitId}
                   </td>
                   <td className="px-3 py-2 font-mono text-[11px] text-slate-500">{l.transactionId}</td>
-                  <td className="px-3 py-2 font-mono text-[11px] text-slate-500 max-w-[160px] truncate">
+                  <td
+                    className="px-3 py-2 font-mono text-xs font-medium text-slate-800 dark:text-slate-100 max-w-[200px] truncate"
+                    title={l.specificationSnapshot || ''}
+                  >
                     {l.specificationSnapshot || '—'}
                   </td>
                   <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{l.machineName || '—'}</td>

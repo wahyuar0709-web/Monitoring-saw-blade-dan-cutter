@@ -213,11 +213,14 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       .filter((r) => r.active > 0)
       .map((r) => {
         const mappedMachines = machinesByToolCode[r.toolCode] || [];
+        const tt = toolTypeMap[r.toolCode];
         const readiness = r.active > 0 ? Math.round((r.ready / r.active) * 100) : 0;
         const level: 'KRITIS' | 'TIPIS' | 'AMAN' =
           r.ready === 0 ? 'KRITIS' : r.ready <= minSafe ? 'TIPIS' : 'AMAN';
         return {
           ...r,
+          specification: tt?.specification || '',
+          toolName: tt?.toolName || '',
           readiness,
           regrindCycle: r.waiting + r.vendor,
           level,
@@ -232,7 +235,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         if (b.used !== a.used) return b.used - a.used;
         return b.active - a.active;
       });
-  }, [filteredUnits, machinesByToolCode, settings.minSafetyStock]);
+  }, [filteredUnits, machinesByToolCode, settings.minSafetyStock, toolTypeMap]);
 
   const stockoutSkuCount = useMemo(
     () => skuHealthList.filter((s) => s.level === 'KRITIS').length,
@@ -394,7 +397,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const skuBarData = useMemo(() => {
     return skuHealthList.slice(0, 5).map((s) => ({
       name: s.toolCode.length > 10 ? s.toolCode.slice(-9) : s.toolCode,
-      fullName: s.toolCode,
+      fullName: s.specification ? `${s.toolCode} · ${s.specification}` : s.toolCode,
       readiness: s.readiness,
       ready: s.ready,
       total: s.active,
@@ -453,8 +456,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       isFallback: risky.length === 0 && source.length > 0,
       items: source.map((s) => ({
         id: s.toolCode,
-        label: s.toolCode,
-        sub: `${s.used} mesin · ${s.regrindCycle} asah${s.machineCount > 0 ? ` · ${s.machineCount} msn` : ''}`,
+        label: s.specification || s.toolCode,
+        sub: `${s.toolCode} · ${s.used} msn · ${s.regrindCycle} asah`,
         metric: `${s.ready} siap`,
         tone:
           s.level === 'KRITIS'
@@ -470,26 +473,32 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
   const topAgingList = useMemo(() => {
     const combined = [
-      ...agingAlerts.waitingOverdue.map((u) => ({
-        id: u.unitId,
-        label: u.unitId,
-        sub: `${u.toolCode} · Tunggu Asah (> ${settings.waitingAgingLimitDays} hr)`,
-        metric: `${u.days} hr`,
-        tone: 'text-amber-600 dark:text-amber-400',
-        page: 'scan',
-        unitId: u.unitId,
-        sort: u.days,
-      })),
-      ...agingAlerts.vendorOverdue.map((u) => ({
-        id: u.unitId,
-        label: u.unitId,
-        sub: `${u.toolCode} · ${u.vendorId || 'Vendor'} (SLA ${u.slaDays} hr)`,
-        metric: `${u.days} hr`,
-        tone: 'text-rose-600 dark:text-rose-400',
-        page: 'scan',
-        unitId: u.unitId,
-        sort: u.days,
-      })),
+      ...agingAlerts.waitingOverdue.map((u) => {
+        const sp = toolTypeMap[u.toolCode]?.specification;
+        return {
+          id: u.unitId,
+          label: u.unitId,
+          sub: `${sp ? `${sp} · ` : ''}${u.toolCode} · Tunggu Asah`,
+          metric: `${u.days} hr`,
+          tone: 'text-amber-600 dark:text-amber-400',
+          page: 'scan',
+          unitId: u.unitId,
+          sort: u.days,
+        };
+      }),
+      ...agingAlerts.vendorOverdue.map((u) => {
+        const sp = toolTypeMap[u.toolCode]?.specification;
+        return {
+          id: u.unitId,
+          label: u.unitId,
+          sub: `${sp ? `${sp} · ` : ''}${u.vendorId || 'Vendor'} (SLA ${u.slaDays} hr)`,
+          metric: `${u.days} hr`,
+          tone: 'text-rose-600 dark:text-rose-400',
+          page: 'scan',
+          unitId: u.unitId,
+          sort: u.days,
+        };
+      }),
     ];
     if (combined.length > 0) {
       return {
@@ -504,17 +513,20 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         .slice()
         .sort((a, b) => b.regrindCount - a.regrindCount)
         .slice(0, 5)
-        .map((u) => ({
-          id: u.unitId,
-          label: u.unitId,
-          sub: `${u.toolCode} · ${u.currentStatus}`,
-          metric: `RG ${u.regrindCount}x`,
-          tone: 'text-slate-600 dark:text-slate-300',
-          page: 'scan',
-          unitId: u.unitId,
-        })),
+        .map((u) => {
+          const sp = toolTypeMap[u.toolCode]?.specification;
+          return {
+            id: u.unitId,
+            label: u.unitId,
+            sub: `${sp ? `${sp} · ` : ''}${u.toolCode} · ${u.currentStatus}`,
+            metric: `RG ${u.regrindCount}x`,
+            tone: 'text-slate-600 dark:text-slate-300',
+            page: 'scan',
+            unitId: u.unitId,
+          };
+        }),
     };
-  }, [agingAlerts, filteredUnits, settings.waitingAgingLimitDays]);
+  }, [agingAlerts, filteredUnits, toolTypeMap]);
 
   const topMachineList = useMemo(() => {
     const mc: Record<string, number> = {};
@@ -1232,7 +1244,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#091432] text-white">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">KODE ALAT</th>
+                    <th className="px-4 py-3 font-semibold">KODE / SPESIFIKASI (UKURAN)</th>
                     <th className="px-3 py-3 font-semibold text-right">AKTIF</th>
                     <th className="px-3 py-3 font-semibold text-right">SIAP</th>
                     <th className="px-3 py-3 font-semibold text-right">MESIN</th>
@@ -1253,10 +1265,15 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                       <tr
                         key={s.toolCode}
                         onClick={() => onNavigate('stock')}
-                        className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
+                        className="hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
                       >
-                        <td className="px-4 py-2.5 font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                          {s.toolCode}
+                        <td className="px-4 py-2 max-w-[260px]" title={`${s.toolCode}${s.specification ? ` — ${s.specification}` : ''}`}>
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {s.specification || s.toolCode}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {s.toolCode}{s.toolName ? ` · ${s.toolName}` : ''}
+                          </div>
                         </td>
                         <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
                           {s.active}
