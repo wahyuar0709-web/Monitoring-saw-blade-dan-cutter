@@ -1,10 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   PackageCheck,
+  Pencil,
   Plus,
+  Search,
   Send,
   X,
 } from 'lucide-react';
@@ -23,7 +27,15 @@ import {
   type RegrindOrder,
 } from '../types/domain';
 
-export const RegrindOrdersPage: React.FC = () => {
+type OrderFilterMode = 'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI';
+
+interface Props {
+  initialFilter?: OrderFilterMode;
+}
+
+const PAGE_SIZE = 20;
+
+export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const {
     profile,
     vendors,
@@ -36,9 +48,33 @@ export const RegrindOrdersPage: React.FC = () => {
   } = useApp();
 
   const operable = canOperate(profile?.role);
+  const canEditDocs =
+    operable || profile?.role === 'EXIM' || profile?.role === 'PURCHASING';
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
 
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'SELESAI'>('ALL');
+  const unitMap = useMemo(() => {
+    const m: Record<string, { toolCode: string; spec: string }> = {};
+    toolUnits.forEach((u) => {
+      m[u.unitId] = {
+        toolCode: u.toolCode,
+        spec: toolTypeMap[u.toolCode]?.specification || '',
+      };
+    });
+    return m;
+  }, [toolUnits, toolTypeMap]);
+
+  const [statusFilter, setStatusFilter] = useState<OrderFilterMode>(initialFilter ?? 'ALL');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    if (initialFilter !== undefined) {
+      setStatusFilter(initialFilter);
+      setPage(1);
+    }
+  }, [initialFilter]);
+
+  // Create modal
   const [createOpen, setCreateOpen] = useState(false);
   const [vendorId, setVendorId] = useState('');
   const [tglPr, setTglPr] = useState(todayISO());
@@ -50,8 +86,23 @@ export const RegrindOrdersPage: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Edit BC / SJ / Biaya metadata modal
+  const [editOrder, setEditOrder] = useState<RegrindOrder | null>(null);
+  const [editTglPr, setEditTglPr] = useState('');
+  const [editBcType, setEditBcType] = useState('Non-BC');
+  const [editNoBc, setEditNoBc] = useState('');
+  const [editTglBc, setEditTglBc] = useState('');
+  const [editNoSj, setEditNoSj] = useState('');
+  const [editTotalCost, setEditTotalCost] = useState('0');
+  const [editNotes, setEditNotes] = useState('');
+
+  // Discrepancy confirmation modal
+  const [discOrder, setDiscOrder] = useState<RegrindOrder | null>(null);
+  const [discNote, setDiscNote] = useState('');
+
   // Send modal
   const [sendOrder, setSendOrder] = useState<RegrindOrder | null>(null);
+  const [sendSearch, setSendSearch] = useState('');
   const [selectedToSend, setSelectedToSend] = useState<string[]>([]);
   const [sendDate, setSendDate] = useState(todayISO());
 
@@ -67,13 +118,100 @@ export const RegrindOrdersPage: React.FC = () => {
     [toolUnits]
   );
 
-  const filteredOrders = useMemo(() => {
-    return regrindOrders.filter((o) => {
-      if (statusFilter === 'OPEN') return o.status !== 'SELESAI';
-      if (statusFilter === 'SELESAI') return o.status === 'SELESAI';
-      return true;
+  const filteredWaitingUnits = useMemo(() => {
+    const q = sendSearch.trim().toLowerCase();
+    if (!q) return waitingUnits;
+    return waitingUnits.filter((u) => {
+      const sp = toolTypeMap[u.toolCode]?.specification || '';
+      return (
+        u.unitId.toLowerCase().includes(q) ||
+        u.toolCode.toLowerCase().includes(q) ||
+        sp.toLowerCase().includes(q)
+      );
     });
-  }, [regrindOrders, statusFilter]);
+  }, [waitingUnits, sendSearch, toolTypeMap]);
+
+  const complianceCount = useMemo(
+    () =>
+      regrindOrders.filter(
+        (o) =>
+          o.status === 'PARSIAL' ||
+          o.status === 'DISCREPANCY' ||
+          (o.status === 'DI_VENDOR' && !String(o.noBc || '').trim())
+      ).length,
+    [regrindOrders]
+  );
+
+  const filteredOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return regrindOrders.filter((o) => {
+      if (statusFilter === 'OPEN' && o.status === 'SELESAI') return false;
+      if (statusFilter === 'SELESAI' && o.status !== 'SELESAI') return false;
+      if (statusFilter === 'COMPLIANCE') {
+        const isFlagged =
+          o.status === 'PARSIAL' ||
+          o.status === 'DISCREPANCY' ||
+          (o.status === 'DI_VENDOR' && !String(o.noBc || '').trim());
+        if (!isFlagged) return false;
+      }
+      if (!q) return true;
+      const matchUnit = (o.unitIdsSent || []).some((uid) => {
+        const info = unitMap[uid];
+        return (
+          uid.toLowerCase().includes(q) ||
+          (info?.toolCode && info.toolCode.toLowerCase().includes(q)) ||
+          (info?.spec && info.spec.toLowerCase().includes(q))
+        );
+      });
+      return (
+        o.orderId.toLowerCase().includes(q) ||
+        o.vendorId.toLowerCase().includes(q) ||
+        o.vendorName.toLowerCase().includes(q) ||
+        (o.noBc && o.noBc.toLowerCase().includes(q)) ||
+        (o.noSj && o.noSj.toLowerCase().includes(q)) ||
+        matchUnit
+      );
+    });
+  }, [regrindOrders, statusFilter, search, unitMap]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageOrders = filteredOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  const openEditMeta = (o: RegrindOrder) => {
+    setEditOrder(o);
+    setEditTglPr(o.tglPr || '');
+    setEditBcType(o.bcType || 'Non-BC');
+    setEditNoBc(o.noBc || '');
+    setEditTglBc(o.tglBc || '');
+    setEditNoSj(o.noSj || '');
+    setEditTotalCost(String(o.totalCost || 0));
+    setEditNotes(o.notes || '');
+  };
+
+  const handleSaveEditMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editOrder || busy) return;
+    setBusy(true);
+    try {
+      await updateRegrindOrderMeta(editOrder.orderId, {
+        tglPr: editTglPr,
+        bcType: editBcType,
+        noBc: editNoBc.trim(),
+        tglBc: editTglBc,
+        noSj: editNoSj.trim(),
+        totalCost: Number(editTotalCost) || 0,
+        notes: editNotes.trim(),
+      });
+      notify(`Dokumen order ${editOrder.orderId} diperbarui.`, 'success');
+      setEditOrder(null);
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui dokumen order.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +247,7 @@ export const RegrindOrdersPage: React.FC = () => {
   };
 
   const handleBatchSend = async () => {
-    if (!sendOrder || selectedToSend.length === 0) return;
+    if (!sendOrder || selectedToSend.length === 0 || busy) return;
     setBusy(true);
     let ok = 0;
     try {
@@ -130,6 +268,7 @@ export const RegrindOrdersPage: React.FC = () => {
       notify(`${ok} unit dikirim pada order ${sendOrder.orderId}.`, 'success');
       setSendOrder(null);
       setSelectedToSend([]);
+      setSendSearch('');
       await refreshAll();
     } catch (err) {
       notify(`Berhasil ${ok} unit. Error: ${err instanceof Error ? err.message : err}`, 'error');
@@ -140,7 +279,7 @@ export const RegrindOrdersPage: React.FC = () => {
   };
 
   const handlePartialReceive = async () => {
-    if (!recvOrder || selectedToRecv.length === 0) return;
+    if (!recvOrder || selectedToRecv.length === 0 || busy) return;
     setBusy(true);
     let ok = 0;
     try {
@@ -173,20 +312,33 @@ export const RegrindOrdersPage: React.FC = () => {
     }
   };
 
-  const flagDiscrepancy = async (o: RegrindOrder) => {
-    const missing = (o.unitIdsSent || []).filter((u) => !(o.unitIdsReceived || []).includes(u));
-    await updateRegrindOrderMeta(o.orderId, { status: 'DISCREPANCY' });
-    await createProblemAction({
-      orderId: o.orderId,
-      unitId: missing[0] || '',
-      category: 'DISCREPANCY',
-      description: `Selisih Qty Order ${o.orderId}: kirim ${o.qtySent}, terima ${o.qtyReceived}. Belum kembali: ${missing.join(', ') || '-'}`,
-      pic: profile?.displayName || 'Warehouse',
-      dueDate: todayISO(),
-      actionPlan: 'Konfirmasi ke vendor dan telusuri unit yang belum diterima.',
-    });
-    notify(`Order ${o.orderId} ditandai DISCREPANCY & dicatat di Problem & Action.`, 'warning');
-    await refreshAll();
+  const handleConfirmDiscrepancy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!discOrder || busy) return;
+    setBusy(true);
+    try {
+      const missing = (discOrder.unitIdsSent || []).filter(
+        (u) => !(discOrder.unitIdsReceived || []).includes(u)
+      );
+      await updateRegrindOrderMeta(discOrder.orderId, { status: 'DISCREPANCY' });
+      await createProblemAction({
+        orderId: discOrder.orderId,
+        unitId: missing[0] || '',
+        category: 'DISCREPANCY',
+        description: `Selisih Qty Order ${discOrder.orderId}: kirim ${discOrder.qtySent}, terima ${discOrder.qtyReceived}. Belum kembali: ${missing.join(', ') || '-'}${discNote.trim() ? ` · Catatan: ${discNote.trim()}` : ''}`,
+        pic: profile?.displayName || 'Warehouse',
+        dueDate: todayISO(),
+        actionPlan: 'Konfirmasi ke vendor dan telusuri unit yang belum diterima.',
+      });
+      notify(`Order ${discOrder.orderId} ditandai DISCREPANCY & dicatat di Problem & Action.`, 'warning');
+      setDiscOrder(null);
+      setDiscNote('');
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menandai discrepancy.', 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const exportXlsx = () => {
@@ -219,10 +371,10 @@ export const RegrindOrdersPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Kontrol Asah / Regrind Orders ({filteredOrders.length})
+            Kontrol Asah / Regrind Orders ({filteredOrders.length.toLocaleString('id-ID')})
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {waitingUnits.length} unit MENUNGGU ASAH siap dikirim · Mendukung penerimaan parsial per Unit_ID & pelacakan BC.
+            {waitingUnits.length} unit MENUNGGU ASAH siap dikirim · Mendukung penerimaan parsial per Unit_ID & edit dokumen BC/SJ.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -230,7 +382,7 @@ export const RegrindOrdersPage: React.FC = () => {
             type="button"
             onClick={exportXlsx}
             disabled={filteredOrders.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#1E2D45] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             XLSX
@@ -251,36 +403,66 @@ export const RegrindOrdersPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs">
-        {(['ALL', 'OPEN', 'SELESAI'] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setStatusFilter(s)}
-            className={`px-3 py-1 text-xs font-medium rounded cursor-pointer ${
-              statusFilter === s
-                ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                : 'text-slate-500'
-            }`}
-          >
-            {s === 'ALL' ? 'Semua' : s === 'OPEN' ? 'Aktif / Parsial' : 'Selesai'}
-          </button>
-        ))}
+      {/* Tabs + Search */}
+      <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center">
+        <div className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start">
+          {(
+            [
+              { id: 'ALL', label: 'Semua' },
+              { id: 'OPEN', label: 'Aktif / Parsial' },
+              { id: 'COMPLIANCE', label: `Parsial / Tanpa BC (${complianceCount})` },
+              { id: 'SELESAI', label: 'Selesai' },
+            ] as const
+          ).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => {
+                setStatusFilter(s.id);
+                setPage(1);
+              }}
+              className={`px-3 py-1 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap ${
+                statusFilter === s.id
+                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative flex-1">
+          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Cari Order_ID, No. BC, No. SJ, Vendor, Unit_ID, atau Ukuran..."
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
+          />
+        </div>
       </div>
 
       {filteredOrders.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
-          Belum ada Regrind Order. Klik <strong>Buat Order Asah</strong> untuk mengirim unit MENUNGGU ASAH ke vendor.
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
+          Tidak ada Regrind Order yang cocok dengan filter.
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredOrders.map((o) => {
+          {pageOrders.map((o) => {
             const sla = vendorMap[o.vendorId]?.slaProcessDays ?? 30;
             const lt = o.tglKirim ? daysBetween(o.tglKirim, o.tglTerima || undefined) : null;
             const overdue = lt !== null && lt > sla && o.status !== 'SELESAI';
             const outstanding = (o.unitIdsSent || []).filter(
               (id) => !(o.unitIdsReceived || []).includes(id)
             );
+            const missingBc =
+              (o.status === 'DI_VENDOR' || o.status === 'PARSIAL') &&
+              !String(o.noBc || '').trim();
 
             return (
               <div
@@ -306,11 +488,16 @@ export const RegrindOrdersPage: React.FC = () => {
                             ? 'text-red-500'
                             : o.status === 'PARSIAL'
                             ? 'text-amber-500'
-                            : 'text-indigo-400'
+                            : 'text-indigo-500 dark:text-cyan-400'
                         }`}
                       >
                         {o.status}
                       </span>
+                      {missingBc && (
+                        <span className="font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                          · Belum ada No. BC
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
                       <span>PR: {o.tglPr || '—'}</span>
@@ -325,25 +512,40 @@ export const RegrindOrdersPage: React.FC = () => {
                       <span className={overdue ? 'text-red-500 font-semibold' : ''}>
                         LT: {lt !== null ? `${lt} hr` : '—'} (SLA {sla} hr)
                       </span>
+                      {o.totalCost > 0 && (
+                        <span>Rp {o.totalCost.toLocaleString('id-ID')}</span>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 flex-wrap">
+                  <div className="flex items-center gap-2.5 flex-wrap">
                     <div className="font-mono text-xs tabular-nums text-slate-700 dark:text-slate-200">
                       Terima <strong>{o.qtyReceived}</strong> / {o.qtySent}
                     </div>
+                    {canEditDocs && (
+                      <button
+                        type="button"
+                        onClick={() => openEditMeta(o)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
+                        title="Edit No. BC, Tgl BC, No. SJ, atau biaya"
+                      >
+                        <Pencil className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
+                        Edit BC/SJ
+                      </button>
+                    )}
                     {operable && o.status !== 'SELESAI' && (
                       <>
                         <button
                           type="button"
                           onClick={() => {
                             setSendOrder(o);
+                            setSendSearch('');
                             setSelectedToSend([]);
                             setSendDate(todayISO());
                           }}
-                          className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
                         >
-                          <Send className="h-3 w-3 text-amber-500" />
+                          <Send className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
                           Kirim Unit
                         </button>
                         {outstanding.length > 0 && (
@@ -366,8 +568,12 @@ export const RegrindOrdersPage: React.FC = () => {
                         {o.qtyReceived > 0 && outstanding.length > 0 && o.status !== 'DISCREPANCY' && (
                           <button
                             type="button"
-                            onClick={() => flagDiscrepancy(o)}
-                            className="inline-flex items-center gap-1 text-xs text-red-500 hover:underline cursor-pointer"
+                            disabled={busy}
+                            onClick={() => {
+                              setDiscOrder(o);
+                              setDiscNote('');
+                            }}
+                            className="inline-flex items-center gap-1 text-xs text-red-500 hover:underline disabled:opacity-40 cursor-pointer"
                           >
                             <AlertTriangle className="h-3 w-3" />
                             Discrepancy
@@ -389,8 +595,7 @@ export const RegrindOrdersPage: React.FC = () => {
                     Unit:{' '}
                     {o.unitIdsSent.map((uid, idx) => {
                       const back = (o.unitIdsReceived || []).includes(uid);
-                      const matchedUnit = toolUnits.find((x) => x.unitId === uid);
-                      const unitSpec = matchedUnit ? toolTypeMap[matchedUnit.toolCode]?.specification : '';
+                      const unitSpec = unitMap[uid]?.spec || '';
                       return (
                         <span key={uid} title={unitSpec || uid}>
                           {idx > 0 ? ' · ' : ''}
@@ -410,6 +615,32 @@ export const RegrindOrdersPage: React.FC = () => {
               </div>
             );
           })}
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-mono tabular-nums">
+                Halaman {currentPage} / {totalPages} · {filteredOrders.length.toLocaleString('id-ID')} order
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -518,11 +749,177 @@ export const RegrindOrdersPage: React.FC = () => {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setCreateOpen(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+              <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
               <button type="submit" disabled={busy} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
                 {busy ? 'Menyimpan...' : 'Buat Order'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Order BC / SJ / Cost Metadata Modal */}
+      {editOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleSaveEditMeta}
+            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-base font-semibold">
+                  Edit Dokumen Order — {editOrder.orderId}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {editOrder.vendorId} — {editOrder.vendorName} (tidak mengubah Movement Log)
+                </p>
+              </div>
+              <button type="button" onClick={() => setEditOrder(null)} className="cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-500 mb-1">Tanggal PR</label>
+                <input
+                  type="date"
+                  value={editTglPr}
+                  onChange={(e) => setEditTglPr(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Jenis Dokumen BC</label>
+                <select
+                  value={editBcType}
+                  onChange={(e) => setEditBcType(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                >
+                  <option value="Non-BC">Non-BC (Lokal / SJ)</option>
+                  <option value="BC 2.6.1">BC 2.6.1 (Keluar Subkon)</option>
+                  <option value="BC 2.6.2">BC 2.6.2 (Masuk Kembali)</option>
+                  <option value="BC 4.0">BC 4.0 / Lainnya</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">No. BC</label>
+                <input
+                  type="text"
+                  value={editNoBc}
+                  onChange={(e) => setEditNoBc(e.target.value)}
+                  placeholder="Nomor pendaftaran BC"
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Tanggal BC</label>
+                <input
+                  type="date"
+                  value={editTglBc}
+                  onChange={(e) => setEditTglBc(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">No. Surat Jalan</label>
+                <input
+                  type="text"
+                  value={editNoSj}
+                  onChange={(e) => setEditNoSj(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Total Biaya (Rp)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editTotalCost}
+                  onChange={(e) => setEditTotalCost(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-slate-500 mb-1">Catatan</label>
+              <textarea
+                rows={2}
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setEditOrder(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Menyimpan...' : 'Simpan Perubahan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Discrepancy Confirmation Modal */}
+      {discOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleConfirmDiscrepancy}
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-rose-600 dark:text-rose-400">
+                Tandai Discrepancy — {discOrder.orderId}
+              </h3>
+              <button type="button" onClick={() => setDiscOrder(null)} className="cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300">
+              Order ini sudah diterima <strong>{discOrder.qtyReceived}</strong> dari{' '}
+              <strong>{discOrder.qtySent}</strong> unit. Menandai <strong>DISCREPANCY</strong> akan
+              otomatis membuat 1 tiket investigasi di menu <strong>Problem & Action</strong>.
+            </p>
+            <div>
+              <label className="block text-slate-500 mb-1">Catatan Tambahan (opsional)</label>
+              <textarea
+                rows={2}
+                value={discNote}
+                onChange={(e) => setDiscNote(e.target.value)}
+                placeholder="Mis. Konfirmasi PIC vendor, sisa unit dijanjikan minggu depan..."
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDiscOrder(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Memproses...' : 'Konfirmasi Discrepancy'}
               </button>
             </div>
           </form>
@@ -545,30 +942,72 @@ export const RegrindOrdersPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="mb-3">
-              <label className="block text-slate-500 mb-1">Tanggal Kirim</label>
-              <input
-                type="date"
-                value={sendDate}
-                onChange={(e) => setSendDate(e.target.value)}
-                className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-2.5">
+              <div>
+                <label className="block text-slate-500 mb-1">Tanggal Kirim</label>
+                <input
+                  type="date"
+                  value={sendDate}
+                  onChange={(e) => setSendDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Cari Unit / Ukuran</label>
+                <input
+                  type="text"
+                  value={sendSearch}
+                  onChange={(e) => setSendSearch(e.target.value)}
+                  placeholder="Mis. 300x3.2 atau Unit_ID..."
+                  className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+              </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
-              {waitingUnits.length === 0 ? (
+            {filteredWaitingUnits.length > 0 && (
+              <div className="flex items-center justify-between text-[11px] mb-1.5 px-0.5">
+                <span className="text-slate-500">
+                  Menampilkan {filteredWaitingUnits.length} unit · Dipilih {selectedToSend.length}
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedToSend((prev) =>
+                        Array.from(new Set([...prev, ...filteredWaitingUnits.map((u) => u.unitId)]))
+                      )
+                    }
+                    className="text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
+                  >
+                    Pilih Semua
+                  </button>
+                  {selectedToSend.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedToSend([])}
+                      className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      Bersihkan
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-lg">
+              {filteredWaitingUnits.length === 0 ? (
                 <div className="p-6 text-center text-slate-500">
-                  Tidak ada unit berstatus MENUNGGU ASAH.
+                  Tidak ada unit MENUNGGU ASAH yang cocok.
                 </div>
               ) : (
-                waitingUnits.map((u) => {
+                filteredWaitingUnits.map((u) => {
                   const checked = selectedToSend.includes(u.unitId);
                   return (
                     <label
                       key={u.unitId}
-                      className="flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                      className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -577,12 +1016,16 @@ export const RegrindOrdersPage: React.FC = () => {
                               checked ? prev.filter((x) => x !== u.unitId) : [...prev, u.unitId]
                             )
                           }
-                          className="accent-blue-600"
+                          className="accent-blue-600 shrink-0"
                         />
-                        <span className="font-mono font-semibold">{u.unitId}</span>
-                        <span className="text-slate-500">{toolTypeMap[u.toolCode]?.specification}</span>
+                        <div className="min-w-0">
+                          <div className="font-mono font-semibold truncate">{u.unitId}</div>
+                          <div className="font-mono text-[10px] text-slate-600 dark:text-slate-300 truncate">
+                            {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                          </div>
+                        </div>
                       </div>
-                      <span className="font-mono text-amber-500">{daysBetween(u.lastEventDate) ?? 0} hr</span>
+                      <span className="font-mono text-amber-500 shrink-0">{daysBetween(u.lastEventDate) ?? 0} hr</span>
                     </label>
                   );
                 })
@@ -590,7 +1033,7 @@ export const RegrindOrdersPage: React.FC = () => {
             </div>
 
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setSendOrder(null)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+              <button type="button" onClick={() => setSendOrder(null)} className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
               <button
@@ -631,7 +1074,7 @@ export const RegrindOrdersPage: React.FC = () => {
                   type="date"
                   value={recvDate}
                   onChange={(e) => setRecvDate(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                  className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
                 />
               </div>
               <div>
@@ -641,18 +1084,17 @@ export const RegrindOrdersPage: React.FC = () => {
                   value={recvRemark}
                   onChange={(e) => setRecvRemark(e.target.value)}
                   placeholder="No. SJ vendor / catatan QC"
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                  className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                 />
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-lg">
               {(recvOrder.unitIdsSent || [])
                 .filter((id) => !(recvOrder.unitIdsReceived || []).includes(id))
                 .map((uid) => {
                   const checked = selectedToRecv.includes(uid);
-                  const matchedUnit = toolUnits.find((x) => x.unitId === uid);
-                  const unitSpec = matchedUnit ? toolTypeMap[matchedUnit.toolCode]?.specification : '';
+                  const unitSpec = unitMap[uid]?.spec || '';
                   return (
                     <div key={uid} className="flex items-center justify-between gap-2 px-3 py-2">
                       <label className="flex items-center gap-2 cursor-pointer min-w-0">
@@ -684,7 +1126,7 @@ export const RegrindOrdersPage: React.FC = () => {
                             [uid]: e.target.value as 'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP',
                           }))
                         }
-                        className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1 font-mono text-[11px] disabled:opacity-40"
+                        className="rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1 font-mono text-[11px] disabled:opacity-40"
                       >
                         <option value="SIAP PAKAI">Layak → SIAP PAKAI (+1)</option>
                         <option value="PERLU CEK">Tidak cocok → PERLU CEK</option>
@@ -696,7 +1138,7 @@ export const RegrindOrdersPage: React.FC = () => {
             </div>
 
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setRecvOrder(null)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+              <button type="button" onClick={() => setRecvOrder(null)} className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
               <button

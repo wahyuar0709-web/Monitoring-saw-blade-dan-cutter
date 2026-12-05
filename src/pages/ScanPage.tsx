@@ -243,10 +243,22 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   }, [unit, toolMachines]);
 
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
-  const openOrders = useMemo(
-    () => regrindOrders.filter((o) => o.status !== 'SELESAI'),
-    [regrindOrders]
-  );
+  const openOrders = useMemo(() => {
+    const base = regrindOrders.filter((o) => o.status !== 'SELESAI');
+    if (activity === 'KIRIM KE VENDOR ASAH' && vendorId) {
+      return base.filter((o) => o.vendorId === vendorId);
+    }
+    if (activity === 'SELESAI DIASAH' && unit) {
+      return base.slice().sort((a, b) => {
+        const aMatch =
+          a.orderId === unit.currentOrderId || (a.unitIdsSent || []).includes(unit.unitId) ? 0 : 1;
+        const bMatch =
+          b.orderId === unit.currentOrderId || (b.unitIdsSent || []).includes(unit.unitId) ? 0 : 1;
+        return aMatch - bMatch;
+      });
+    }
+    return base;
+  }, [regrindOrders, activity, vendorId, unit]);
 
   const activeRule = activity ? ACTIVITY_RULES[activity] : null;
   const spec = unit ? toolTypeMap[unit.toolCode] : undefined;
@@ -646,7 +658,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                             onClick={() => setActivity(act)}
                             className={`rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                               selected
-                                ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-slate-900 dark:text-amber-300'
+                                ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-blue-700 dark:text-cyan-300'
                                 : 'border-slate-200 dark:border-[#1E2D45] hover:border-slate-400 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200'
                             }`}
                           >
@@ -732,7 +744,14 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           <select
                             required
                             value={vendorId}
-                            onChange={(e) => setVendorId(e.target.value)}
+                            onChange={(e) => {
+                              const nextVendor = e.target.value;
+                              setVendorId(nextVendor);
+                              if (orderId) {
+                                const ord = regrindOrders.find((o) => o.orderId === orderId);
+                                if (ord && ord.vendorId !== nextVendor) setOrderId('');
+                              }
+                            }}
                             className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                           >
                             <option value="">— Pilih Vendor Aktif —</option>
@@ -750,11 +769,16 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           <div className="flex items-center justify-between mb-1">
                             <label className="text-xs text-slate-500 dark:text-slate-400">
                               Order_ID Pengasahan *
+                              {activity === 'KIRIM KE VENDOR ASAH' && vendorId && (
+                                <span className="ml-1 text-blue-600 dark:text-cyan-400">
+                                  (khusus {vendorId})
+                                </span>
+                              )}
                             </label>
                             <button
                               type="button"
                               onClick={() => onNavigate('orders')}
-                              className="text-[11px] text-amber-500 hover:underline cursor-pointer"
+                              className="text-[11px] text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                             >
                               + Buat Order Baru
                             </button>
@@ -762,15 +786,33 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           <select
                             required
                             value={orderId}
-                            onChange={(e) => setOrderId(e.target.value)}
+                            onChange={(e) => {
+                              const nextOrd = e.target.value;
+                              setOrderId(nextOrd);
+                              if (activity === 'KIRIM KE VENDOR ASAH' && nextOrd && !vendorId) {
+                                const found = regrindOrders.find((o) => o.orderId === nextOrd);
+                                if (found) setVendorId(found.vendorId);
+                              }
+                            }}
                             className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
                           >
-                            <option value="">— Pilih Order Terbuka —</option>
-                            {openOrders.map((o) => (
-                              <option key={o.orderId} value={o.orderId}>
-                                {o.orderId} · {o.vendorId} ({o.status} · {o.qtyReceived}/{o.qtySent})
-                              </option>
-                            ))}
+                            <option value="">
+                              {openOrders.length === 0
+                                ? '— Belum ada order terbuka untuk vendor ini —'
+                                : '— Pilih Order Terbuka —'}
+                            </option>
+                            {openOrders.map((o) => {
+                              const isUnitOrder =
+                                unit &&
+                                (o.orderId === unit.currentOrderId ||
+                                  (o.unitIdsSent || []).includes(unit.unitId));
+                              return (
+                                <option key={o.orderId} value={o.orderId}>
+                                  {isUnitOrder ? '★ ' : ''}
+                                  {o.orderId} · {o.vendorId} ({o.status} · {o.qtyReceived}/{o.qtySent})
+                                </option>
+                              );
+                            })}
                           </select>
                         </div>
                       )}
@@ -794,7 +836,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                                 onClick={() => setReceiptOutcome(opt.val)}
                                 className={`rounded-md border px-2.5 py-2 text-xs font-medium cursor-pointer ${
                                   receiptOutcome === opt.val
-                                    ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-amber-500'
+                                    ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-blue-700 dark:text-cyan-300'
                                     : 'border-slate-200 dark:border-[#1E2D45] text-slate-600 dark:text-slate-300'
                                 }`}
                               >
@@ -892,13 +934,21 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             </p>
 
             <dl className="mt-4 space-y-2 border-y border-slate-200 dark:border-[#1E2D45] py-3 text-xs">
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Unit_ID</dt>
-                <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100">{unit.unitId}</dd>
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-500 shrink-0">Unit_ID</dt>
+                <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 text-right">{unit.unitId}</dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Aktivitas</dt>
-                <dd className="font-semibold text-amber-500">{activity}</dd>
+              {spec?.specification && (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500 shrink-0">Spesifikasi</dt>
+                  <dd className="font-mono font-semibold text-blue-700 dark:text-cyan-300 text-right">
+                    {spec.specification}
+                  </dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-500 shrink-0">Aktivitas</dt>
+                <dd className="font-semibold text-blue-700 dark:text-cyan-300 text-right">{activity}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-slate-500">Perubahan Status</dt>

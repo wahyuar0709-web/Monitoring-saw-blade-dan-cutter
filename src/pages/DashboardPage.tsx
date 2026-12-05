@@ -35,14 +35,21 @@ import { useApp } from '../context/AppContext';
 import { fetchMovementLogs } from '../services/firestoreService';
 import {
   canEditMaster,
+  classifyStockLevel,
   daysBetween,
+  getVendorSlaLimit,
   type MovementLog,
   type ToolCategory,
   type ToolStatus,
 } from '../types/domain';
 
 interface Props {
-  onNavigate: (page: string, unitId?: string, statusFilter?: 'ALL' | ToolStatus) => void;
+  onNavigate: (
+    page: string,
+    unitId?: string,
+    statusFilter?: 'ALL' | ToolStatus,
+    extraFilter?: string
+  ) => void;
 }
 
 const STATUS_PIE_COLORS: Record<string, string> = {
@@ -208,15 +215,13 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       }
     });
 
-    const minSafe = Math.max(1, settings.minSafetyStock || 1);
     return Object.values(agg)
       .filter((r) => r.active > 0)
       .map((r) => {
         const mappedMachines = machinesByToolCode[r.toolCode] || [];
         const tt = toolTypeMap[r.toolCode];
         const readiness = r.active > 0 ? Math.round((r.ready / r.active) * 100) : 0;
-        const level: 'KRITIS' | 'TIPIS' | 'AMAN' =
-          r.ready === 0 ? 'KRITIS' : r.ready <= minSafe ? 'TIPIS' : 'AMAN';
+        const level = classifyStockLevel(r.ready, r.used, settings.minSafetyStock);
         return {
           ...r,
           specification: tt?.specification || '',
@@ -264,8 +269,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         waitingOverdue.push({ unitId: u.unitId, toolCode: u.toolCode, days, lastDate: u.lastEventDate });
       }
       if (u.currentStatus === 'DIASAH') {
-        const vendorSla = vendorMap[u.currentVendorId]?.slaProcessDays;
-        const limit = vendorSla && vendorSla > 0 ? vendorSla : settings.vendorAgingLimitDays;
+        const limit = getVendorSlaLimit(
+          u.currentVendorId,
+          vendorMap,
+          settings.vendorAgingLimitDays
+        );
         if (days > limit) {
           vendorOverdue.push({
             unitId: u.unitId,
@@ -692,7 +700,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       return {
         label: `Cek ${stockoutSkuCount} SKU Kritis`,
         icon: AlertOctagon,
-        onClick: () => onNavigate('stock'),
+        onClick: () => onNavigate('stock', undefined, undefined, 'KRITIS'),
       };
     }
     if (pendingApprovals.length > 0) {
@@ -727,7 +735,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       sub: lowStockSkuCount > 0 ? `+${lowStockSkuCount} tipis` : undefined,
       icon: AlertOctagon,
       tone: stockoutSkuCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400',
-      onClick: () => onNavigate('stock'),
+      onClick: () => onNavigate('stock', undefined, undefined, stockoutSkuCount > 0 ? 'KRITIS' : 'ALL'),
     },
     {
       key: 'quarantine',
@@ -758,7 +766,13 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         complianceOrders.totalFlagged > 0
           ? 'text-indigo-600 dark:text-cyan-400'
           : 'text-slate-500 dark:text-slate-400',
-      onClick: () => onNavigate('orders'),
+      onClick: () =>
+        onNavigate(
+          'orders',
+          undefined,
+          undefined,
+          complianceOrders.totalFlagged > 0 ? 'COMPLIANCE' : 'OPEN'
+        ),
     },
     {
       key: 'problems',
@@ -1198,7 +1212,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               )}
               {tableMode === 'sku' && (
                 <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                  (Min. safety stock: {settings.minSafetyStock} unit)
+                  (SS = max({settings.minSafetyStock}, 50% dipakai))
                 </span>
               )}
             </div>
@@ -1264,7 +1278,9 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                     skuHealthList.slice(0, 6).map((s) => (
                       <tr
                         key={s.toolCode}
-                        onClick={() => onNavigate('stock')}
+                        onClick={() =>
+                          onNavigate('stock', undefined, undefined, s.level === 'AMAN' ? 'ALL' : s.level)
+                        }
                         className="hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
                       >
                         <td className="px-4 py-2 max-w-[260px]" title={`${s.toolCode}${s.specification ? ` — ${s.specification}` : ''}`}>

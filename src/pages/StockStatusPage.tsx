@@ -1,13 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
+import { classifyStockLevel, computeSafetyStock, type StockLevel } from '../types/domain';
 
-export const StockStatusPage: React.FC = () => {
+interface Props {
+  initialLevelFilter?: 'ALL' | StockLevel;
+}
+
+export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
   const { settings, toolTypes, toolUnits } = useApp();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
-  const [level, setLevel] = useState<'ALL' | 'KRITIS' | 'RENDAH' | 'AMAN'>('ALL');
+  const [level, setLevel] = useState<'ALL' | StockLevel>(initialLevelFilter ?? 'ALL');
+
+  useEffect(() => {
+    if (initialLevelFilter !== undefined) {
+      setLevel(initialLevelFilter);
+    }
+  }, [initialLevelFilter]);
 
   const rows = useMemo(() => {
     const byCode: Record<
@@ -42,9 +53,8 @@ export const StockStatusPage: React.FC = () => {
       .map((t) => {
         const b = byCode[t.toolCode] || { ready: 0, inUse: 0, wait: 0, vendor: 0, check: 0, scrap: 0 };
         const activeTotal = b.ready + b.inUse + b.wait + b.vendor + b.check;
-        const safetyStock = Math.max(minSS, Math.ceil(b.inUse * 0.5));
-        const stockLevel: 'KRITIS' | 'RENDAH' | 'AMAN' =
-          b.ready === 0 ? 'KRITIS' : b.ready <= safetyStock ? 'RENDAH' : 'AMAN';
+        const safetyStock = computeSafetyStock(b.inUse, minSS);
+        const stockLevel = classifyStockLevel(b.ready, b.inUse, minSS);
         return { ...t, ...b, activeTotal, safetyStock, stockLevel };
       })
       .filter((r) => {
@@ -112,13 +122,13 @@ export const StockStatusPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari Kode Alat, Nama, Spesifikasi..."
-            className="w-full rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
           />
         </div>
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value as 'ALL' | 'Saw Blade' | 'Cutter')}
-          className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
+          className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
         >
           <option value="ALL">Semua Kategori</option>
           <option value="Saw Blade">Saw Blade</option>
@@ -126,12 +136,12 @@ export const StockStatusPage: React.FC = () => {
         </select>
         <select
           value={level}
-          onChange={(e) => setLevel(e.target.value as 'ALL' | 'KRITIS' | 'RENDAH' | 'AMAN')}
-          className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
+          onChange={(e) => setLevel(e.target.value as 'ALL' | StockLevel)}
+          className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
         >
           <option value="ALL">Semua Kondisi Stok</option>
-          <option value="KRITIS">KRITIS (Ready = 0)</option>
-          <option value="RENDAH">RENDAH (≤ Safety Stock)</option>
+          <option value="KRITIS">KRITIS (Siap = 0)</option>
+          <option value="TIPIS">TIPIS (≤ Safety Stock)</option>
           <option value="AMAN">AMAN</option>
         </select>
       </div>
@@ -183,7 +193,7 @@ export const StockStatusPage: React.FC = () => {
                   className={`px-3 py-2 font-mono text-right font-semibold ${
                     r.stockLevel === 'KRITIS'
                       ? 'text-red-500'
-                      : r.stockLevel === 'RENDAH'
+                      : r.stockLevel === 'TIPIS'
                       ? 'text-amber-500'
                       : 'text-emerald-500'
                   }`}

@@ -306,7 +306,7 @@ export const MasterDataPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditTool({ ...t })}
-                        className="text-amber-500 hover:underline font-medium cursor-pointer"
+                        className="text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                       >
                         Edit
                       </button>
@@ -348,7 +348,7 @@ export const MasterDataPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditMachine({ ...m })}
-                        className="text-amber-500 hover:underline font-medium cursor-pointer"
+                        className="text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                       >
                         Edit
                       </button>

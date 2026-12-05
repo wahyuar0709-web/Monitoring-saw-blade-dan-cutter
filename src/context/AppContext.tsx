@@ -164,14 +164,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const [st, tt, tu, mc, tm, vn, rr, ro, pa, ap] = await Promise.all([
         fetchSystemSettings(),
         fetchAllToolTypes(),
-        fetchToolUnits(1000),
+        fetchToolUnits(2000),
         fetchAllMachines(),
         fetchAllToolMachines(),
         fetchAllVendors(),
-        fetchRegrindRequests(200),
-        fetchRegrindOrders(350),
-        fetchProblemActions(200),
-        fetchApprovalRequests(150),
+        fetchRegrindRequests(300),
+        fetchRegrindOrders(1000),
+        fetchProblemActions(300),
+        fetchApprovalRequests(200),
       ]);
       setSettings(st);
       setToolTypes(tt);

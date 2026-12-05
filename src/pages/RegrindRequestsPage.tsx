@@ -12,6 +12,7 @@ export const RegrindRequestsPage: React.FC = () => {
   const {
     profile,
     machines,
+    toolMachines,
     toolTypes,
     toolTypeMap,
     toolUnits,
@@ -30,6 +31,57 @@ export const RegrindRequestsPage: React.FC = () => {
   const [photoUrl, setPhotoUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [unitChoice, setUnitChoice] = useState<Record<string, string>>({});
+  const [rejectTarget, setRejectTarget] = useState<RegrindRequest | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const machineMountedCodes = useMemo(() => {
+    const set = new Set<string>();
+    if (!machineId) return set;
+    toolUnits.forEach((u) => {
+      if (u.currentStatus === 'DIPAKAI' && u.currentMachineId === machineId) {
+        set.add(u.toolCode);
+      }
+    });
+    return set;
+  }, [machineId, toolUnits]);
+
+  const machineMappedCodes = useMemo(() => {
+    const set = new Set<string>();
+    if (!machineId) return set;
+    toolMachines.forEach((tm) => {
+      if (tm.machineId === machineId) set.add(tm.toolCode);
+    });
+    return set;
+  }, [machineId, toolMachines]);
+
+  const sortedToolTypes = useMemo(() => {
+    if (!machineId) return toolTypes;
+    return toolTypes.slice().sort((a, b) => {
+      const rank = (code: string) =>
+        machineMountedCodes.has(code) ? 0 : machineMappedCodes.has(code) ? 1 : 2;
+      return rank(a.toolCode) - rank(b.toolCode) || a.toolCode.localeCompare(b.toolCode);
+    });
+  }, [machineId, toolTypes, machineMountedCodes, machineMappedCodes]);
+
+  const handleConfirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectTarget) return;
+    setBusy(true);
+    try {
+      await rejectRegrindRequest(
+        rejectTarget.ticketId,
+        rejectReason.trim() || 'Ditolak oleh gudang'
+      );
+      notify(`Tiket ${rejectTarget.ticketId} ditolak.`, 'info');
+      setRejectTarget(null);
+      setRejectReason('');
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menolak tiket.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const getCandidates = (req: RegrindRequest) => {
     const exact = toolUnits.filter(
@@ -223,12 +275,11 @@ export const RegrindRequestsPage: React.FC = () => {
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={async () => {
-                                await rejectRegrindRequest(r.ticketId, 'Ditolak oleh gudang');
-                                notify(`Tiket ${r.ticketId} ditolak.`, 'info');
-                                await refreshAll();
+                              onClick={() => {
+                                setRejectTarget(r);
+                                setRejectReason('');
                               }}
-                              className="text-slate-400 hover:text-red-500 cursor-pointer"
+                              className="text-slate-400 hover:text-red-500 disabled:opacity-40 cursor-pointer"
                             >
                               Tolak
                             </button>
@@ -275,7 +326,14 @@ export const RegrindRequestsPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">Kode Alat *</label>
+              <label className="block text-slate-500 mb-1">
+                Ukuran / Kode Alat *
+                {machineId && machineMountedCodes.size > 0 && (
+                  <span className="ml-1 text-emerald-600 dark:text-emerald-400">
+                    ({machineMountedCodes.size} sedang terpasang di {machineId})
+                  </span>
+                )}
+              </label>
               <select
                 required
                 value={toolCode}
@@ -283,11 +341,20 @@ export const RegrindRequestsPage: React.FC = () => {
                 className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
               >
                 <option value="">— Pilih Ukuran / Kode Alat —</option>
-                {toolTypes.map((t) => (
-                  <option key={t.toolCode} value={t.toolCode}>
-                    {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
-                  </option>
-                ))}
+                {sortedToolTypes.map((t) => {
+                  const tag = machineMountedCodes.has(t.toolCode)
+                    ? '★ Terpasang · '
+                    : machineMappedCodes.has(t.toolCode)
+                    ? '✓ Kompatibel · '
+                    : '';
+                  return (
+                    <option key={t.toolCode} value={t.toolCode}>
+                      {tag}
+                      {t.specification ? `${t.specification} — ` : ''}
+                      {t.toolCode} ({t.toolName})
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -339,6 +406,59 @@ export const RegrindRequestsPage: React.FC = () => {
               </button>
               <button type="submit" disabled={busy} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
                 {busy ? 'Mengirim...' : 'Kirim Tiket'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleConfirmReject}
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-rose-600 dark:text-rose-400">
+                Tolak Tiket {rejectTarget.ticketId}
+              </h3>
+              <button type="button" onClick={() => setRejectTarget(null)} className="cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300">
+              {rejectTarget.machineId} ·{' '}
+              <span className="font-mono font-semibold">
+                {toolTypeMap[rejectTarget.toolCode]?.specification || rejectTarget.toolCode}
+              </span>{' '}
+              ({rejectTarget.toolCode})
+            </p>
+            <div>
+              <label className="block text-slate-500 mb-1">Alasan Penolakan *</label>
+              <textarea
+                required
+                rows={2}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Mis. Salah pilih mesin / alat masih tajam / tiket ganda..."
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRejectTarget(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Memproses...' : 'Konfirmasi Tolak'}
               </button>
             </div>
           </form>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { createProblemAction, updateProblemAction } from '../services/firestoreService';
 import {
@@ -19,6 +19,8 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
   const operable = canOperate(profile?.role);
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ACTIVE');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | IssueCategory>('ALL');
+  const [search, setSearch] = useState('');
   const [openNew, setOpenNew] = useState(false);
   const [unitId, setUnitId] = useState('');
   const [orderId, setOrderId] = useState('');
@@ -32,13 +34,42 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
 
   const [editItem, setEditItem] = useState<ProblemAction | null>(null);
 
+  const unitSuggestions = useMemo(() => {
+    const q = unitId.trim().toLowerCase();
+    if (!q) return [];
+    const exact = toolUnits.some((u) => u.unitId.toLowerCase() === q);
+    if (exact) return [];
+    return toolUnits
+      .filter((u) => {
+        const sp = toolTypeMap[u.toolCode]?.specification || '';
+        return (
+          u.unitId.toLowerCase().includes(q) ||
+          u.toolCode.toLowerCase().includes(q) ||
+          sp.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 6);
+  }, [unitId, toolUnits, toolTypeMap]);
+
   const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return problemActions.filter((p) => {
-      if (statusFilter === 'ACTIVE') return p.status !== 'CLOSED';
-      if (statusFilter === 'CLOSED') return p.status === 'CLOSED';
-      return true;
+      if (statusFilter === 'ACTIVE' && p.status === 'CLOSED') return false;
+      if (statusFilter === 'CLOSED' && p.status !== 'CLOSED') return false;
+      if (categoryFilter !== 'ALL' && p.category !== categoryFilter) return false;
+      if (!q) return true;
+      const matched = p.unitId ? toolUnits.find((u) => u.unitId === p.unitId) : undefined;
+      const sp = matched ? toolTypeMap[matched.toolCode]?.specification || '' : '';
+      return (
+        p.issueId.toLowerCase().includes(q) ||
+        (p.unitId && p.unitId.toLowerCase().includes(q)) ||
+        (p.orderId && p.orderId.toLowerCase().includes(q)) ||
+        p.description.toLowerCase().includes(q) ||
+        p.pic.toLowerCase().includes(q) ||
+        sp.toLowerCase().includes(q)
+      );
     });
-  }, [problemActions, statusFilter]);
+  }, [problemActions, statusFilter, categoryFilter, search, toolUnits, toolTypeMap]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,27 +149,54 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         )}
       </div>
 
-      <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs">
-        {(
-          [
-            { id: 'ACTIVE', label: 'Terbuka / Proses' },
-            { id: 'CLOSED', label: 'Selesai' },
-            { id: 'ALL', label: 'Semua' },
-          ] as const
-        ).map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setStatusFilter(s.id)}
-            className={`px-3 py-1 text-xs font-medium rounded cursor-pointer ${
-              statusFilter === s.id
-                ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                : 'text-slate-500'
-            }`}
-          >
-            {s.label}
-          </button>
-        ))}
+      <div className="flex flex-col md:flex-row gap-2.5 md:items-center">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start">
+          {(
+            [
+              { id: 'ACTIVE', label: 'Terbuka / Proses' },
+              { id: 'CLOSED', label: 'Selesai' },
+              { id: 'ALL', label: 'Semua' },
+            ] as const
+          ).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setStatusFilter(s.id)}
+              className={`px-3 py-1 text-xs font-medium rounded-lg cursor-pointer ${
+                statusFilter === s.id
+                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative flex-1">
+          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari Issue_ID, Unit_ID, Ukuran/Spesifikasi, Order_ID, PIC..."
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
+          />
+        </div>
+
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value as 'ALL' | IssueCategory)}
+          className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
+        >
+          <option value="ALL">Semua Kategori</option>
+          <option value="HILANG">HILANG</option>
+          <option value="KARAT">KARAT</option>
+          <option value="MISMATCH_SPEC">MISMATCH_SPEC</option>
+          <option value="DISCREPANCY">DISCREPANCY</option>
+          <option value="AGING">AGING</option>
+          <option value="LAINNYA">LAINNYA</option>
+        </select>
       </div>
 
       {rows.length === 0 ? (
@@ -252,14 +310,31 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   <option value="LAINNYA">LAINNYA</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Unit_ID (opsional)</label>
+              <div className="relative">
+                <label className="block text-slate-500 mb-1">Unit_ID / Cari Ukuran (opsional)</label>
                 <input
                   value={unitId}
                   onChange={(e) => setUnitId(e.target.value.toUpperCase())}
-                  placeholder="AKE-SB-01-001"
+                  placeholder="Ketik ukuran atau Unit_ID..."
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
                 />
+                {unitSuggestions.length > 0 && (
+                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] shadow-lg divide-y divide-slate-100 dark:divide-[#1E2D45]">
+                    {unitSuggestions.map((u) => (
+                      <button
+                        key={u.unitId}
+                        type="button"
+                        onClick={() => setUnitId(u.unitId)}
+                        className="w-full px-2.5 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                      >
+                        <div className="font-mono font-semibold text-[11px]">{u.unitId}</div>
+                        <div className="font-mono text-[10px] text-slate-500 truncate">
+                          {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-slate-500 mb-1">PIC *</label>

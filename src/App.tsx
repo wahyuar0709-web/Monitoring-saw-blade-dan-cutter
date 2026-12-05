@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Boxes,
@@ -41,7 +41,15 @@ import { RegrindRequestsPage } from './pages/RegrindRequestsPage';
 import { ScanPage } from './pages/ScanPage';
 import { StockStatusPage } from './pages/StockStatusPage';
 import { ToolUnitsPage } from './pages/ToolUnitsPage';
-import { daysBetween, ROLE_LABELS, type ToolStatus } from './types/domain';
+import {
+  canApprove,
+  canEditMaster,
+  canOperate,
+  isUnitAgingOverdue,
+  ROLE_LABELS,
+  type StockLevel,
+  type ToolStatus,
+} from './types/domain';
 
 type PageId =
   | 'dashboard'
@@ -78,6 +86,18 @@ const PAGE_LABELS: Record<PageId, string> = {
 
 const ICON_SRC = `${import.meta.env.BASE_URL || '/'}icon.svg`;
 
+const VALID_PAGES = new Set<PageId>(Object.keys(PAGE_LABELS) as PageId[]);
+
+function parseHashRoute(): { page: PageId; unitId?: string } {
+  if (typeof window === 'undefined') return { page: 'dashboard' };
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!raw) return { page: 'dashboard' };
+  const [first, ...rest] = raw.split('/');
+  const page = VALID_PAGES.has(first as PageId) ? (first as PageId) : 'dashboard';
+  const unitId = rest.length > 0 ? decodeURIComponent(rest.join('/')) : undefined;
+  return { page, unitId };
+}
+
 const Shell: React.FC = () => {
   const {
     authReady,
@@ -88,6 +108,7 @@ const Shell: React.FC = () => {
     toggleTheme,
     settings,
     toolUnits,
+    vendorMap,
     regrindRequests,
     problemActions,
     approvalRequests,
@@ -96,27 +117,58 @@ const Shell: React.FC = () => {
     dismissToast,
   } = useApp();
 
-  const [page, setPage] = useState<PageId>('dashboard');
-  const [scanUnitId, setScanUnitId] = useState<string | undefined>(undefined);
+  const initialRoute = useMemo(() => parseHashRoute(), []);
+  const [page, setPage] = useState<PageId>(initialRoute.page);
+  const [scanUnitId, setScanUnitId] = useState<string | undefined>(initialRoute.unitId);
   const [unitStatusFilter, setUnitStatusFilter] = useState<'ALL' | ToolStatus | undefined>(undefined);
+  const [stockLevelFilter, setStockLevelFilter] = useState<'ALL' | StockLevel | undefined>(undefined);
+  const [orderFilter, setOrderFilter] = useState<'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI' | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const navigate = (nextPage: string, unitId?: string, statusFilter?: 'ALL' | ToolStatus) => {
-    setPage(nextPage as PageId);
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseHashRoute();
+      setPage(next.page);
+      setScanUnitId(next.unitId);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const navigate = (
+    nextPage: string,
+    unitId?: string,
+    statusFilter?: 'ALL' | ToolStatus,
+    extraFilter?: string
+  ) => {
+    const target = VALID_PAGES.has(nextPage as PageId) ? (nextPage as PageId) : 'dashboard';
+    setPage(target);
     setScanUnitId(unitId);
-    setUnitStatusFilter(nextPage === 'units' ? statusFilter ?? 'ALL' : undefined);
+    setUnitStatusFilter(target === 'units' ? statusFilter ?? 'ALL' : undefined);
+    setStockLevelFilter(
+      target === 'stock'
+        ? ((extraFilter as 'ALL' | StockLevel | undefined) ?? 'ALL')
+        : undefined
+    );
+    setOrderFilter(
+      target === 'orders'
+        ? ((extraFilter as 'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI' | undefined) ?? 'ALL')
+        : undefined
+    );
     setMobileMenuOpen(false);
+    const nextHash = unitId ? `#${target}/${encodeURIComponent(unitId)}` : `#${target}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
   };
 
   const agingCount = useMemo(() => {
     let n = 0;
     toolUnits.forEach((u) => {
-      const d = daysBetween(u.lastEventDate) ?? 0;
-      if (u.currentStatus === 'MENUNGGU ASAH' && d > settings.waitingAgingLimitDays) n += 1;
-      if (u.currentStatus === 'DIASAH' && d > settings.vendorAgingLimitDays) n += 1;
+      if (isUnitAgingOverdue(u, vendorMap, settings)) n += 1;
     });
     return n;
-  }, [toolUnits, settings.waitingAgingLimitDays, settings.vendorAgingLimitDays]);
+  }, [toolUnits, vendorMap, settings]);
 
   if (!authReady) {
     return (
@@ -136,6 +188,39 @@ const Shell: React.FC = () => {
   const pendingOffline = offlineDrafts.filter(
     (d) => d.status === 'PENDING_SYNC' || d.status === 'NEEDS_REVIEW'
   ).length;
+
+  const showAdminNav = canEditMaster(profile.role) || profile.role === 'AUDITOR';
+  const showApprovalsNav =
+    settings.requireSpvApproval || canApprove(profile.role) || pendingApprovals > 0;
+  const showOfflineNav =
+    settings.enableOfflineQueue || canOperate(profile.role) || pendingOffline > 0;
+
+  const systemItems: Array<{
+    id: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+  }> = [{ id: 'master', label: 'Master Data', icon: Database }];
+
+  if (showApprovalsNav) {
+    systemItems.push({
+      id: 'approvals',
+      label: settings.requireSpvApproval ? 'Approval SPV' : 'Approval SPV (Off)',
+      icon: ShieldCheck,
+      count: pendingApprovals,
+    });
+  }
+  if (showOfflineNav) {
+    systemItems.push({
+      id: 'offline-queue',
+      label: settings.enableOfflineQueue ? 'Antrean Offline' : 'Antrean Offline (Off)',
+      icon: WifiOff,
+      count: pendingOffline,
+    });
+  }
+  if (showAdminNav) {
+    systemItems.push({ id: 'admin', label: 'Administrasi', icon: Settings });
+  }
 
   const navGroups = [
     {
@@ -159,22 +244,7 @@ const Shell: React.FC = () => {
     },
     {
       title: 'Master & Sistem',
-      items: [
-        { id: 'master', label: 'Master Data', icon: Database },
-        {
-          id: 'approvals',
-          label: settings.requireSpvApproval ? 'Approval SPV' : 'Approval SPV (Off)',
-          icon: ShieldCheck,
-          count: pendingApprovals,
-        },
-        {
-          id: 'offline-queue',
-          label: settings.enableOfflineQueue ? 'Antrean Offline' : 'Antrean Offline (Off)',
-          icon: WifiOff,
-          count: pendingOffline,
-        },
-        { id: 'admin', label: 'Administrasi', icon: Settings },
-      ],
+      items: systemItems,
     },
   ];
 
@@ -368,10 +438,10 @@ const Shell: React.FC = () => {
           {page === 'units' && (
             <ToolUnitsPage initialStatusFilter={unitStatusFilter} onNavigate={navigate} />
           )}
-          {page === 'stock' && <StockStatusPage />}
+          {page === 'stock' && <StockStatusPage initialLevelFilter={stockLevelFilter} />}
           {page === 'movements' && <MovementLogPage />}
           {page === 'requests' && <RegrindRequestsPage />}
-          {page === 'orders' && <RegrindOrdersPage />}
+          {page === 'orders' && <RegrindOrdersPage initialFilter={orderFilter} />}
           {page === 'machines' && <MonitoringPage initialTab="machines" onNavigate={navigate} />}
           {page === 'vendors' && <MonitoringPage initialTab="vendors" onNavigate={navigate} />}
           {page === 'problems' && <ProblemActionPage onNavigate={navigate} />}

@@ -10,15 +10,24 @@ interface Props {
 export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNavigate }) => {
   const { machines, vendors, toolUnits, toolTypeMap, regrindOrders } = useApp();
   const [tab, setTab] = useState<'machines' | 'vendors'>(initialTab);
+  const [showInactive, setShowInactive] = useState(false);
+  const [expandedMachines, setExpandedMachines] = useState<Record<string, boolean>>({});
+
+  const inactiveMachineCount = useMemo(
+    () => machines.filter((m) => !m.active).length,
+    [machines]
+  );
 
   const machineRows = useMemo(() => {
-    return machines.map((m) => {
-      const mounted = toolUnits.filter(
-        (u) => u.currentStatus === 'DIPAKAI' && u.currentMachineId === m.machineId
-      );
-      return { ...m, mounted };
-    });
-  }, [machines, toolUnits]);
+    return machines
+      .filter((m) => showInactive || m.active)
+      .map((m) => {
+        const mounted = toolUnits.filter(
+          (u) => u.currentStatus === 'DIPAKAI' && u.currentMachineId === m.machineId
+        );
+        return { ...m, mounted };
+      });
+  }, [machines, toolUnits, showInactive]);
 
   const unmappedInUse = useMemo(
     () =>
@@ -105,6 +114,19 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
               dari saldo awal belum memiliki <span className="font-mono">Machine_ID</span> terverifikasi.
             </div>
           )}
+          {inactiveMachineCount > 0 && (
+            <div className="flex justify-end">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showInactive}
+                  onChange={(e) => setShowInactive(e.target.checked)}
+                  className="accent-blue-600 rounded"
+                />
+                <span>Tampilkan mesin nonaktif / historis ({inactiveMachineCount})</span>
+              </label>
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {machineRows.map((m) => (
               <div
@@ -112,11 +134,16 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
                 className="exec-card bg-white dark:bg-[#111B2E] p-4 flex flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
                       {m.machineId}
+                      {!m.active && (
+                        <span className="ml-1.5 text-[10px] font-semibold text-slate-400">
+                          (NONAKTIF)
+                        </span>
+                      )}
                     </span>
-                    <span className="font-mono text-xs text-sky-500 tabular-nums font-semibold">
+                    <span className="font-mono text-xs text-sky-500 tabular-nums font-semibold shrink-0">
                       {m.mounted.length} unit
                     </span>
                   </div>
@@ -124,32 +151,50 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
                     {m.machineName}
                   </div>
                   <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                    Area: {m.areaLine}
+                    Area: {m.areaLine || '—'}
                   </div>
 
-                  {m.mounted.length > 0 && (
-                    <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 space-y-1.5">
-                      {m.mounted.slice(0, 6).map((u) => (
-                        <div key={u.unitId} className="flex items-center justify-between text-[11px]">
+                  {m.mounted.length > 0 && (() => {
+                    const expanded = Boolean(expandedMachines[m.machineId]);
+                    const visibleUnits = expanded ? m.mounted : m.mounted.slice(0, 6);
+                    return (
+                      <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 space-y-1.5">
+                        {visibleUnits.map((u) => (
+                          <div key={u.unitId} className="flex items-center justify-between gap-2 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('scan', u.unitId)}
+                              className="font-mono text-slate-900 dark:text-slate-200 hover:text-blue-600 dark:hover:text-cyan-400 hover:underline cursor-pointer shrink-0"
+                            >
+                              {u.unitId}
+                            </button>
+                            <span
+                              className="font-mono text-slate-600 dark:text-slate-300 truncate max-w-[160px]"
+                              title={toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                            >
+                              {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                            </span>
+                          </div>
+                        ))}
+                        {m.mounted.length > 6 && (
                           <button
                             type="button"
-                            onClick={() => onNavigate('scan', u.unitId)}
-                            className="font-mono text-slate-900 dark:text-slate-200 hover:text-blue-600 dark:hover:text-cyan-400 hover:underline cursor-pointer"
+                            onClick={() =>
+                              setExpandedMachines((prev) => ({
+                                ...prev,
+                                [m.machineId]: !expanded,
+                              }))
+                            }
+                            className="text-[11px] font-semibold text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer pt-0.5"
                           >
-                            {u.unitId}
+                            {expanded
+                              ? 'Ringkas daftar ↑'
+                              : `Lihat semua (+${m.mounted.length - 6} unit lainnya) ↓`}
                           </button>
-                          <span className="font-mono text-slate-400 truncate max-w-[140px]">
-                            {toolTypeMap[u.toolCode]?.specification || u.toolCode}
-                          </span>
-                        </div>
-                      ))}
-                      {m.mounted.length > 6 && (
-                        <div className="text-[11px] text-slate-400">
-                          +{m.mounted.length - 6} unit lainnya
-                        </div>
-                      )}
-                    </div>
-                  )}
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             ))}

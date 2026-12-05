@@ -491,6 +491,45 @@ export function daysBetween(startIso?: string, endIso?: string): number | null {
   return Math.max(0, Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)));
 }
 
+export type StockLevel = 'KRITIS' | 'TIPIS' | 'AMAN';
+
+export function computeSafetyStock(inUseCount: number, minSafetyStock: number): number {
+  const minSS = Math.max(1, minSafetyStock || 1);
+  return Math.max(minSS, Math.ceil(Math.max(0, inUseCount) * 0.5));
+}
+
+export function classifyStockLevel(
+  readyCount: number,
+  inUseCount: number,
+  minSafetyStock: number
+): StockLevel {
+  if (readyCount <= 0) return 'KRITIS';
+  if (readyCount <= computeSafetyStock(inUseCount, minSafetyStock)) return 'TIPIS';
+  return 'AMAN';
+}
+
+export function getVendorSlaLimit(
+  vendorId: string | undefined,
+  vendorMap: Record<string, Vendor>,
+  fallbackDays: number
+): number {
+  const sla = vendorId ? vendorMap[vendorId]?.slaProcessDays : undefined;
+  return sla && sla > 0 ? sla : fallbackDays;
+}
+
+export function isUnitAgingOverdue(
+  unit: ToolUnit,
+  vendorMap: Record<string, Vendor>,
+  settings: SystemSettings
+): boolean {
+  const d = daysBetween(unit.lastEventDate) ?? 0;
+  if (unit.currentStatus === 'MENUNGGU ASAH') return d > settings.waitingAgingLimitDays;
+  if (unit.currentStatus === 'DIASAH') {
+    return d > getVendorSlaLimit(unit.currentVendorId, vendorMap, settings.vendorAgingLimitDays);
+  }
+  return false;
+}
+
 export function makeId(prefix: string): string {
   const now = new Date();
   const stamp = [

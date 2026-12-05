@@ -13,6 +13,7 @@ import { fetchMovementLogs, registerNewToolUnit } from '../services/firestoreSer
 import {
   canEditMaster,
   daysBetween,
+  isUnitAgingOverdue,
   STATUS_META,
   todayISO,
   type MovementLog,
@@ -28,7 +29,8 @@ interface Props {
 const PAGE_SIZE = 25;
 
 export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate }) => {
-  const { profile, settings, toolTypes, toolTypeMap, toolUnits, refreshAll, notify } = useApp();
+  const { profile, settings, toolTypes, toolTypeMap, toolUnits, vendorMap, refreshAll, notify } =
+    useApp();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ToolStatus>(initialStatusFilter || 'ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
@@ -75,11 +77,8 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
       if (statusFilter !== 'ALL' && u.currentStatus !== statusFilter) return false;
       const tt = toolTypeMap[u.toolCode];
       if (categoryFilter !== 'ALL' && tt?.toolType !== categoryFilter) return false;
-      if (agingOnly) {
-        const d = daysBetween(u.lastEventDate) ?? 0;
-        const waitOver = u.currentStatus === 'MENUNGGU ASAH' && d > settings.waitingAgingLimitDays;
-        const vendOver = u.currentStatus === 'DIASAH' && d > settings.vendorAgingLimitDays;
-        if (!waitOver && !vendOver) return false;
+      if (agingOnly && !isUnitAgingOverdue(u, vendorMap, settings)) {
+        return false;
       }
       if (!q) return true;
       return (
@@ -90,7 +89,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
         (tt?.specification && tt.specification.toLowerCase().includes(q))
       );
     });
-  }, [toolUnits, toolTypeMap, search, statusFilter, categoryFilter, agingOnly, settings]);
+  }, [toolUnits, toolTypeMap, vendorMap, search, statusFilter, categoryFilter, agingOnly, settings]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -329,9 +328,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
                   const tt = toolTypeMap[u.toolCode];
                   const maxR = tt?.maxRegrind ?? 4;
                   const days = daysBetween(u.lastEventDate);
-                  const isOverdue =
-                    (u.currentStatus === 'MENUNGGU ASAH' && (days ?? 0) > settings.waitingAgingLimitDays) ||
-                    (u.currentStatus === 'DIASAH' && (days ?? 0) > settings.vendorAgingLimitDays);
+                  const isOverdue = isUnitAgingOverdue(u, vendorMap, settings);
 
                   return (
                     <tr
