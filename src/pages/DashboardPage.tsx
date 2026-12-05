@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertOctagon,
   AlertTriangle,
   ArrowRight,
   Boxes,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Cpu,
   Database,
+  FileWarning,
   Printer,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Trophy,
   Truck,
@@ -52,7 +56,7 @@ const STATUS_PIE_COLORS: Record<string, string> = {
 
 const BAR_PALETTE = ['#2563EB', '#22C55E', '#7C3AED', '#F59E0B', '#06B6D4', '#EC4899'];
 
-const LOC_PIE_COLORS = ['#2563EB', '#22C55E', '#7C3AED', '#F59E0B', '#06B6D4'];
+const REGRIND_ACTIVITIES = new Set(['KIRIM KE VENDOR ASAH', 'SELESAI DIASAH']);
 
 export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const {
@@ -64,18 +68,23 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     toolUnits,
     toolTypes,
     toolTypeMap,
+    machines,
     machineMap,
+    toolMachines,
     vendors,
+    vendorMap,
     regrindRequests,
     regrindOrders,
     problemActions,
+    approvalRequests,
     refreshAll,
   } = useApp();
 
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | ToolCategory>('ALL');
   const [brandFilter, setBrandFilter] = useState<string>('ALL');
-  const [rankMode, setRankMode] = useState<'aging' | 'machines'>('aging');
-  const [tableMode, setTableMode] = useState<'brand' | 'vendor'>('brand');
+  const [barMode, setBarMode] = useState<'line' | 'sku' | 'brand'>('line');
+  const [rankMode, setRankMode] = useState<'critical' | 'aging' | 'machines'>('critical');
+  const [tableMode, setTableMode] = useState<'sku' | 'vendor' | 'brand'>('sku');
   const [recentLogs, setRecentLogs] = useState<MovementLog[]>([]);
 
   useEffect(() => {
@@ -105,7 +114,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
   const getBrand = (toolCode: string) => {
     const tt = toolTypeMap[toolCode];
-    return ((tt?.brand || toolCode.split('-')[0] || 'LAINNYA').trim().toUpperCase());
+    return (tt?.brand || toolCode.split('-')[0] || 'LAINNYA').trim().toUpperCase();
   };
 
   const filteredUnits = useMemo(() => {
@@ -120,6 +129,20 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toolUnits, toolTypeMap, categoryFilter, brandFilter]);
+
+  // Active machines per toolCode from toolMachines mapping
+  const machinesByToolCode = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    toolMachines.forEach((tm) => {
+      const mc = machineMap[tm.machineId];
+      if (mc && !mc.active) return;
+      if (!map[tm.toolCode]) map[tm.toolCode] = [];
+      if (!map[tm.toolCode].includes(tm.machineId)) {
+        map[tm.toolCode].push(tm.machineId);
+      }
+    });
+    return map;
+  }, [toolMachines, machineMap]);
 
   const counts = useMemo(() => {
     const map: Record<ToolStatus, number> = {
@@ -143,9 +166,93 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     return { ...map, activeTotal };
   }, [filteredUnits]);
 
+  // Per-SKU (toolCode) stock health analysis — prevents aggregate readiness blind spots
+  const skuHealthList = useMemo(() => {
+    const agg: Record<
+      string,
+      {
+        toolCode: string;
+        active: number;
+        ready: number;
+        used: number;
+        waiting: number;
+        vendor: number;
+        check: number;
+        scrap: number;
+      }
+    > = {};
+
+    filteredUnits.forEach((u) => {
+      if (!agg[u.toolCode]) {
+        agg[u.toolCode] = {
+          toolCode: u.toolCode,
+          active: 0,
+          ready: 0,
+          used: 0,
+          waiting: 0,
+          vendor: 0,
+          check: 0,
+          scrap: 0,
+        };
+      }
+      const row = agg[u.toolCode];
+      if (u.currentStatus === 'SCRAP') {
+        row.scrap += 1;
+      } else {
+        row.active += 1;
+        if (u.currentStatus === 'SIAP PAKAI') row.ready += 1;
+        else if (u.currentStatus === 'DIPAKAI') row.used += 1;
+        else if (u.currentStatus === 'MENUNGGU ASAH') row.waiting += 1;
+        else if (u.currentStatus === 'DIASAH') row.vendor += 1;
+        else if (u.currentStatus === 'PERLU CEK') row.check += 1;
+      }
+    });
+
+    const minSafe = Math.max(1, settings.minSafetyStock || 1);
+    return Object.values(agg)
+      .filter((r) => r.active > 0)
+      .map((r) => {
+        const mappedMachines = machinesByToolCode[r.toolCode] || [];
+        const readiness = r.active > 0 ? Math.round((r.ready / r.active) * 100) : 0;
+        const level: 'KRITIS' | 'TIPIS' | 'AMAN' =
+          r.ready === 0 ? 'KRITIS' : r.ready <= minSafe ? 'TIPIS' : 'AMAN';
+        return {
+          ...r,
+          readiness,
+          regrindCycle: r.waiting + r.vendor,
+          level,
+          machineIds: mappedMachines,
+          machineCount: mappedMachines.length,
+        };
+      })
+      .sort((a, b) => {
+        const sev = { KRITIS: 0, TIPIS: 1, AMAN: 2 };
+        if (sev[a.level] !== sev[b.level]) return sev[a.level] - sev[b.level];
+        if (a.ready !== b.ready) return a.ready - b.ready;
+        if (b.used !== a.used) return b.used - a.used;
+        return b.active - a.active;
+      });
+  }, [filteredUnits, machinesByToolCode, settings.minSafetyStock]);
+
+  const stockoutSkuCount = useMemo(
+    () => skuHealthList.filter((s) => s.level === 'KRITIS').length,
+    [skuHealthList]
+  );
+  const lowStockSkuCount = useMemo(
+    () => skuHealthList.filter((s) => s.level === 'TIPIS').length,
+    [skuHealthList]
+  );
+
+  // Per-vendor SLA aging + waiting aging + near max regrind
   const agingAlerts = useMemo(() => {
     const waitingOverdue: Array<{ unitId: string; toolCode: string; days: number; lastDate: string }> = [];
-    const vendorOverdue: Array<{ unitId: string; toolCode: string; days: number; vendorId: string }> = [];
+    const vendorOverdue: Array<{
+      unitId: string;
+      toolCode: string;
+      days: number;
+      slaDays: number;
+      vendorId: string;
+    }> = [];
     const nearMaxRegrind: Array<{ unitId: string; toolCode: string; regrind: number; max: number }> = [];
 
     filteredUnits.forEach((u) => {
@@ -153,8 +260,18 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       if (u.currentStatus === 'MENUNGGU ASAH' && days > settings.waitingAgingLimitDays) {
         waitingOverdue.push({ unitId: u.unitId, toolCode: u.toolCode, days, lastDate: u.lastEventDate });
       }
-      if (u.currentStatus === 'DIASAH' && days > settings.vendorAgingLimitDays) {
-        vendorOverdue.push({ unitId: u.unitId, toolCode: u.toolCode, days, vendorId: u.currentVendorId });
+      if (u.currentStatus === 'DIASAH') {
+        const vendorSla = vendorMap[u.currentVendorId]?.slaProcessDays;
+        const limit = vendorSla && vendorSla > 0 ? vendorSla : settings.vendorAgingLimitDays;
+        if (days > limit) {
+          vendorOverdue.push({
+            unitId: u.unitId,
+            toolCode: u.toolCode,
+            days,
+            slaDays: limit,
+            vendorId: u.currentVendorId,
+          });
+        }
       }
       if (u.currentStatus !== 'SCRAP') {
         const maxR = toolTypeMap[u.toolCode]?.maxRegrind ?? 4;
@@ -167,7 +284,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     waitingOverdue.sort((a, b) => b.days - a.days);
     vendorOverdue.sort((a, b) => b.days - a.days);
     return { waitingOverdue, vendorOverdue, nearMaxRegrind };
-  }, [filteredUnits, settings.waitingAgingLimitDays, settings.vendorAgingLimitDays, toolTypeMap]);
+  }, [filteredUnits, settings.waitingAgingLimitDays, settings.vendorAgingLimitDays, toolTypeMap, vendorMap]);
 
   const openProblems = useMemo(
     () => problemActions.filter((p) => p.status !== 'CLOSED'),
@@ -177,6 +294,26 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     () => regrindRequests.filter((r) => r.processStatus === 'BELUM_DICATAT'),
     [regrindRequests]
   );
+  const pendingApprovals = useMemo(
+    () => approvalRequests.filter((a) => a.status === 'PENDING'),
+    [approvalRequests]
+  );
+  const complianceOrders = useMemo(() => {
+    const partialOrDisc = regrindOrders.filter(
+      (o) => o.status === 'PARSIAL' || o.status === 'DISCREPANCY'
+    );
+    const missingBc = regrindOrders.filter(
+      (o) =>
+        (o.status === 'DI_VENDOR' || o.status === 'PARSIAL') &&
+        !String(o.noBc || '').trim()
+    );
+    const uniqueIds = new Set([...partialOrDisc.map((o) => o.orderId), ...missingBc.map((o) => o.orderId)]);
+    return {
+      partialOrDiscCount: partialOrDisc.length,
+      missingBcCount: missingBc.length,
+      totalFlagged: uniqueIds.size,
+    };
+  }, [regrindOrders]);
 
   // Donut 1: Distribusi Status Unit
   const statusDonutData = useMemo(() => {
@@ -197,7 +334,74 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     }));
   }, [counts, filteredUnits.length]);
 
-  // Bar Chart: Kesiapan Stok (%) per Top 5 Brand
+  // Bar Chart data: Per Area/Line Mesin | Top 5 SKU Kritis | Per Brand
+  const lineBarData = useMemo(() => {
+    const areaToolCodes: Record<string, Set<string>> = {};
+    const activeMachines = machines.filter((m) => m.active);
+    const areaSet = new Set(activeMachines.map((m) => (m.areaLine || '').trim()).filter(Boolean));
+    const groupByArea = areaSet.size >= 2;
+
+    toolMachines.forEach((tm) => {
+      const mc = machineMap[tm.machineId];
+      if (!mc || !mc.active) return;
+      const key = groupByArea ? (mc.areaLine || 'LAINNYA').trim() : mc.machineId;
+      if (!areaToolCodes[key]) areaToolCodes[key] = new Set();
+      areaToolCodes[key].add(tm.toolCode);
+    });
+
+    const skuMap: Record<string, { ready: number; active: number }> = {};
+    skuHealthList.forEach((s) => {
+      skuMap[s.toolCode] = { ready: s.ready, active: s.active };
+    });
+
+    const rows = Object.entries(areaToolCodes)
+      .map(([name, codes]) => {
+        let ready = 0;
+        let total = 0;
+        codes.forEach((code) => {
+          const stat = skuMap[code];
+          if (stat) {
+            ready += stat.ready;
+            total += stat.active;
+          }
+        });
+        return {
+          name: name.length > 10 ? name.slice(0, 10) : name,
+          fullName: name,
+          readiness: total > 0 ? Math.round((ready / total) * 100) : 0,
+          ready,
+          total,
+        };
+      })
+      .filter((r) => r.total > 0)
+      .sort((a, b) => a.readiness - b.readiness || b.total - a.total)
+      .slice(0, 5);
+
+    return {
+      groupByArea,
+      items: rows.map((x, idx) => ({
+        ...x,
+        color:
+          x.readiness < 35
+            ? '#EF4444'
+            : x.readiness < 60
+            ? '#F59E0B'
+            : BAR_PALETTE[idx % BAR_PALETTE.length],
+      })),
+    };
+  }, [machines, machineMap, toolMachines, skuHealthList]);
+
+  const skuBarData = useMemo(() => {
+    return skuHealthList.slice(0, 5).map((s) => ({
+      name: s.toolCode.length > 10 ? s.toolCode.slice(-9) : s.toolCode,
+      fullName: s.toolCode,
+      readiness: s.readiness,
+      ready: s.ready,
+      total: s.active,
+      color: s.level === 'KRITIS' ? '#EF4444' : s.level === 'TIPIS' ? '#F59E0B' : '#2563EB',
+    }));
+  }, [skuHealthList]);
+
   const brandBarData = useMemo(() => {
     const agg: Record<string, { brand: string; total: number; ready: number }> = {};
     filteredUnits.forEach((u) => {
@@ -212,6 +416,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       .slice(0, 5)
       .map((x, idx) => ({
         name: x.brand,
+        fullName: x.brand,
         readiness: x.total > 0 ? Math.round((x.ready / x.total) * 100) : 0,
         ready: x.ready,
         total: x.total,
@@ -220,13 +425,55 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredUnits, toolTypeMap]);
 
-  // Ranked list: Top 5 Aging Units OR Top 5 Active Machines
+  const activeBarData =
+    barMode === 'line'
+      ? lineBarData.items.length > 0
+        ? lineBarData.items
+        : skuBarData
+      : barMode === 'sku'
+      ? skuBarData
+      : brandBarData;
+
+  const barChartTitle =
+    barMode === 'line'
+      ? lineBarData.items.length > 0
+        ? lineBarData.groupByArea
+          ? 'KESIAPAN PER AREA / LINE'
+          : 'KESIAPAN PER MESIN (TERENDAH)'
+        : 'TOP 5 SKU KESIAPAN TERENDAH'
+      : barMode === 'sku'
+      ? 'TOP 5 SKU KESIAPAN TERENDAH'
+      : 'KESIAPAN STOK PER BRAND';
+
+  // Ranked Top 5 Lists: Kritis | Aging | Mesin
+  const topCriticalList = useMemo(() => {
+    const risky = skuHealthList.filter((s) => s.level !== 'AMAN');
+    const source = risky.length > 0 ? risky.slice(0, 5) : skuHealthList.slice(0, 5);
+    return {
+      isFallback: risky.length === 0 && source.length > 0,
+      items: source.map((s) => ({
+        id: s.toolCode,
+        label: s.toolCode,
+        sub: `${s.used} mesin · ${s.regrindCycle} asah${s.machineCount > 0 ? ` · ${s.machineCount} msn` : ''}`,
+        metric: `${s.ready} siap`,
+        tone:
+          s.level === 'KRITIS'
+            ? 'text-rose-600 dark:text-rose-400'
+            : s.level === 'TIPIS'
+            ? 'text-amber-600 dark:text-amber-400'
+            : 'text-emerald-600 dark:text-emerald-400',
+        page: 'stock',
+        unitId: undefined,
+      })),
+    };
+  }, [skuHealthList]);
+
   const topAgingList = useMemo(() => {
     const combined = [
       ...agingAlerts.waitingOverdue.map((u) => ({
         id: u.unitId,
         label: u.unitId,
-        sub: `${u.toolCode} · Tunggu Asah`,
+        sub: `${u.toolCode} · Tunggu Asah (> ${settings.waitingAgingLimitDays} hr)`,
         metric: `${u.days} hr`,
         tone: 'text-amber-600 dark:text-amber-400',
         page: 'scan',
@@ -236,7 +483,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       ...agingAlerts.vendorOverdue.map((u) => ({
         id: u.unitId,
         label: u.unitId,
-        sub: `${u.toolCode} · Vendor ${u.vendorId || '-'}`,
+        sub: `${u.toolCode} · ${u.vendorId || 'Vendor'} (SLA ${u.slaDays} hr)`,
         metric: `${u.days} hr`,
         tone: 'text-rose-600 dark:text-rose-400',
         page: 'scan',
@@ -245,25 +492,29 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       })),
     ];
     if (combined.length > 0) {
-      return combined.sort((a, b) => b.sort - a.sort).slice(0, 5);
+      return {
+        isFallback: false,
+        items: combined.sort((a, b) => b.sort - a.sort).slice(0, 5),
+      };
     }
-    // Fallback to highest regrind count active units when zero overdue
-    return filteredUnits
-      .filter((u) => u.currentStatus !== 'SCRAP')
-      .slice()
-      .sort((a, b) => b.regrindCount - a.regrindCount)
-      .slice(0, 5)
-      .map((u) => ({
-        id: u.unitId,
-        label: u.unitId,
-        sub: `${u.toolCode} · ${u.currentStatus}`,
-        metric: `RG ${u.regrindCount}x`,
-        tone: 'text-emerald-600 dark:text-emerald-400',
-        page: 'scan',
-        unitId: u.unitId,
-        sort: u.regrindCount,
-      }));
-  }, [agingAlerts, filteredUnits]);
+    return {
+      isFallback: true,
+      items: filteredUnits
+        .filter((u) => u.currentStatus !== 'SCRAP')
+        .slice()
+        .sort((a, b) => b.regrindCount - a.regrindCount)
+        .slice(0, 5)
+        .map((u) => ({
+          id: u.unitId,
+          label: u.unitId,
+          sub: `${u.toolCode} · ${u.currentStatus}`,
+          metric: `RG ${u.regrindCount}x`,
+          tone: 'text-slate-600 dark:text-slate-300',
+          page: 'scan',
+          unitId: u.unitId,
+        })),
+    };
+  }, [agingAlerts, filteredUnits, settings.waitingAgingLimitDays]);
 
   const topMachineList = useMemo(() => {
     const mc: Record<string, number> = {};
@@ -286,40 +537,18 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       }));
   }, [filteredUnits, machineMap]);
 
-  // Donut 2: Distribusi Lokasi Unit
-  const locationDonut = useMemo(() => {
-    const map: Record<string, number> = {
-      Gudang: 0,
-      Mesin: 0,
-      Vendor: 0,
-      Scrap: 0,
-    };
-    filteredUnits.forEach((u) => {
-      if (u.currentLocation === 'GUDANG') map.Gudang += 1;
-      else if (u.currentLocation === 'MESIN') map.Mesin += 1;
-      else if (u.currentLocation === 'VENDOR') map.Vendor += 1;
-      else if (u.currentLocation === 'SCRAP') map.Scrap += 1;
-    });
-    const total = Math.max(1, filteredUnits.length);
-    return Object.entries(map)
-      .filter(([, v]) => v > 0)
-      .map(([name, value], i) => ({
-        name,
-        value,
-        pct: ((value / total) * 100).toFixed(1),
-        color: LOC_PIE_COLORS[i % LOC_PIE_COLORS.length],
-      }));
-  }, [filteredUnits]);
-
-  // Real 6-bucket trend sparklines from recentLogs per brand/vendor
+  // Honest 6-month regrind volume sparklines (KIRIM KE VENDOR ASAH + SELESAI DIASAH only, neutral blue tone)
   const sparkBuckets = useMemo(() => {
-    const months = Array.from(new Set(recentLogs.map((l) => (l.eventDate || '').slice(0, 7)).filter(Boolean)))
+    const regrindLogs = recentLogs.filter((l) => REGRIND_ACTIVITIES.has(l.activity));
+    const months = Array.from(
+      new Set(regrindLogs.map((l) => (l.eventDate || '').slice(0, 7)).filter(Boolean))
+    )
       .sort()
       .slice(-6);
     const byBrand: Record<string, number[]> = {};
     const byVendor: Record<string, number[]> = {};
     if (months.length >= 2) {
-      recentLogs.forEach((l) => {
+      regrindLogs.forEach((l) => {
         const m = (l.eventDate || '').slice(0, 7);
         const idx = months.indexOf(m);
         if (idx < 0) return;
@@ -332,101 +561,232 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         }
       });
     }
-    return { byBrand, byVendor };
+    return { byBrand, byVendor, monthCount: months.length };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recentLogs, toolTypeMap]);
 
-  // Bottom Table: Brand Overview
+  // Bottom Table Mode 2: Vendor SLA & Actual Lead Time
+  const vendorOverviewRows = useMemo(() => {
+    return vendors.map((v) => {
+      const ords = regrindOrders.filter((o) => o.vendorId === v.vendorId);
+      const doneOrds = ords.filter((o) => o.status === 'SELESAI');
+      const open = ords.length - doneOrds.length;
+      const inVendorUnits = filteredUnits.filter(
+        (u) => u.currentStatus === 'DIASAH' && u.currentVendorId === v.vendorId
+      ).length;
+
+      const leadDays: number[] = [];
+      doneOrds.forEach((o) => {
+        if (o.tglKirim && o.tglTerima) {
+          const d = daysBetween(o.tglKirim, o.tglTerima);
+          if (d !== null && d >= 0) leadDays.push(d);
+        }
+      });
+      const avgLead =
+        leadDays.length > 0
+          ? Math.round((leadDays.reduce((a, b) => a + b, 0) / leadDays.length) * 10) / 10
+          : null;
+      const sla = v.slaProcessDays > 0 ? v.slaProcessDays : settings.vendorAgingLimitDays;
+      const onTime = avgLead !== null ? avgLead <= sla : null;
+      const series = sparkBuckets.byVendor[v.vendorId] || [];
+      const hasTrend = series.length >= 2 && series.some((val) => val > 0);
+
+      return {
+        vendorId: v.vendorId,
+        label: `${v.vendorId} · ${v.vendorName.split(' ').slice(0, 2).join(' ')}`,
+        totalOrders: ords.length,
+        openOrders: open,
+        inVendorUnits,
+        avgLead,
+        sla,
+        onTime,
+        series,
+        hasTrend,
+      };
+    });
+  }, [vendors, regrindOrders, filteredUnits, settings.vendorAgingLimitDays, sparkBuckets.byVendor]);
+
+  // Bottom Table Mode 3: Brand Lifecycle & Regrind Quality
   const brandOverviewRows = useMemo(() => {
     const agg: Record<
       string,
-      { brand: string; total: number; ready: number; used: number; waiting: number; vendor: number; avgRgSum: number }
+      {
+        brand: string;
+        total: number;
+        ready: number;
+        waiting: number;
+        vendor: number;
+        scrap: number;
+        rgSum: number;
+        maxRgSum: number;
+      }
     > = {};
     filteredUnits.forEach((u) => {
       const b = getBrand(u.toolCode);
-      if (!agg[b]) agg[b] = { brand: b, total: 0, ready: 0, used: 0, waiting: 0, vendor: 0, avgRgSum: 0 };
+      if (!agg[b]) {
+        agg[b] = { brand: b, total: 0, ready: 0, waiting: 0, vendor: 0, scrap: 0, rgSum: 0, maxRgSum: 0 };
+      }
       agg[b].total += 1;
-      agg[b].avgRgSum += u.regrindCount || 0;
+      agg[b].rgSum += u.regrindCount || 0;
+      agg[b].maxRgSum += toolTypeMap[u.toolCode]?.maxRegrind ?? 4;
       if (u.currentStatus === 'SIAP PAKAI') agg[b].ready += 1;
-      else if (u.currentStatus === 'DIPAKAI') agg[b].used += 1;
       else if (u.currentStatus === 'MENUNGGU ASAH') agg[b].waiting += 1;
       else if (u.currentStatus === 'DIASAH') agg[b].vendor += 1;
+      else if (u.currentStatus === 'SCRAP') agg[b].scrap += 1;
     });
     return Object.values(agg)
       .sort((a, b) => b.total - a.total)
       .slice(0, 6)
       .map((r) => {
-        const readyPct = r.total > 0 ? (r.ready / r.total) * 100 : 0;
+        const avgRg = r.total > 0 ? (r.rgSum / r.total).toFixed(1) : '0.0';
+        const avgMax = r.total > 0 ? (r.maxRgSum / r.total).toFixed(1) : '4.0';
+        const readyPct = r.total > 0 ? Math.round((r.ready / r.total) * 100) : 0;
         const series = sparkBuckets.byBrand[r.brand] || [];
         const hasTrend = series.length >= 2 && series.some((v) => v > 0);
-        const positive = hasTrend ? series[series.length - 1] >= series[series.length - 2] : true;
         return {
-          key: r.brand,
-          col1: r.brand,
+          brand: r.brand,
           total: r.total,
-          col3: `${readyPct.toFixed(1)}%`,
-          col4: `${r.ready} (${readyPct.toFixed(0)}%)`,
-          col5: `${r.used}`,
-          col6: `${r.waiting + r.vendor}`,
+          readyText: `${r.ready} (${readyPct}%)`,
+          avgRgText: `${avgRg} / ${avgMax}`,
+          scrap: r.scrap,
+          cycle: r.waiting + r.vendor,
           series,
           hasTrend,
-          positive,
         };
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredUnits, sparkBuckets.byBrand, toolTypeMap]);
 
-  // Bottom Table: Vendor Overview
-  const vendorOverviewRows = useMemo(() => {
-    return vendors.map((v) => {
-      const ords = regrindOrders.filter((o) => o.vendorId === v.vendorId);
-      const done = ords.filter((o) => o.status === 'SELESAI').length;
-      const open = ords.length - done;
-      const inVendorUnits = filteredUnits.filter(
-        (u) => u.currentStatus === 'DIASAH' && u.currentVendorId === v.vendorId
-      ).length;
-      const rate = ords.length > 0 ? (done / ords.length) * 100 : 100;
-      const series = sparkBuckets.byVendor[v.vendorId] || [];
-      const hasTrend = series.length >= 2 && series.some((val) => val > 0);
-      const positive = hasTrend ? series[series.length - 1] >= series[series.length - 2] : true;
-      return {
-        key: v.vendorId,
-        col1: `${v.vendorId} · ${v.vendorName.split(' ').slice(0, 2).join(' ')}`,
-        total: ords.length,
-        col3: `${rate.toFixed(1)}%`,
-        col4: `${done} selesai`,
-        col5: `${open} aktif`,
-        col6: `${inVendorUnits} unit`,
-        series,
-        hasTrend,
-        positive,
-      };
-    });
-  }, [vendors, regrindOrders, filteredUnits, sparkBuckets.byVendor]);
-
   const totalDenom = Math.max(1, counts.activeTotal);
   const readyPctNum = ((counts['SIAP PAKAI'] / totalDenom) * 100).toFixed(1);
   const usedPctNum = ((counts.DIPAKAI / totalDenom) * 100).toFixed(1);
-  const readyOfTotalPct = ((counts['SIAP PAKAI'] / Math.max(1, filteredUnits.length)) * 100).toFixed(1);
   const hasScrap = counts.SCRAP > 0;
   const hasActiveFilter = categoryFilter !== 'ALL' || brandFilter !== 'ALL';
   const pieStroke = theme === 'dark' ? '#111B2E' : '#FFFFFF';
   const barLabelColor = theme === 'dark' ? '#E2E8F0' : '#334155';
   const isEmptyDb = !loadingData && toolUnits.length === 0;
-  const totalAlerts = agingAlerts.waitingOverdue.length + agingAlerts.vendorOverdue.length + openProblems.length;
-  const activeRankItems = rankMode === 'aging' ? topAgingList : topMachineList;
-  const activeTableRows = tableMode === 'brand' ? brandOverviewRows : vendorOverviewRows;
+
+  const totalRisks =
+    stockoutSkuCount +
+    counts['PERLU CEK'] +
+    pendingApprovals.length +
+    agingAlerts.waitingOverdue.length +
+    agingAlerts.vendorOverdue.length +
+    openProblems.length;
+
+  // Dynamic top priority CTA in bottom-right health card
+  const primaryAction = useMemo(() => {
+    if (stockoutSkuCount > 0) {
+      return {
+        label: `Cek ${stockoutSkuCount} SKU Kritis`,
+        icon: AlertOctagon,
+        onClick: () => onNavigate('stock'),
+      };
+    }
+    if (pendingApprovals.length > 0) {
+      return {
+        label: `Tinjau ${pendingApprovals.length} Approval`,
+        icon: ClipboardCheck,
+        onClick: () => onNavigate('approvals'),
+      };
+    }
+    if (counts['PERLU CEK'] > 0) {
+      return {
+        label: `Periksa ${counts['PERLU CEK']} Karantina`,
+        icon: ShieldAlert,
+        onClick: () => onNavigate('units', undefined, 'PERLU CEK'),
+      };
+    }
+    return {
+      label: 'Unit Menunggu Asah',
+      icon: Clock,
+      onClick: () => onNavigate('units', undefined, 'MENUNGGU ASAH'),
+    };
+  }, [stockoutSkuCount, pendingApprovals.length, counts, onNavigate]);
+
+  const PrimaryActionIcon = primaryAction.icon;
+
+  // Compliance & Action Queue rows (replaces redundant Location Donut)
+  const actionQueueRows = [
+    {
+      key: 'stockout',
+      label: 'SKU Siap = 0 (Risiko Line Stop)',
+      count: stockoutSkuCount,
+      sub: lowStockSkuCount > 0 ? `+${lowStockSkuCount} tipis` : undefined,
+      icon: AlertOctagon,
+      tone: stockoutSkuCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400',
+      onClick: () => onNavigate('stock'),
+    },
+    {
+      key: 'quarantine',
+      label: 'Karantina / Perlu Cek (ISO)',
+      count: counts['PERLU CEK'],
+      icon: ShieldAlert,
+      tone: counts['PERLU CEK'] > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-slate-500 dark:text-slate-400',
+      onClick: () => onNavigate('units', undefined, 'PERLU CEK'),
+    },
+    {
+      key: 'approvals',
+      label: 'Approval SPV Tertunda',
+      count: pendingApprovals.length,
+      icon: ClipboardCheck,
+      tone: pendingApprovals.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400',
+      onClick: () => onNavigate('approvals'),
+    },
+    {
+      key: 'orders-bc',
+      label: 'Order Parsial / Tanpa No BC',
+      count: complianceOrders.totalFlagged,
+      sub:
+        complianceOrders.missingBcCount > 0
+          ? `${complianceOrders.missingBcCount} no BC`
+          : undefined,
+      icon: FileWarning,
+      tone:
+        complianceOrders.totalFlagged > 0
+          ? 'text-indigo-600 dark:text-cyan-400'
+          : 'text-slate-500 dark:text-slate-400',
+      onClick: () => onNavigate('orders'),
+    },
+    {
+      key: 'problems',
+      label: 'Problem Action Terbuka',
+      count: openProblems.length,
+      icon: AlertTriangle,
+      tone: openProblems.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400',
+      onClick: () => onNavigate('problems'),
+    },
+  ];
+
+  const activeRankMeta =
+    rankMode === 'critical'
+      ? {
+          title: 'STOK SKU KRITIS',
+          hint: topCriticalList.isFallback ? 'Semua SKU aman · kesiapan terendah' : undefined,
+          items: topCriticalList.items,
+        }
+      : rankMode === 'aging'
+      ? {
+          title: 'PRIORITAS AGING',
+          hint: topAgingList.isFallback ? '0 overdue · regrind tertinggi' : undefined,
+          items: topAgingList.items,
+        }
+      : {
+          title: 'MESIN TERPADAT',
+          hint: undefined,
+          items: topMachineList,
+        };
 
   return (
     <div className="space-y-5">
-      {/* Executive Header Row (mirrors reference: OVERVIEW + subtitle | 2 filter dropdowns + print button) */}
+      {/* Executive Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             OVERVIEW
           </h1>
           <span className="text-sm text-slate-500 dark:text-slate-400">
-            Ringkasan Performa Alat Potong
+            Control Tower Alat Potong & Kepatuhan Operasional
           </span>
         </div>
 
@@ -474,7 +834,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             <span className="hidden sm:inline">Segarkan</span>
           </button>
 
-          {/* Print Icon Button (indigo/violet square button matching reference top-right) */}
+          {/* Print Icon Button */}
           <button
             type="button"
             onClick={() => window.print()}
@@ -518,14 +878,19 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* 5 Vibrant Gradient KPI Cards (exact 5-column strip from reference) */}
+      {/* 5 Vibrant Gradient KPI Cards (Manufacturing Control Tower) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         <GradientKpiCard
           tone="blue"
           icon={Boxes}
           label="TOTAL UNIT AKTIF"
           value={counts.activeTotal.toLocaleString('id-ID')}
-          sub={`${filteredUnits.length} total · ${counts['PERLU CEK']} cek · ${counts.SCRAP} scrap`}
+          sub={
+            stockoutSkuCount > 0
+              ? `${stockoutSkuCount} SKU siap 0 · ${counts['PERLU CEK']} cek`
+              : `${skuHealthList.length} SKU aman · ${counts.SCRAP} scrap`
+          }
+          trend={stockoutSkuCount > 0 ? 'down' : 'neutral'}
           loading={loadingData}
           onClick={() => onNavigate('units', undefined, 'ALL')}
         />
@@ -563,7 +928,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           icon={Truck}
           label="DIASAH VENDOR"
           value={counts.DIASAH.toLocaleString('id-ID')}
-          sub={`${agingAlerts.vendorOverdue.length} aging > ${settings.vendorAgingLimitDays} hr`}
+          sub={`${agingAlerts.vendorOverdue.length} lewat SLA vendor`}
           trend={agingAlerts.vendorOverdue.length > 0 ? 'down' : 'neutral'}
           loading={loadingData}
           onClick={() => onNavigate('units', undefined, 'DIASAH')}
@@ -654,103 +1019,126 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           </div>
         </div>
 
-        {/* Vertical Bar Chart: Kesiapan Stok per Brand */}
+        {/* Vertical Bar Chart: Kesiapan per Area/Line Mesin | SKU | Brand */}
         <div className="lg:col-span-4 exec-card p-5 flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-2">
-            <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
-              KESIAPAN STOK PER BRAND
+            <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 truncate">
+              {barChartTitle}
             </h2>
-            <span className="text-[11px] text-slate-400 font-mono">Top 5 (%)</span>
-          </div>
-
-          <div className="flex-1 min-h-[220px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={brandBarData} margin={{ top: 22, right: 8, left: -22, bottom: 2 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" vertical={false} />
-                <XAxis
-                  dataKey="name"
-                  tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  domain={[0, 100]}
-                  ticks={[0, 25, 50, 75, 100]}
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fontSize: 10, fill: '#94A3B8' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  cursor={{ fill: 'rgba(37,99,235,0.06)' }}
-                  formatter={(val, _name, ctx) => {
-                    const p = ctx?.payload as { ready?: number; total?: number } | undefined;
-                    return [`${val}% (${p?.ready ?? 0}/${p?.total ?? 0} siap)`, 'Kesiapan'];
-                  }}
-                  contentStyle={{
-                    backgroundColor: '#091432',
-                    border: 'none',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                    color: '#F8FAFC',
-                  }}
-                />
-                <Bar dataKey="readiness" radius={[8, 8, 2, 2]} maxBarSize={36}>
-                  {brandBarData.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} />
-                  ))}
-                  <LabelList
-                    dataKey="readiness"
-                    position="top"
-                    formatter={(v: unknown) => `${v}%`}
-                    style={{ fontSize: 11, fontWeight: 700, fill: barLabelColor }}
-                  />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Ranked Top 5 Card (Aging / Mesin Aktif) */}
-        <div className="lg:col-span-4 exec-card p-5 flex flex-col">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
-              <Trophy className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
-              <span>{rankMode === 'aging' ? 'PRIORITAS AGING' : 'MESIN TERPADAT'}</span>
-            </h2>
-            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setRankMode('aging')}
-                className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
-                  rankMode === 'aging'
-                    ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                    : 'text-slate-500'
-                }`}
-              >
-                Aging
-              </button>
-              <button
-                type="button"
-                onClick={() => setRankMode('machines')}
-                className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
-                  rankMode === 'machines'
-                    ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                    : 'text-slate-500'
-                }`}
-              >
-                Mesin
-              </button>
+            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[10px] shrink-0">
+              {(['line', 'sku', 'brand'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setBarMode(m)}
+                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                    barMode === m
+                      ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {m === 'line' ? 'Line' : m === 'sku' ? 'SKU' : 'Brand'}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="flex-1 divide-y divide-slate-100 dark:divide-[#1E2D45]">
-            {activeRankItems.length === 0 ? (
+          <div className="flex-1 min-h-[220px] w-full">
+            {activeBarData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                Belum ada data untuk ditampilkan.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={activeBarData} margin={{ top: 22, right: 8, left: -22, bottom: 2 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 10, fill: '#64748B', fontWeight: 600 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    ticks={[0, 25, 50, 75, 100]}
+                    tickFormatter={(v) => `${v}%`}
+                    tick={{ fontSize: 10, fill: '#94A3B8' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(37,99,235,0.06)' }}
+                    labelFormatter={(_label, payload) => {
+                      const p = payload?.[0]?.payload as { fullName?: string } | undefined;
+                      return p?.fullName || String(_label);
+                    }}
+                    formatter={(val, _name, ctx) => {
+                      const p = ctx?.payload as { ready?: number; total?: number } | undefined;
+                      return [`${val}% (${p?.ready ?? 0}/${p?.total ?? 0} siap)`, 'Kesiapan'];
+                    }}
+                    contentStyle={{
+                      backgroundColor: '#091432',
+                      border: 'none',
+                      borderRadius: '10px',
+                      fontSize: '12px',
+                      color: '#F8FAFC',
+                    }}
+                  />
+                  <Bar dataKey="readiness" radius={[8, 8, 2, 2]} maxBarSize={36}>
+                    {activeBarData.map((entry) => (
+                      <Cell key={entry.fullName} fill={entry.color} />
+                    ))}
+                    <LabelList
+                      dataKey="readiness"
+                      position="top"
+                      formatter={(v: unknown) => `${v}%`}
+                      style={{ fontSize: 11, fontWeight: 700, fill: barLabelColor }}
+                    />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Ranked Top 5 Card (3 Tabs: Kritis | Aging | Mesin) */}
+        <div className="lg:col-span-4 exec-card p-5 flex flex-col">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 truncate">
+              <Trophy className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+              <span className="truncate">{activeRankMeta.title}</span>
+            </h2>
+            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[10px] shrink-0">
+              {(['critical', 'aging', 'machines'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setRankMode(m)}
+                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                    rankMode === m
+                      ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {m === 'critical' ? 'Kritis' : m === 'aging' ? 'Aging' : 'Mesin'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeRankMeta.hint && (
+            <p className="text-[10px] text-slate-400 dark:text-slate-500 mb-1.5">
+              {activeRankMeta.hint}
+            </p>
+          )}
+
+          <div className="flex-1 divide-y divide-slate-100 dark:divide-[#1E2D45] mt-1">
+            {activeRankMeta.items.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-400">
                 Belum ada data untuk ditampilkan.
               </div>
             ) : (
-              activeRankItems.map((it, idx) => (
+              activeRankMeta.items.map((it, idx) => (
                 <button
                   key={it.id}
                   type="button"
@@ -778,34 +1166,41 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* Bottom Asymmetric Row: Performance Table (left 8 cols) + Secondary Donut & Health Card (right 4 cols) */}
+      {/* Bottom Asymmetric Row: Manufacturing Table (left 8 cols) + Action Queue & Health Card (right 4 cols) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Executive Dark-Navy Header Table with Inline Sparklines */}
+        {/* Executive Dark-Navy Header Table (3 Modes: SKU Kritis | Per Vendor | Per Brand) */}
         <div className="lg:col-span-8 exec-card p-5 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
-                {tableMode === 'brand'
-                  ? 'RINGKASAN PERFORMA PER BRAND ALAT'
-                  : 'RINGKASAN PERFORMA VENDOR ASAH'}
+                {tableMode === 'sku'
+                  ? 'PRIORITAS KODE ALAT (STOK KRITIS HARIAN)'
+                  : tableMode === 'vendor'
+                  ? 'PERFORMA VENDOR ASAH (SLA & LEAD TIME)'
+                  : 'EVALUASI UMUR REGRIND PER BRAND'}
               </h2>
               {tableMode === 'vendor' && hasActiveFilter && (
                 <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                  (Order global · unit di vendor mengikuti filter)
+                  (Order & lead time global · unit di vendor mengikuti filter)
+                </span>
+              )}
+              {tableMode === 'sku' && (
+                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                  (Min. safety stock: {settings.minSafetyStock} unit)
                 </span>
               )}
             </div>
             <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[11px]">
               <button
                 type="button"
-                onClick={() => setTableMode('brand')}
+                onClick={() => setTableMode('sku')}
                 className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
-                  tableMode === 'brand'
+                  tableMode === 'sku'
                     ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
                     : 'text-slate-500'
                 }`}
               >
-                Per Brand
+                Kode Alat
               </button>
               <button
                 type="button"
@@ -818,171 +1213,312 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               >
                 Per Vendor
               </button>
+              <button
+                type="button"
+                onClick={() => setTableMode('brand')}
+                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                  tableMode === 'brand'
+                    ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
+                    : 'text-slate-500'
+                }`}
+              >
+                Per Brand
+              </button>
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-[#1E2D45]">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#091432] text-white">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">
-                    {tableMode === 'brand' ? 'BRAND' : 'VENDOR'}
-                  </th>
-                  <th className="px-3 py-3 font-semibold text-right">
-                    {tableMode === 'brand' ? 'TOTAL UNIT' : 'TOTAL ORDER'}
-                  </th>
-                  <th className="px-3 py-3 font-semibold text-right">
-                    {tableMode === 'brand' ? 'RASIO SIAP' : 'SELESAI %'}
-                  </th>
-                  <th className="px-3 py-3 font-semibold text-right">
-                    {tableMode === 'brand' ? 'SIAP PAKAI' : 'ORDER SELESAI'}
-                  </th>
-                  <th className="px-3 py-3 font-semibold text-right">
-                    {tableMode === 'brand' ? 'DIPAKAI' : 'ORDER AKTIF'}
-                  </th>
-                  <th className="px-3 py-3 font-semibold text-right">
-                    {tableMode === 'brand' ? 'SIKLUS ASAH' : 'DI VENDOR'}
-                  </th>
-                  <th className="px-4 py-3 font-semibold text-center">TREND</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
-                {activeTableRows.length === 0 ? (
+          <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-[#1E2D45] flex-1">
+            {tableMode === 'sku' ? (
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#091432] text-white">
                   <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
-                      Belum ada data untuk ditampilkan.
-                    </td>
+                    <th className="px-4 py-3 font-semibold">KODE ALAT</th>
+                    <th className="px-3 py-3 font-semibold text-right">AKTIF</th>
+                    <th className="px-3 py-3 font-semibold text-right">SIAP</th>
+                    <th className="px-3 py-3 font-semibold text-right">MESIN</th>
+                    <th className="px-3 py-3 font-semibold text-right">ASAH</th>
+                    <th className="px-3 py-3 font-semibold">MESIN TERKAIT</th>
+                    <th className="px-4 py-3 font-semibold text-right">STATUS</th>
                   </tr>
-                ) : (
-                  activeTableRows.map((row) => (
-                    <tr
-                      key={row.key}
-                      className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
-                    >
-                      <td className="px-4 py-2.5 font-display font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                        {row.col1}
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                        {row.total}
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                        {row.col3}
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                        {row.col4}
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                        {row.col5}
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                        {row.col6}
-                      </td>
-                      <td className="px-4 py-2 text-center">
-                        {row.hasTrend ? (
-                          <InlineSparkline values={row.series} positive={row.positive} />
-                        ) : (
-                          <span className="font-mono text-[11px] text-slate-400">—</span>
-                        )}
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+                  {skuHealthList.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                        Belum ada data untuk ditampilkan.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : (
+                    skuHealthList.slice(0, 6).map((s) => (
+                      <tr
+                        key={s.toolCode}
+                        onClick={() => onNavigate('stock')}
+                        className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
+                      >
+                        <td className="px-4 py-2.5 font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                          {s.toolCode}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                          {s.active}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 font-mono text-right font-bold tabular-nums ${
+                            s.level === 'KRITIS'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : s.level === 'TIPIS'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {s.ready}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
+                          {s.used}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
+                          {s.regrindCycle}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[140px]">
+                          {s.machineCount === 0
+                            ? '—'
+                            : s.machineCount <= 2
+                            ? s.machineIds.join(', ')
+                            : `${s.machineIds.slice(0, 2).join(', ')} +${s.machineCount - 2}`}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-[11px] font-bold whitespace-nowrap">
+                          <span
+                            className={
+                              s.level === 'KRITIS'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : s.level === 'TIPIS'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }
+                          >
+                            {s.level === 'KRITIS' ? '● KRITIS' : s.level === 'TIPIS' ? '● TIPIS' : '● AMAN'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            ) : tableMode === 'vendor' ? (
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#091432] text-white">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">VENDOR</th>
+                    <th className="px-3 py-3 font-semibold text-right">ORDER</th>
+                    <th className="px-3 py-3 font-semibold text-right">AKTIF</th>
+                    <th className="px-3 py-3 font-semibold text-right">DI VENDOR</th>
+                    <th className="px-3 py-3 font-semibold text-right">LEAD TIME</th>
+                    <th className="px-3 py-3 font-semibold text-right">SLA</th>
+                    <th className="px-4 py-3 font-semibold text-center" title="Volume kirim & selesai asah per bulan">
+                      VOL. ASAH
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+                  {vendorOverviewRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                        Belum ada data vendor.
+                      </td>
+                    </tr>
+                  ) : (
+                    vendorOverviewRows.map((v) => (
+                      <tr
+                        key={v.vendorId}
+                        onClick={() => onNavigate('vendors')}
+                        className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
+                      >
+                        <td className="px-4 py-2.5 font-display font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                          {v.label}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                          {v.totalOrders}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
+                          {v.openOrders}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
+                          {v.inVendorUnits} unit
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 font-mono text-right font-semibold tabular-nums ${
+                            v.onTime === null
+                              ? 'text-slate-400'
+                              : v.onTime
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {v.avgLead !== null ? `${v.avgLead} hr` : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-500 dark:text-slate-400">
+                          {v.sla} hr
+                        </td>
+                        <td className="px-4 py-2 text-center">
+                          {v.hasTrend ? (
+                            <InlineSparkline values={v.series} tone="neutral" />
+                          ) : (
+                            <span className="font-mono text-[11px] text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#091432] text-white">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">BRAND</th>
+                    <th className="px-3 py-3 font-semibold text-right">TOTAL UNIT</th>
+                    <th className="px-3 py-3 font-semibold text-right">SIAP PAKAI</th>
+                    <th className="px-3 py-3 font-semibold text-right">RATA² REGRIND</th>
+                    <th className="px-3 py-3 font-semibold text-right">SIKLUS ASAH</th>
+                    <th className="px-3 py-3 font-semibold text-right">SCRAP</th>
+                    <th className="px-4 py-3 font-semibold text-center" title="Volume kirim & selesai asah per bulan">
+                      VOL. ASAH
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+                  {brandOverviewRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                        Belum ada data brand.
+                      </td>
+                    </tr>
+                  ) : (
+                    brandOverviewRows.map((b) => (
+                      <tr
+                        key={b.brand}
+                        className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
+                      >
+                        <td className="px-4 py-2.5 font-display font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                          {b.brand}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                          {b.total}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
+                          {b.readyText}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-200">
+                          {b.avgRgText}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
+                          {b.cycle}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 font-mono text-right tabular-nums ${
+                            b.scrap > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-400'
+                          }`}
+                        >
+                          {b.scrap}
+                        </td>
+                        <td className="px-4 py-2 text-center">
+                          {b.hasTrend ? (
+                            <InlineSparkline values={b.series} tone="neutral" />
+                          ) : (
+                            <span className="font-mono text-[11px] text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+            <span>
+              {tableMode === 'sku'
+                ? `Menampilkan 6 dari ${skuHealthList.length} kode alat aktif · ${stockoutSkuCount} kritis, ${lowStockSkuCount} tipis.`
+                : `Grafik Vol. Asah menampilkan aktivitas kirim & selesai asah (${sparkBuckets.monthCount} bln terakhir, netral).`}
+            </span>
+            {tableMode === 'sku' && (
+              <button
+                type="button"
+                onClick={() => onNavigate('stock')}
+                className="font-semibold text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+              >
+                Lihat Semua Stok →
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Right Stacked Column: Secondary Donut + Health & Alert Card */}
+        {/* Right Stacked Column: Compliance & Action Queue + Dynamic Priority Health Card */}
         <div className="lg:col-span-4 flex flex-col gap-4">
-          {/* Secondary Donut: Rasio Lokasi Unit */}
-          <div className="exec-card p-5 flex-1 flex flex-col justify-center">
-            <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 mb-2">
-              DISTRIBUSI LOKASI STOK
-            </h2>
-            <div className="flex items-center gap-4">
-              <div className="relative w-32 h-32 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={locationDonut.length ? locationDonut : [{ name: 'Kosong', value: 1, color: '#E2E8F0' }]}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={38}
-                      outerRadius={56}
-                      paddingAngle={2}
-                      stroke={pieStroke}
-                      strokeWidth={2}
-                    >
-                      {(locationDonut.length ? locationDonut : [{ name: 'Kosong', value: 1, color: '#E2E8F0' }]).map(
-                        (entry) => (
-                          <Cell key={entry.name} fill={entry.color} />
-                        )
-                      )}
-                    </Pie>
-                    <Tooltip
-                      formatter={(val, name) => [`${val} unit`, String(name)]}
-                      contentStyle={{
-                        backgroundColor: '#091432',
-                        border: 'none',
-                        borderRadius: '10px',
-                        fontSize: '12px',
-                        color: '#F8FAFC',
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="font-display text-sm font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
-                    {readyOfTotalPct}%
-                  </span>
-                  <span className="mt-0.5 text-[8px] font-bold tracking-wider text-slate-400">
-                    SIAP PAKAI
-                  </span>
-                </div>
-              </div>
+          {/* Action Queue & Compliance (replaces redundant Location Donut) */}
+          <div className="exec-card p-5 flex-1 flex flex-col">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
+                KEPATUHAN & ANTREAN AKSI
+              </h2>
+              <span className="font-mono text-[10px] text-slate-400">ISO · Exim</span>
+            </div>
 
-              <div className="flex-1 space-y-2 text-xs">
-                {locationDonut.map((loc) => (
-                  <div key={loc.name} className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-slate-700 dark:text-slate-200 font-medium truncate">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: loc.color }}
-                      />
-                      <span>{loc.name}</span>
+            <div className="divide-y divide-slate-100 dark:divide-[#1E2D45] flex-1 flex flex-col justify-center">
+              {actionQueueRows.map((row) => {
+                const Icon = row.icon;
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    onClick={row.onClick}
+                    className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] rounded-lg px-1.5 -mx-1.5 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Icon className={`h-3.5 w-3.5 shrink-0 ${row.tone}`} />
+                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                        {row.label}
+                      </span>
                     </span>
-                    <span className="font-mono font-bold tabular-nums text-slate-800 dark:text-slate-100">
-                      {loc.pct}%
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      {row.sub && (
+                        <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                          ({row.sub})
+                        </span>
+                      )}
+                      <span className={`font-mono text-xs font-extrabold tabular-nums ${row.tone}`}>
+                        {row.count}
+                      </span>
                     </span>
-                  </div>
-                ))}
-              </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Operational Health & Shortcut Card (confirmed preference) */}
+          {/* Operational Health & Dynamic Priority Shortcut Card */}
           <div className="exec-card p-5 flex items-center justify-between gap-4 bg-gradient-to-br from-white via-white to-blue-50/70 dark:from-[#111B2E] dark:to-[#0F2142]">
             <div className="min-w-0 space-y-1.5">
               <div className="inline-flex items-center gap-1.5 font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                {totalAlerts > 0 ? (
+                {totalRisks > 0 ? (
                   <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
                 ) : (
                   <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
                 )}
-                <span>{totalAlerts > 0 ? 'Perlu Tindak Lanjut' : 'Operasional Terkendali'}</span>
+                <span>{totalRisks > 0 ? 'Perlu Tindak Lanjut' : 'Operasional Terkendali'}</span>
               </div>
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                {pendingTickets.length} tiket tumpul · {openProblems.length} problem terbuka ·{' '}
-                {agingAlerts.nearMaxRegrind.length} unit mendekati maks regrind.
+                {pendingTickets.length} tiket tumpul · {agingAlerts.nearMaxRegrind.length} unit mendekati
+                maks regrind (siapkan PR beli baru).
               </p>
               <div className="pt-1 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => onNavigate('units', undefined, 'MENUNGGU ASAH')}
+                  onClick={primaryAction.onClick}
                   className="exec-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>Unit Menunggu Asah</span>
+                  <PrimaryActionIcon className="h-3.5 w-3.5" />
+                  <span>{primaryAction.label}</span>
                 </button>
                 <button
                   type="button"
@@ -997,7 +1533,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* Quiet Footer (matches reference bottom line) */}
+      {/* Quiet Footer */}
       <footer className="pt-1 text-center text-[11px] text-slate-400 dark:text-slate-500">
         Sinkron terakhir {lastSyncedAt || '—'} · Cutover {settings.cutoverDate} · Sumber: Cloud Firestore BladeTrack
       </footer>

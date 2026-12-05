@@ -80,9 +80,10 @@ export const GradientKpiCard: React.FC<GradientKpiCardProps> = ({
 export const InlineSparkline: React.FC<{
   values: number[];
   positive?: boolean;
+  tone?: 'positive' | 'negative' | 'neutral';
   width?: number;
   height?: number;
-}> = ({ values, positive = true, width = 76, height = 22 }) => {
+}> = ({ values, positive = true, tone, width = 76, height = 22 }) => {
   const pts = values.length >= 2 ? values : [0, 0, 0, 0];
   const min = Math.min(...pts);
   const max = Math.max(...pts);
@@ -98,7 +99,18 @@ export const InlineSparkline: React.FC<{
     return { x, y };
   });
   const d = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-  const stroke = max === min ? '#94A3B8' : positive ? '#16A34A' : '#DC2626';
+  const stroke =
+    max === min
+      ? '#94A3B8'
+      : tone === 'neutral'
+      ? '#2563EB'
+      : tone === 'positive'
+      ? '#16A34A'
+      : tone === 'negative'
+      ? '#DC2626'
+      : positive
+      ? '#16A34A'
+      : '#DC2626';
 
   return (
     <svg
