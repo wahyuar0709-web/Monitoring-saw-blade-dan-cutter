@@ -1109,7 +1109,8 @@ export interface MasterSeedPayload {
 }
 
 export async function fetchMasterSeedJson(): Promise<MasterSeedPayload> {
-  const res = await fetch('/data/master-seed.json');
+  const base = import.meta.env.BASE_URL || '/';
+  const res = await fetch(`${base}data/master-seed.json`);
   if (!res.ok) throw new Error('Gagal memuat paket Master Data (master-seed.json).');
   return res.json();
 }
@@ -1275,7 +1276,8 @@ export interface FullMigrationPayload {
 }
 
 export async function fetchFullMigrationJson(): Promise<FullMigrationPayload> {
-  const res = await fetch('/data/full-migration-clean.json');
+  const base = import.meta.env.BASE_URL || '/';
+  const res = await fetch(`${base}data/full-migration-clean.json`);
   if (!res.ok) throw new Error('Gagal memuat paket Migrasi Full Clean (full-migration-clean.json).');
   return res.json();
 }

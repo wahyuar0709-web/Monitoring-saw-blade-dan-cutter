@@ -291,7 +291,8 @@ export const AdminPage: React.FC = () => {
       let bytes: Uint8Array | null = null;
 
       try {
-        const res = await fetch(`/data/${fileName}?v=2`, { cache: 'no-store' });
+        const base = import.meta.env.BASE_URL || '/';
+        const res = await fetch(`${base}data/${fileName}?v=2`, { cache: 'no-store' });
         if (res.ok) {
           const buf = new Uint8Array(await res.arrayBuffer());
           // Valid XLSX is a ZIP archive starting with PK (0x50 0x4B)
