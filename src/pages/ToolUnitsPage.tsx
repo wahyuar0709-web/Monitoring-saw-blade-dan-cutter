@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Pencil,
   Plus,
   QrCode,
   Search,
@@ -10,7 +11,11 @@ import {
 import { QrLabelModal } from '../components/QrLabelModal';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
-import { fetchMovementLogs, registerNewToolUnit } from '../services/firestoreService';
+import {
+  fetchMovementLogs,
+  registerNewToolUnit,
+  updateToolUnitMeta,
+} from '../services/firestoreService';
 import {
   canEditMaster,
   daysBetween,
@@ -79,6 +84,11 @@ export const ToolUnitsPage: React.FC<Props> = ({
   const [detailUnit, setDetailUnit] = useState<ToolUnit | null>(null);
   const [detailLogs, setDetailLogs] = useState<MovementLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [editIdentNr, setEditIdentNr] = useState('');
+  const [editStorageArea, setEditStorageArea] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [savingMeta, setSavingMeta] = useState(false);
 
   // Register new unit modal
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -91,8 +101,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
   const [newRemark, setNewRemark] = useState('');
   const [savingNew, setSavingNew] = useState(false);
 
-  useEscapeKey((Boolean(detailUnit) || registerOpen) && !savingNew && !qrItems, () => {
+  useEscapeKey((Boolean(detailUnit) || registerOpen) && !savingNew && !savingMeta && !qrItems, () => {
     setDetailUnit(null);
+    setEditingMeta(false);
     setRegisterOpen(false);
   });
 
@@ -138,12 +149,50 @@ export const ToolUnitsPage: React.FC<Props> = ({
     setDetailUnit(u);
     setLoadingLogs(true);
     try {
+      setEditingMeta(false);
       const logs = await fetchMovementLogs(50, u.unitId);
       setDetailLogs(logs);
     } catch {
       setDetailLogs([]);
     } finally {
       setLoadingLogs(false);
+    }
+  };
+
+  const startEditMeta = (u: ToolUnit) => {
+    setEditIdentNr(u.identNr || '');
+    setEditStorageArea(u.storageArea || '');
+    setEditNotes(u.notes || '');
+    setEditingMeta(true);
+  };
+
+  const handleSaveMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailUnit) return;
+    setSavingMeta(true);
+    try {
+      const updated = await updateToolUnitMeta(
+        detailUnit.unitId,
+        {
+          identNr: editIdentNr,
+          storageArea: editStorageArea,
+          notes: editNotes,
+        },
+        profile?.displayName
+      );
+      setDetailUnit({
+        ...detailUnit,
+        identNr: updated.identNr,
+        storageArea: updated.storageArea,
+        notes: updated.notes,
+      });
+      setEditingMeta(false);
+      notify(`Metadata unit ${detailUnit.unitId} berhasil diperbarui.`, 'success');
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui metadata unit.', 'error');
+    } finally {
+      setSavingMeta(false);
     }
   };
 
@@ -164,7 +213,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
           toolCode: u!.toolCode,
           toolName: tt?.toolName,
           specification: tt?.specification,
-          rack: tt?.defaultRack,
+          rack: u!.storageArea || tt?.defaultRack,
         };
       });
     if (items.length) setQrItems(items);
@@ -471,14 +520,19 @@ export const ToolUnitsPage: React.FC<Props> = ({
         <div
           role="dialog"
           aria-modal="true"
-          onClick={() => setDetailUnit(null)}
+          onClick={() => {
+            if (!savingMeta) {
+              setDetailUnit(null);
+              setEditingMeta(false);
+            }
+          }}
           className="fixed inset-0 z-50 flex justify-end bg-black/60"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg h-full overflow-y-auto border-l border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-5"
           >
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
                   {detailUnit.unitId}
@@ -487,13 +541,29 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   {toolTypeMap[detailUnit.toolCode]?.toolName || detailUnit.toolCode}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setDetailUnit(null)}
-                className="rounded p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {canCreate && !editingMeta && (
+                  <button
+                    type="button"
+                    onClick={() => startEditMeta(detailUnit)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500/60 dark:hover:border-cyan-400/60 cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                    Edit Info
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={savingMeta}
+                  onClick={() => {
+                    setDetailUnit(null);
+                    setEditingMeta(false);
+                  }}
+                  className="rounded p-1 text-slate-400 hover:text-slate-200 disabled:opacity-40 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             <dl className="grid grid-cols-2 gap-3 text-xs border-y border-slate-200 dark:border-[#1E2D45] py-4">
@@ -524,7 +594,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
               <div>
                 <dt className="text-slate-500">Ident Nr / Rak</dt>
                 <dd className="font-mono mt-0.5">
-                  {detailUnit.identNr || '—'} · Rak {toolTypeMap[detailUnit.toolCode]?.defaultRack || '—'}
+                  {detailUnit.identNr || '—'} · Rak {detailUnit.storageArea || toolTypeMap[detailUnit.toolCode]?.defaultRack || '—'}
                 </dd>
               </div>
               <div>
@@ -539,7 +609,82 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   <dd className="font-mono mt-0.5 text-blue-600 dark:text-cyan-400 font-semibold">{detailUnit.currentCycleId}</dd>
                 </div>
               )}
+              {detailUnit.notes && (
+                <div className="col-span-2">
+                  <dt className="text-slate-500">Catatan Unit</dt>
+                  <dd className="mt-0.5 text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">
+                    {detailUnit.notes}
+                  </dd>
+                </div>
+              )}
             </dl>
+
+            {canCreate && editingMeta && (
+              <form
+                onSubmit={handleSaveMeta}
+                className="rounded-xl border border-blue-500/30 dark:border-cyan-500/30 bg-slate-50 dark:bg-[#0B1120] p-4 space-y-3 text-xs"
+              >
+                <div className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Edit Metadata Minor (tanpa ubah status/log)
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                    Ident Nr / No. Seri (maks. 60)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={editIdentNr}
+                    onChange={(e) => setEditIdentNr(e.target.value)}
+                    placeholder="Kosongkan jika belum ada"
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                    Lokasi Rak / Area Simpan (maks. 40)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={editStorageArea}
+                    onChange={(e) => setEditStorageArea(e.target.value)}
+                    placeholder={`Default: ${toolTypeMap[detailUnit.toolCode]?.defaultRack || '—'}`}
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                    Catatan Unit (maks. 240)
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={240}
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    placeholder="Keterangan fisik, nomor rak lama, dll."
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 resize-none"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingMeta}
+                    onClick={() => setEditingMeta(false)}
+                    className="rounded-lg border border-slate-300 dark:border-[#1E2D45] px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingMeta}
+                    className="rounded-lg exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingMeta ? 'Menyimpan...' : 'Simpan'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="flex gap-2">
               <button
@@ -555,6 +700,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 onClick={() => {
                   const id = detailUnit.unitId;
                   setDetailUnit(null);
+                  setEditingMeta(false);
                   onNavigate('scan', id);
                 }}
                 className="flex-1 rounded-xl exec-btn-primary py-2 text-xs font-semibold cursor-pointer"

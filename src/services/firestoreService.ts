@@ -1250,6 +1250,47 @@ export async function saveIdentifierCorrection(item: IdentifierCorrection): Prom
   }
 }
 
+export async function resolveIdentifierCorrection(rawId: string): Promise<IdentifierCorrection | null> {
+  const cleanId = sanitizeId(rawId);
+  if (!cleanId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'identifierCorrections', cleanId));
+    return snap.exists() ? (snap.data() as IdentifierCorrection) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateToolUnitMeta(
+  unitId: string,
+  patch: { identNr: string; storageArea: string; notes: string },
+  actorName?: string
+): Promise<{ identNr: string; storageArea: string; notes: string }> {
+  const cleanId = sanitizeId(unitId);
+  if (!cleanId) throw new Error('Unit_ID tidak valid.');
+  const identNr = patch.identNr.trim().slice(0, 60);
+  const storageArea = patch.storageArea.trim().slice(0, 40);
+  const notes = patch.notes.trim().slice(0, 240);
+  try {
+    await updateDoc(doc(db, 'toolUnits', cleanId), {
+      identNr,
+      storageArea,
+      notes,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAudit({
+      action: 'UPDATE_UNIT_META',
+      targetCollection: 'toolUnits',
+      targetId: cleanId,
+      outcome: 'SUCCESS',
+      summary: `${actorName ? `${actorName}: ` : ''}identNr="${identNr || '-'}", rak="${storageArea || '-'}", catatan="${notes.slice(0, 120) || '-'}"`,
+    });
+    return { identNr, storageArea, notes };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `toolUnits/${cleanId}`);
+  }
+}
+
 // ---------- SPV Approval Decision ----------
 export async function reviewApprovalRequest(
   req: ApprovalRequest,

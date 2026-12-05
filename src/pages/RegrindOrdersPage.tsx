@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileText,
   PackageCheck,
   Pencil,
   Plus,
@@ -13,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { PurchaseRequisitionModal } from '../components/PurchaseRequisitionModal';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { sanitizeExcelRows } from '../lib/security';
@@ -118,6 +120,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const [selectedToRecv, setSelectedToRecv] = useState<string[]>([]);
   const [recvDate, setRecvDate] = useState(todayISO());
   const [recvRemark, setRecvRemark] = useState('');
+
+  // Purchase Requisition (RDI-A-CG-01) modal
+  const [prModal, setPrModal] = useState<{ open: boolean; order: RegrindOrder | null }>({
+    open: false,
+    order: null,
+  });
 
   useEscapeKey(
     (createOpen || Boolean(editOrder) || Boolean(discOrder) || Boolean(sendOrder) || Boolean(recvOrder)) && !busy,
@@ -401,7 +409,16 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
             {waitingUnits.length} unit MENUNGGU ASAH siap dikirim · Mendukung penerimaan parsial per Unit_ID & edit dokumen BC/SJ.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPrModal({ open: true, order: null })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap"
+            title="Buat & cetak Purchase Requisition (RDI-A-CG-01) pengajuan asah"
+          >
+            <FileText className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+            PR Asah
+          </button>
           <button
             type="button"
             onClick={exportXlsx}
@@ -550,6 +567,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                     <div className="font-mono text-xs tabular-nums text-slate-700 dark:text-slate-200">
                       Terima <strong>{o.qtyReceived}</strong> / {o.qtySent}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setPrModal({ open: true, order: o })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
+                      title="Cetak / Export Purchase Requisition (RDI-A-CG-01)"
+                    >
+                      <FileText className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
+                      PR Asah
+                    </button>
                     {canEditDocs && (
                       <button
                         type="button"
@@ -1190,6 +1216,16 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
             </div>
           </div>
         </div>
+      )}
+
+      {prModal.open && (
+        <PurchaseRequisitionModal
+          order={prModal.order}
+          toolUnits={toolUnits}
+          toolTypeMap={toolTypeMap}
+          defaultPreparedBy={profile?.displayName || ''}
+          onClose={() => setPrModal({ open: false, order: null })}
+        />
       )}
     </div>
   );

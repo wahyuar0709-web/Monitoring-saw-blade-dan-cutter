@@ -144,7 +144,25 @@
   background: rgba(100, 116, 139, 0.55);
 }
 
+/* Formal white/black print table for Purchase Requisition (RDI-A-CG-01) */
+.pr-table thead {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+.pr-table thead th {
+  color: #000000 !important;
+  font-weight: 700 !important;
+  font-size: 10px !important;
+  letter-spacing: 0 !important;
+  border-color: #000000 !important;
+}
+
 @media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
   .no-print {
     display: none !important;
   }
@@ -153,7 +171,8 @@
   }
   body,
   .exec-kpi-card,
-  .exec-canvas table thead {
+  .exec-canvas table thead,
+  .pr-print-sheet {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -165,5 +184,31 @@
     box-shadow: none !important;
     border: 1px solid #cbd5e1 !important;
     break-inside: avoid;
+  }
+  .pr-modal-backdrop {
+    position: fixed !important;
+    inset: 0 !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  .pr-modal-container {
+    max-width: none !important;
+    max-height: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  .pr-modal-scroll {
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+  .pr-print-sheet {
+    border: none !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
   }
 }

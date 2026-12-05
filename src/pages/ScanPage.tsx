@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserQRCodeReader, type IScannerControls } from '@zxing/browser';
 import {
   AlertCircle,
+  ArrowRightLeft,
   Camera,
   CameraOff,
   CheckCircle2,
@@ -14,7 +15,11 @@ import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { saveOfflineDraft } from '../lib/offlineQueue';
-import { executeMovementTransaction, fetchUnitById } from '../services/firestoreService';
+import {
+  executeMovementTransaction,
+  fetchUnitById,
+  resolveIdentifierCorrection,
+} from '../services/firestoreService';
 import {
   ACTIVITY_RULES,
   canApprove,
@@ -63,6 +68,11 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   const [unit, setUnit] = useState<ToolUnit | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [redirectNotice, setRedirectNotice] = useState<{
+    oldId: string;
+    canonicalId: string;
+    reason?: string;
+  } | null>(null);
 
   // Transaction form
   const [activity, setActivity] = useState<OfficialActivity | ''>('');
@@ -107,6 +117,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     const cleaned = rawCode.trim().toUpperCase();
     if (!cleaned) return;
     setLookupError(null);
+    setRedirectNotice(null);
     setLastResult(null);
     setActivity('');
     setConfirmOpen(false);
@@ -129,18 +140,47 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         return;
       }
 
-      const fresh = await fetchUnitById(localMatch ? localMatch.unitId : cleaned);
-      if (fresh) {
-        setUnit(fresh);
-        setSearchInput(fresh.unitId);
-        const tt = toolTypeMap[fresh.toolCode];
+      const applyLoadedUnit = (loaded: ToolUnit) => {
+        setUnit(loaded);
+        setSearchInput(loaded.unitId);
+        const tt = toolTypeMap[loaded.toolCode];
         setVendorId(tt?.defaultVendorId || vendors.find((v) => v.active)?.vendorId || '');
-        setOrderId(fresh.currentOrderId || '');
+        setOrderId(loaded.currentOrderId || '');
         setMachineId('');
         setRemark('');
         setCounter('');
         setReceiptOutcome('SIAP PAKAI');
         setIsMissingScrap(false);
+      };
+
+      const fresh = await fetchUnitById(localMatch ? localMatch.unitId : cleaned);
+      if (fresh) {
+        applyLoadedUnit(fresh);
+      } else if (!localMatch) {
+        const corr = await resolveIdentifierCorrection(cleaned);
+        if (corr?.canonicalId) {
+          const redirected = await fetchUnitById(corr.canonicalId);
+          if (redirected) {
+            applyLoadedUnit(redirected);
+            setRedirectNotice({
+              oldId: cleaned,
+              canonicalId: redirected.unitId,
+              reason: corr.reason || undefined,
+            });
+            notify(
+              `ID lama ${cleaned} dialihkan ke ${redirected.unitId}${corr.reason ? ` (${corr.reason})` : ''}.`,
+              'info'
+            );
+            return;
+          }
+          setUnit(null);
+          setLookupError(
+            `ID lama "${cleaned}" tercatat dialihkan ke "${corr.canonicalId}", tetapi unit tujuan tidak ditemukan.`
+          );
+          return;
+        }
+        setUnit(null);
+        setLookupError(`Unit_ID "${cleaned}" tidak terdaftar di database.`);
       } else {
         setUnit(null);
         setLookupError(`Unit_ID "${cleaned}" tidak terdaftar di database.`);
@@ -587,6 +627,26 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               >
                 Lihat →
               </button>
+            </div>
+          )}
+
+          {redirectNotice && unit && (
+            <div className="rounded-lg border border-blue-500/40 bg-blue-50 dark:bg-cyan-950/30 dark:border-cyan-500/40 p-3.5 flex items-start gap-2.5 text-xs">
+              <ArrowRightLeft className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-semibold text-slate-900 dark:text-slate-100">
+                  ID lama dialihkan otomatis:{' '}
+                  <span className="font-mono">{redirectNotice.oldId}</span> →{' '}
+                  <span className="font-mono text-blue-700 dark:text-cyan-300">
+                    {redirectNotice.canonicalId}
+                  </span>
+                </div>
+                {redirectNotice.reason && (
+                  <p className="mt-0.5 text-slate-600 dark:text-slate-300">
+                    Alasan koreksi: {redirectNotice.reason}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
