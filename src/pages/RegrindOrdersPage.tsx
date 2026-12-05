@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Send,
+  Trash2,
   X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -21,6 +22,7 @@ import { sanitizeExcelRows } from '../lib/security';
 import {
   createProblemAction,
   createRegrindOrder,
+  deleteDraftRegrindOrder,
   executeMovementTransaction,
   updateRegrindOrderMeta,
 } from '../services/firestoreService';
@@ -28,6 +30,7 @@ import {
   canApprove,
   canOperate,
   daysBetween,
+  isAdminRole,
   todayISO,
   type RegrindOrder,
 } from '../types/domain';
@@ -56,6 +59,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
 
   const operable = canOperate(profile?.role);
   const userIsSpv = canApprove(profile?.role);
+  const isAdmin = isAdminRole(profile?.role);
   const canEditDocs =
     operable || profile?.role === 'EXIM' || profile?.role === 'PURCHASING';
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
@@ -73,6 +77,8 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
 
   const [statusFilter, setStatusFilter] = useState<OrderFilterMode>(initialFilter ?? 'ALL');
   const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -127,14 +133,24 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
     order: null,
   });
 
+  // Delete empty DRAFT confirmation modal
+  const [deleteDraftTarget, setDeleteDraftTarget] = useState<RegrindOrder | null>(null);
+
   useEscapeKey(
-    (createOpen || Boolean(editOrder) || Boolean(discOrder) || Boolean(sendOrder) || Boolean(recvOrder)) && !busy,
+    (createOpen ||
+      Boolean(editOrder) ||
+      Boolean(discOrder) ||
+      Boolean(sendOrder) ||
+      Boolean(recvOrder) ||
+      Boolean(deleteDraftTarget)) &&
+      !busy,
     () => {
       setCreateOpen(false);
       setEditOrder(null);
       setDiscOrder(null);
       setSendOrder(null);
       setRecvOrder(null);
+      setDeleteDraftTarget(null);
     }
   );
 
@@ -179,6 +195,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           (o.status === 'DI_VENDOR' && !String(o.noBc || '').trim());
         if (!isFlagged) return false;
       }
+      if (dateFrom || dateTo) {
+        const refDate = (o.tglKirim || o.tglPr || o.tglBc || '').slice(0, 10);
+        if (dateFrom && (!refDate || refDate < dateFrom)) return false;
+        if (dateTo && (!refDate || refDate > dateTo)) return false;
+      }
       if (!q) return true;
       const matchUnit = (o.unitIdsSent || []).some((uid) => {
         const info = unitMap[uid];
@@ -197,7 +218,22 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         matchUnit
       );
     });
-  }, [regrindOrders, statusFilter, search, unitMap]);
+  }, [regrindOrders, statusFilter, search, dateFrom, dateTo, unitMap]);
+
+  const handleConfirmDeleteDraft = async () => {
+    if (!deleteDraftTarget) return;
+    setBusy(true);
+    try {
+      await deleteDraftRegrindOrder(deleteDraftTarget.orderId, profile?.displayName);
+      notify(`Order draft ${deleteDraftTarget.orderId} dihapus.`, 'info');
+      setDeleteDraftTarget(null);
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menghapus draft order.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -473,7 +509,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           ))}
         </div>
 
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -485,6 +521,45 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
             placeholder="Cari Order_ID, No. BC, No. SJ, Vendor, Unit_ID, atau Ukuran..."
             className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
           />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <input
+            type="date"
+            aria-label="Tanggal order dari"
+            title="Filter berdasarkan Tgl Kirim (atau Tgl PR untuk draft)"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2.5 py-2 font-mono text-xs"
+          />
+          <span className="text-slate-400">–</span>
+          <input
+            type="date"
+            aria-label="Tanggal order sampai"
+            title="Filter berdasarkan Tgl Kirim (atau Tgl PR untuk draft)"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2.5 py-2 font-mono text-xs"
+          />
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-200 dark:border-[#1E2D45] px-2.5 py-2 text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
         </div>
       </div>
 
@@ -634,6 +709,18 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                           </button>
                         )}
                       </>
+                    )}
+                    {isAdmin && o.status === 'DRAFT' && o.qtySent === 0 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setDeleteDraftTarget(o)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/20 disabled:opacity-40 cursor-pointer"
+                        title="Hapus order draft kosong"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Hapus Draft
+                      </button>
                     )}
                     {o.status === 'SELESAI' && (
                       <span className="inline-flex items-center gap-1 text-xs text-emerald-500">
@@ -1212,6 +1299,56 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {busy ? 'Memproses...' : `Konfirmasi Terima (${selectedToRecv.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteDraftTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !busy && setDeleteDraftTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                Hapus Order Draft Kosong?
+              </h3>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteDraftTarget(null)}
+                className="text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              Order <strong className="font-mono">{deleteDraftTarget.orderId}</strong> ({deleteDraftTarget.vendorName}) berstatus{' '}
+              <strong className="font-mono">DRAFT</strong> dengan 0 unit terkirim akan dihapus permanen dan dicatat di Audit Log.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteDraftTarget(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleConfirmDeleteDraft}
+                className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Menghapus...' : 'Ya, Hapus Draft'}
               </button>
             </div>
           </div>

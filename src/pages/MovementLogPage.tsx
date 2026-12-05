@@ -16,6 +16,8 @@ export const MovementLogPage: React.FC = () => {
   const [totalServerCount, setTotalServerCount] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [actFilter, setActFilter] = useState<'ALL' | OfficialActivity>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
 
   const load = async (nextLimit = limitCount) => {
@@ -44,6 +46,9 @@ export const MovementLogPage: React.FC = () => {
     const q = search.trim().toLowerCase();
     return logs.filter((l) => {
       if (actFilter !== 'ALL' && l.activity !== actFilter) return false;
+      const d = (l.eventDate || '').slice(0, 10);
+      if (dateFrom && (!d || d < dateFrom)) return false;
+      if (dateTo && (!d || d > dateTo)) return false;
       if (!q) return true;
       return (
         l.unitId.toLowerCase().includes(q) ||
@@ -55,11 +60,11 @@ export const MovementLogPage: React.FC = () => {
         (l.orderId && l.orderId.toLowerCase().includes(q))
       );
     });
-  }, [logs, search, actFilter]);
+  }, [logs, search, actFilter, dateFrom, dateTo]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, actFilter]);
+  }, [search, actFilter, dateFrom, dateTo]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -87,7 +92,11 @@ export const MovementLogPage: React.FC = () => {
     const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Movement Log');
-    XLSX.writeFile(wb, `Movement_Log_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const suffix =
+      dateFrom || dateTo
+        ? `${dateFrom || 'awal'}_sd_${dateTo || 'akhir'}`
+        : new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `Movement_Log_${suffix}.xlsx`);
   };
 
   return (
@@ -131,8 +140,8 @@ export const MovementLogPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-2.5">
-        <div className="relative flex-1">
+      <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -154,6 +163,35 @@ export const MovementLogPage: React.FC = () => {
             </option>
           ))}
         </select>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <input
+            type="date"
+            aria-label="Tanggal dari"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2.5 py-2 font-mono text-xs"
+          />
+          <span className="text-slate-400">–</span>
+          <input
+            type="date"
+            aria-label="Tanggal sampai"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2.5 py-2 font-mono text-xs"
+          />
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+              }}
+              className="rounded-lg border border-slate-200 dark:border-[#1E2D45] px-2.5 py-2 text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">

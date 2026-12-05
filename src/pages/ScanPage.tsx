@@ -6,11 +6,17 @@ import {
   Camera,
   CameraOff,
   CheckCircle2,
+  ClipboardCheck,
   QrCode,
   Search,
   ShieldCheck,
   WifiOff,
 } from 'lucide-react';
+import {
+  StockOpnamePanel,
+  type OpnameScanEntry,
+  type OpnameScope,
+} from '../components/StockOpnamePanel';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useOnlineStatus } from '../hooks/usePWA';
@@ -62,6 +68,15 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+
+  // Mode toggle: Transaksi Alat vs Stock Opname Rak
+  const [scanMode, setScanMode] = useState<'TRANSACTION' | 'OPNAME'>('TRANSACTION');
+  const scanModeRef = useRef<'TRANSACTION' | 'OPNAME'>('TRANSACTION');
+  scanModeRef.current = scanMode;
+  const [opnameScope, setOpnameScope] = useState<OpnameScope>('BOTH');
+  const [opnameRack, setOpnameRack] = useState<string>('ALL');
+  const [opnameEntries, setOpnameEntries] = useState<OpnameScanEntry[]>([]);
+  const lastOpnameScanRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   // Manual search / active unit
   const [searchInput, setSearchInput] = useState(initialUnitId || '');
@@ -199,6 +214,90 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialUnitId]);
 
+  const handleOpnameScan = async (rawCode: string) => {
+    const cleaned = rawCode.trim().toUpperCase();
+    if (!cleaned) return;
+    const now = Date.now();
+    if (
+      lastOpnameScanRef.current.code === cleaned &&
+      now - lastOpnameScanRef.current.at < 1600
+    ) {
+      return;
+    }
+    lastOpnameScanRef.current = { code: cleaned, at: now };
+
+    let matched = toolUnits.find(
+      (u) =>
+        u.unitId.toUpperCase() === cleaned ||
+        (u.identNr && u.identNr.toUpperCase() === cleaned)
+    );
+    let redirectedFrom: string | undefined;
+    if (!matched && isOnline) {
+      const corr = await resolveIdentifierCorrection(cleaned);
+      if (corr?.canonicalId) {
+        matched = toolUnits.find(
+          (u) => u.unitId.toUpperCase() === corr.canonicalId.toUpperCase()
+        );
+        if (matched) redirectedFrom = cleaned;
+      }
+    }
+
+    const resolvedUnitId = matched ? matched.unitId : cleaned;
+    const already = opnameEntries.some(
+      (e) => e.resolvedUnitId.toUpperCase() === resolvedUnitId.toUpperCase()
+    );
+    if (already) {
+      notify(`${resolvedUnitId} sudah discan pada sesi ini.`, 'info');
+      setSearchInput('');
+      return;
+    }
+
+    const timeStr = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+
+    const entry: OpnameScanEntry = {
+      rawCode: cleaned,
+      resolvedUnitId,
+      redirectedFrom,
+      scannedAt: timeStr,
+      unit: matched,
+      kind: matched ? 'MATCH' : 'UNKNOWN',
+    };
+    setOpnameEntries((prev) => [entry, ...prev]);
+    setSearchInput('');
+    if (!matched) {
+      notify(`Anomali: ${cleaned} tidak terdaftar di database.`, 'warning');
+    } else {
+      const statusOk =
+        opnameScope === 'BOTH'
+          ? matched.currentStatus === 'SIAP PAKAI' || matched.currentStatus === 'MENUNGGU ASAH'
+          : matched.currentStatus === opnameScope;
+      const unitRack = (
+        matched.storageArea ||
+        toolTypeMap[matched.toolCode]?.defaultRack ||
+        ''
+      ).trim();
+      const rackOk = opnameRack === 'ALL' || unitRack === opnameRack;
+      if (statusOk && rackOk) {
+        notify(
+          `Cocok: ${matched.unitId}${redirectedFrom ? ` (dari ${redirectedFrom})` : ''}`,
+          'success'
+        );
+      } else {
+        notify(
+          `Anomali: ${matched.unitId} berstatus ${matched.currentStatus}${unitRack ? ` · Rak ${unitRack}` : ''}.`,
+          'warning'
+        );
+      }
+    }
+  };
+
+  const opnameHandlerRef = useRef(handleOpnameScan);
+  opnameHandlerRef.current = handleOpnameScan;
+
   const startCamera = async (deviceId?: string) => {
     setCameraError(null);
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -237,9 +336,13 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             } catch {
               extracted = text;
             }
-            stopCamera();
-            setSearchInput(extracted);
-            loadUnit(extracted);
+            if (scanModeRef.current === 'OPNAME') {
+              void opnameHandlerRef.current(extracted);
+            } else {
+              stopCamera();
+              setSearchInput(extracted);
+              void loadUnit(extracted);
+            }
           }
         }
       );
@@ -435,13 +538,43 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-          Scan QR & Transaksi Alat
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Pindai QR Unit_ID atau masukkan kode manual. Hanya aktivitas yang sah untuk status terkini yang ditampilkan.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Scan QR & Transaksi Alat
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {scanMode === 'OPNAME'
+              ? 'Mode Stock Opname: pindai QR beruntun untuk mencocokkan fisik rak gudang dengan status sistem.'
+              : 'Pindai QR Unit_ID atau masukkan kode manual. Hanya aktivitas yang sah untuk status terkini yang ditampilkan.'}
+          </p>
+        </div>
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs self-start">
+          <button
+            type="button"
+            onClick={() => setScanMode('TRANSACTION')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+              scanMode === 'TRANSACTION'
+                ? 'bg-slate-900 dark:bg-[#1E2D45] text-white dark:text-cyan-300 shadow-2xs'
+                : 'text-slate-500'
+            }`}
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            Transaksi Alat
+          </button>
+          <button
+            type="button"
+            onClick={() => setScanMode('OPNAME')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+              scanMode === 'OPNAME'
+                ? 'bg-slate-900 dark:bg-[#1E2D45] text-white dark:text-cyan-300 shadow-2xs'
+                : 'text-slate-500'
+            }`}
+          >
+            <ClipboardCheck className="h-3.5 w-3.5" />
+            Stock Opname{opnameEntries.length > 0 ? ` (${opnameEntries.length})` : ''}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -534,7 +667,11 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                loadUnit(searchInput);
+                if (scanMode === 'OPNAME') {
+                  void handleOpnameScan(searchInput);
+                } else {
+                  void loadUnit(searchInput);
+                }
               }}
               className="flex gap-2"
             >
@@ -542,7 +679,11 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Contoh: 300x3.2 atau AKE-SB-01-001"
+                placeholder={
+                  scanMode === 'OPNAME'
+                    ? 'Scan barcode / ketik Unit_ID lalu Enter...'
+                    : 'Contoh: 300x3.2 atau AKE-SB-01-001'
+                }
                 className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
               />
               <button
@@ -551,7 +692,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-[#1E2D45] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <Search className="h-3.5 w-3.5" />
-                Cari
+                {scanMode === 'OPNAME' ? 'Catat' : 'Cari'}
               </button>
             </form>
 
@@ -563,7 +704,13 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                     <button
                       key={s.unitId}
                       type="button"
-                      onClick={() => loadUnit(s.unitId)}
+                      onClick={() => {
+                        if (scanMode === 'OPNAME') {
+                          void handleOpnameScan(s.unitId);
+                        } else {
+                          void loadUnit(s.unitId);
+                        }
+                      }}
                       className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
                     >
                       <div className="min-w-0">
@@ -591,8 +738,31 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           </div>
         </div>
 
-        {/* Right: Unit Summary & Transaction Form */}
+        {/* Right: Unit Summary & Transaction Form OR Stock Opname Panel */}
         <div className="lg:col-span-7 space-y-4">
+          {scanMode === 'OPNAME' ? (
+            <StockOpnamePanel
+              scope={opnameScope}
+              onScopeChange={setOpnameScope}
+              rackFilter={opnameRack}
+              onRackFilterChange={setOpnameRack}
+              toolUnits={toolUnits}
+              toolTypeMap={toolTypeMap}
+              entries={opnameEntries}
+              onRemoveEntry={(uid) =>
+                setOpnameEntries((prev) =>
+                  prev.filter((x) => x.resolvedUnitId.toUpperCase() !== uid.toUpperCase())
+                )
+              }
+              onReset={() => setOpnameEntries([])}
+              onInspectUnit={(uid) => {
+                setScanMode('TRANSACTION');
+                setSearchInput(uid);
+                void loadUnit(uid);
+              }}
+            />
+          ) : (
+            <>
           {lastResult && (
             <div className="rounded-lg border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/20 p-4 flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
@@ -986,6 +1156,8 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 </form>
               )}
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

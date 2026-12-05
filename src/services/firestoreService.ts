@@ -1291,6 +1291,75 @@ export async function updateToolUnitMeta(
   }
 }
 
+export async function deleteDraftRegrindOrder(
+  orderId: string,
+  actorName?: string
+): Promise<void> {
+  const cleanId = sanitizeId(orderId);
+  if (!cleanId) throw new Error('Order_ID tidak valid.');
+  const ref = doc(db, 'regrindOrders', cleanId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error(`Order ${cleanId} tidak ditemukan.`);
+    const data = snap.data() as RegrindOrder;
+    if (data.status !== 'DRAFT' || Number(data.qtySent || 0) > 0 || (data.unitIdsSent?.length || 0) > 0) {
+      throw new Error('Hanya order berstatus DRAFT tanpa unit terkirim yang boleh dihapus.');
+    }
+    await deleteDoc(ref);
+    await writeAudit({
+      action: 'DELETE_ORDER_DRAFT',
+      targetCollection: 'regrindOrders',
+      targetId: cleanId,
+      outcome: 'SUCCESS',
+      summary: `Hapus draft kosong ${cleanId} (${data.vendorId} — ${data.vendorName})`,
+      actorName,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `regrindOrders/${cleanId}`);
+  }
+}
+
+export async function updateOwnDisplayName(newName: string): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Belum login.');
+  const clean = newName.trim().slice(0, 120);
+  if (!clean) throw new Error('Nama tampilan tidak boleh kosong.');
+  try {
+    await updateDoc(doc(db, 'users', user.uid), {
+      displayName: clean,
+      updatedAt: serverTimestamp(),
+    });
+    return clean;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
+  }
+}
+
+export async function deleteUserAccount(
+  uid: string,
+  targetEmail: string,
+  actorName?: string
+): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) throw new Error('Belum login.');
+  const cleanUid = sanitizeId(uid);
+  if (!cleanUid) throw new Error('UID pengguna tidak valid.');
+  if (cleanUid === current.uid) throw new Error('Tidak dapat menghapus akun sendiri.');
+  try {
+    await deleteDoc(doc(db, 'users', cleanUid));
+    await writeAudit({
+      action: 'DELETE_USER',
+      targetCollection: 'users',
+      targetId: cleanUid,
+      outcome: 'SUCCESS',
+      summary: `Hapus akun nonaktif ${targetEmail}`,
+      actorName,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${cleanUid}`);
+  }
+}
+
 // ---------- SPV Approval Decision ----------
 export async function reviewApprovalRequest(
   req: ApprovalRequest,

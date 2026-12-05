@@ -2,15 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   Pencil,
   Plus,
   QrCode,
   Search,
   X,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { QrLabelModal } from '../components/QrLabelModal';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
+import { sanitizeExcelRows } from '../lib/security';
 import {
   fetchMovementLogs,
   registerNewToolUnit,
@@ -94,11 +97,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
   const [registerOpen, setRegisterOpen] = useState(false);
   const [newToolCode, setNewToolCode] = useState('');
   const [newUnitId, setNewUnitId] = useState('');
+  const [newQty, setNewQty] = useState(1);
   const [newIdentNr, setNewIdentNr] = useState('');
   const [newPurchaseDate, setNewPurchaseDate] = useState(todayISO());
   const [specMatches, setSpecMatches] = useState(true);
   const [mismatchDetail, setMismatchDetail] = useState('');
   const [newRemark, setNewRemark] = useState('');
+  const [autoPrintQr, setAutoPrintQr] = useState(true);
   const [savingNew, setSavingNew] = useState(false);
 
   useEscapeKey((Boolean(detailUnit) || registerOpen) && !savingNew && !savingMeta && !qrItems, () => {
@@ -219,34 +224,118 @@ export const ToolUnitsPage: React.FC<Props> = ({
     if (items.length) setQrItems(items);
   };
 
+  const batchPreviewIds = useMemo(() => {
+    const base = newUnitId.trim().toUpperCase();
+    const qty = Math.max(1, Math.min(50, Math.floor(Number(newQty) || 1)));
+    if (!base) return [];
+    if (qty === 1) return [base];
+    const match = base.match(/^(.*?)(\d+)$/);
+    if (match) {
+      const prefix = match[1];
+      const numStr = match[2];
+      const start = parseInt(numStr, 10);
+      const pad = numStr.length;
+      return Array.from({ length: qty }, (_, i) => `${prefix}${String(start + i).padStart(pad, '0')}`);
+    }
+    return Array.from({ length: qty }, (_, i) => `${base}-${String(i + 1).padStart(3, '0')}`);
+  }, [newUnitId, newQty]);
+
+  const collidingIds = useMemo(() => {
+    if (batchPreviewIds.length === 0) return [];
+    const existing = new Set(toolUnits.map((u) => u.unitId.toUpperCase()));
+    return batchPreviewIds.filter((id) => existing.has(id.toUpperCase()));
+  }, [batchPreviewIds, toolUnits]);
+
+  const exportXlsx = () => {
+    const rows = filtered.map((u) => {
+      const tt = toolTypeMap[u.toolCode];
+      return {
+        Unit_ID: u.unitId,
+        Kode_Alat: u.toolCode,
+        Nama_Alat: tt?.toolName || '',
+        Brand: tt?.brand || '',
+        Kategori: tt?.toolType || '',
+        Material: tt?.material || '',
+        Spesifikasi: tt?.specification || '',
+        Ident_Nr: u.identNr || '',
+        Tool_ID: u.toolId || '',
+        Status: u.currentStatus,
+        Lokasi: u.currentLocation,
+        Rak_Area: u.storageArea || tt?.defaultRack || '',
+        Mesin: u.currentMachineId || '',
+        Vendor: u.currentVendorId || '',
+        Order_Aktif: u.currentOrderId || '',
+        Cycle_ID: u.currentCycleId || '',
+        Regrind_Count: u.regrindCount,
+        Max_Regrind: tt?.maxRegrind ?? 4,
+        Life_No: u.lifeNo,
+        Tgl_Masuk: u.purchaseDate || '',
+        Aktivitas_Terakhir: u.lastActivity || '',
+        Tgl_Terakhir: u.lastEventDate || '',
+        Catatan: u.notes || '',
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Tool Units');
+    XLSX.writeFile(wb, `Tool_Units_${todayISO()}.xlsx`);
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newToolCode || !newUnitId.trim()) return;
+    if (!newToolCode || batchPreviewIds.length === 0) return;
     if (!specMatches && !mismatchDetail.trim()) {
       notify('Isi detail ketidaksesuaian spesifikasi (mismatch).', 'warning');
+      return;
+    }
+    if (collidingIds.length > 0) {
+      notify(
+        `Unit_ID sudah terdaftar: ${collidingIds.slice(0, 3).join(', ')}${collidingIds.length > 3 ? ` (+${collidingIds.length - 3})` : ''}.`,
+        'warning'
+      );
       return;
     }
     setSavingNew(true);
     try {
       const tt = toolTypeMap[newToolCode];
-      const res = await registerNewToolUnit({
-        unitId: newUnitId.trim(),
-        toolCode: newToolCode,
-        identNr: newIdentNr.trim(),
-        purchaseDate: newPurchaseDate,
-        specMatches,
-        mismatchDetail: mismatchDetail.trim(),
-        remark: newRemark.trim(),
-        pic: profile?.displayName || profile?.email || 'Admin',
-        specificationSnapshot: tt?.specification || '',
-      });
+      const createdIds: string[] = [];
+      let lastStatus = '';
+      let lastTrx = '';
+      for (const uid of batchPreviewIds) {
+        const res = await registerNewToolUnit({
+          unitId: uid,
+          toolCode: newToolCode,
+          identNr: batchPreviewIds.length === 1 ? newIdentNr.trim() : newIdentNr.trim(),
+          purchaseDate: newPurchaseDate,
+          specMatches,
+          mismatchDetail: mismatchDetail.trim(),
+          remark: newRemark.trim(),
+          pic: profile?.displayName || profile?.email || 'Admin',
+          specificationSnapshot: tt?.specification || '',
+        });
+        createdIds.push(uid);
+        lastStatus = res.status;
+        lastTrx = res.transactionId;
+      }
       notify(
-        `Unit ${newUnitId.toUpperCase()} terdaftar → ${res.status} (${res.transactionId})`,
-        res.status === 'PERLU CEK' ? 'warning' : 'success'
+        createdIds.length === 1
+          ? `Unit ${createdIds[0]} terdaftar → ${lastStatus} (${lastTrx})`
+          : `${createdIds.length} unit (${createdIds[0]} s/d ${createdIds[createdIds.length - 1]}) terdaftar → ${lastStatus}`,
+        lastStatus === 'PERLU CEK' ? 'warning' : 'success'
       );
       setRegisterOpen(false);
       await refreshAll();
-      openBatchQr([newUnitId.trim().toUpperCase()]);
+      if (autoPrintQr && createdIds.length > 0) {
+        setQrItems(
+          createdIds.map((uid) => ({
+            unitId: uid,
+            toolCode: newToolCode,
+            toolName: tt?.toolName,
+            specification: tt?.specification,
+            rack: tt?.defaultRack,
+          }))
+        );
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mendaftarkan unit.', 'error');
     } finally {
@@ -265,7 +354,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
             Satu Unit_ID mewakili satu alat fisik. Status terkini hanya berubah melalui transaksi resmi.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {selectedIds.length > 0 && (
             <button
               type="button"
@@ -276,6 +365,15 @@ export const ToolUnitsPage: React.FC<Props> = ({
               Cetak QR ({selectedIds.length})
             </button>
           )}
+          <button
+            type="button"
+            onClick={exportXlsx}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            XLSX
+          </button>
           {canCreate && (
             <button
               type="button"
@@ -283,10 +381,12 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 const firstCode = toolTypes[0]?.toolCode || '';
                 setNewToolCode(firstCode);
                 setNewUnitId(firstCode ? suggestNextUnitId(firstCode) : '');
+                setNewQty(1);
                 setNewIdentNr('');
                 setSpecMatches(true);
                 setMismatchDetail('');
                 setNewRemark('');
+                setAutoPrintQr(true);
                 setRegisterOpen(true);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
@@ -770,8 +870,8 @@ export const ToolUnitsPage: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-6">
                 <label className="block text-xs text-slate-500 mb-1">Kode Alat (Master Tool) *</label>
                 <select
                   required
@@ -790,8 +890,10 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Unit_ID Unik *</label>
+              <div className="sm:col-span-4">
+                <label className="block text-xs text-slate-500 mb-1">
+                  {newQty > 1 ? 'Unit_ID Awal *' : 'Unit_ID Unik *'}
+                </label>
                 <input
                   required
                   type="text"
@@ -801,7 +903,41 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
                 />
               </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-slate-500 mb-1">Qty</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={newQty}
+                  onChange={(e) =>
+                    setNewQty(Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1)))
+                  }
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-xs text-center tabular-nums"
+                />
+              </div>
             </div>
+
+            {batchPreviewIds.length > 1 && (
+              <div className="rounded-md border border-blue-500/30 dark:border-cyan-500/30 bg-blue-50/70 dark:bg-cyan-950/20 px-3 py-2 text-[11px] font-mono text-slate-700 dark:text-slate-200">
+                <div>
+                  Registrasi batch <strong>{batchPreviewIds.length} unit</strong>:{' '}
+                  {batchPreviewIds[0]} → {batchPreviewIds[batchPreviewIds.length - 1]}
+                </div>
+                {collidingIds.length > 0 && (
+                  <div className="text-red-600 dark:text-red-400 mt-0.5 font-semibold">
+                    Bentrok dengan ID existing: {collidingIds.slice(0, 4).join(', ')}
+                    {collidingIds.length > 4 ? ` (+${collidingIds.length - 4})` : ''}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {batchPreviewIds.length === 1 && collidingIds.length > 0 && (
+              <div className="text-[11px] text-red-600 dark:text-red-400 font-medium">
+                Unit_ID {collidingIds[0]} sudah terdaftar. Gunakan ID lain.
+              </div>
+            )}
 
             {newToolCode && toolTypeMap[newToolCode] && (
               <div className="rounded-md bg-slate-100 dark:bg-[#0B1220] px-3 py-2 text-xs font-mono text-slate-600 dark:text-slate-300">
@@ -879,9 +1015,20 @@ export const ToolUnitsPage: React.FC<Props> = ({
               />
             </div>
 
+            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoPrintQr}
+                onChange={(e) => setAutoPrintQr(e.target.checked)}
+                className="accent-blue-600"
+              />
+              Langsung buka cetak stiker QR setelah registrasi berhasil
+            </label>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={savingNew}
                 onClick={() => setRegisterOpen(false)}
                 className="rounded-md border border-slate-300 dark:border-[#1E2D45] px-4 py-2 text-xs font-medium cursor-pointer"
               >
@@ -889,10 +1036,14 @@ export const ToolUnitsPage: React.FC<Props> = ({
               </button>
               <button
                 type="submit"
-                disabled={savingNew}
+                disabled={savingNew || collidingIds.length > 0}
                 className="rounded-xl exec-btn-primary px-4 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
               >
-                {savingNew ? 'Menyimpan...' : 'Simpan & Buat QR'}
+                {savingNew
+                  ? `Menyimpan (${batchPreviewIds.length})...`
+                  : autoPrintQr
+                  ? `Simpan${batchPreviewIds.length > 1 ? ` ${batchPreviewIds.length} Unit` : ''} & Cetak QR`
+                  : `Simpan${batchPreviewIds.length > 1 ? ` ${batchPreviewIds.length} Unit` : ''}`}
               </button>
             </div>
           </form>

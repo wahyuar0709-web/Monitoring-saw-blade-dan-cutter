@@ -24,6 +24,7 @@ import {
   fetchRegrindRequests,
   fetchSystemSettings,
   fetchToolUnits,
+  updateOwnDisplayName,
 } from '../services/firestoreService';
 import {
   DEFAULT_SETTINGS,
@@ -52,6 +53,7 @@ interface AppContextValue {
   profile: UserProfile | null;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
+  updateProfileDisplayName: (newName: string) => Promise<void>;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
   // Data cache
@@ -325,12 +327,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return m;
   }, [vendors]);
 
+  const updateProfileDisplayName = useCallback(async (newName: string) => {
+    const saved = await updateOwnDisplayName(newName);
+    setProfile((prev) => (prev ? { ...prev, displayName: saved } : prev));
+  }, []);
+
   const value: AppContextValue = {
     authReady,
     fbUser,
     profile,
     loginWithGoogle,
     logout,
+    updateProfileDisplayName,
     theme,
     toggleTheme,
     loadingData,

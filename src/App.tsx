@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Pencil,
   QrCode,
   Settings,
   ShieldCheck,
@@ -112,6 +113,7 @@ const Shell: React.FC = () => {
     fbUser,
     profile,
     logout,
+    updateProfileDisplayName,
     theme,
     toggleTheme,
     settings,
@@ -123,6 +125,7 @@ const Shell: React.FC = () => {
     approvalRequests,
     offlineDrafts,
     toasts,
+    notify,
     dismissToast,
   } = useApp();
 
@@ -135,9 +138,13 @@ const Shell: React.FC = () => {
   const [orderFilter, setOrderFilter] = useState<'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI' | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
+  const [editNameOpen, setEditNameOpen] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
   useEscapeKey(mobileMenuOpen, () => setMobileMenuOpen(false));
   useEscapeKey(logoutConfirm, () => setLogoutConfirm(false));
+  useEscapeKey(editNameOpen && !savingName, () => setEditNameOpen(false));
 
   useEffect(() => {
     const onHashChange = () => {
@@ -381,11 +388,25 @@ const Shell: React.FC = () => {
 
         {/* User Footer + Theme Toggle + Logout */}
         <div className="border-t border-white/10 pt-2.5 space-y-2">
-          <div className="px-1.5">
-            <div className="text-xs font-semibold text-white truncate">{profile.displayName}</div>
-            <div className="text-[11px] text-slate-400 truncate">
-              {ROLE_LABELS[profile.role]} · {profile.plant || 'RDJ-01'}
+          <div className="px-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">{profile.displayName}</div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {ROLE_LABELS[profile.role]} · {profile.plant || 'RDJ-01'}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDraftName(profile.displayName || '');
+                setEditNameOpen(true);
+              }}
+              className="rounded-lg p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              title="Ubah nama tampilan"
+              aria-label="Ubah nama tampilan"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -628,6 +649,82 @@ const Shell: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {editNameOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !savingName && setEditNameOpen(false)}
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const clean = draftName.trim();
+              if (!clean) return;
+              setSavingName(true);
+              try {
+                await updateProfileDisplayName(clean);
+                notify('Nama tampilan berhasil diperbarui.', 'success');
+                setEditNameOpen(false);
+              } catch (err) {
+                notify(
+                  err instanceof Error ? err.message : 'Gagal mengubah nama tampilan.',
+                  'error'
+                );
+              } finally {
+                setSavingName(false);
+              }
+            }}
+            className="w-full max-w-sm exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Ubah Nama Tampilan
+              </h3>
+              <button
+                type="button"
+                disabled={savingName}
+                onClick={() => setEditNameOpen(false)}
+                className="text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                Nama PIC yang tercatat di transaksi & log (maks. 120)
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={120}
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                placeholder="Nama lengkap Anda"
+                className="w-full rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingName}
+                onClick={() => setEditNameOpen(false)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingName || !draftName.trim()}
+                className="rounded-xl exec-btn-primary px-4 py-2 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {savingName ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

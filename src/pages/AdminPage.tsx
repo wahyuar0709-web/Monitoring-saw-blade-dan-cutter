@@ -10,12 +10,14 @@ import {
   RefreshCw,
   Save,
   Shield,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { sanitizeExcelRows } from '../lib/security';
 import {
+  deleteUserAccount,
   fetchAllUsers,
   fetchAuditLogs,
   fetchFullMigrationJson,
@@ -62,9 +64,12 @@ export const AdminPage: React.FC = () => {
   const [importMode, setImportMode] = useState<'ACTUAL_STATUS' | 'RESET_READY'>('ACTUAL_STATUS');
   const [importing, setImporting] = useState<'master' | 'full' | null>(null);
   const [confirmImport, setConfirmImport] = useState<'master' | 'full' | null>(null);
+  const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfile | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
 
   useEscapeKey(Boolean(confirmImport) && !importing, () => setConfirmImport(null));
+  useEscapeKey(Boolean(deleteUserTarget) && !deletingUser, () => setDeleteUserTarget(null));
   const [progress, setProgress] = useState<{ done: number; total: number; stage: string } | null>(
     null
   );
@@ -871,6 +876,7 @@ export const AdminPage: React.FC = () => {
                 <th className="px-4 py-2.5 font-medium">Plant</th>
                 <th className="px-4 py-2.5 font-medium">Role</th>
                 <th className="px-4 py-2.5 font-medium">Aktif</th>
+                <th className="px-4 py-2.5 font-medium text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -925,6 +931,23 @@ export const AdminPage: React.FC = () => {
                       className="accent-blue-600"
                     />
                   </td>
+                  <td className="px-4 py-2.5 text-right">
+                    {u.uid !== profile?.uid && !u.active ? (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteUserTarget(u)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] font-medium text-red-600 dark:text-red-400 hover:bg-red-500/20 cursor-pointer"
+                        title="Hapus akun nonaktif / duplikat"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Hapus
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">
+                        {u.uid === profile?.uid ? 'Anda' : 'Aktif'}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -935,6 +958,51 @@ export const AdminPage: React.FC = () => {
       {/* Tab: Audit Logs */}
       {tab === 'audit' && (
         <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1E2D45] flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold flex items-center gap-2">
+              <History className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+              Audit Log ({audits.length} terbaru)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={audits.length === 0}
+                onClick={() => {
+                  const rows = audits.map((a) => ({
+                    Audit_ID: a.auditId,
+                    Actor: a.actorName,
+                    Actor_UID: a.actorUid,
+                    Action: a.action,
+                    Collection: a.targetCollection,
+                    Target_ID: a.targetId,
+                    Outcome: a.outcome,
+                    Ringkasan: a.summary,
+                  }));
+                  const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
+                  const wb = XLSX.utils.book_new();
+                  XLSX.utils.book_append_sheet(wb, ws, 'Audit Log');
+                  XLSX.writeFile(wb, `Audit_Log_${todayISO()}.xlsx`);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#1E2D45] px-2.5 py-1 text-xs font-medium disabled:opacity-40 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Ekspor XLSX
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoadingSub(true);
+                  fetchAuditLogs(150)
+                    .then(setAudits)
+                    .finally(() => setLoadingSub(false));
+                }}
+                className="text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"
+                title="Segarkan audit log"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingSub ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
               <tr>
@@ -1118,6 +1186,64 @@ export const AdminPage: React.FC = () => {
                 className="rounded-xl exec-btn-primary px-4 py-2 font-semibold cursor-pointer"
               >
                 Ya, Jalankan Impor
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteUserTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !deletingUser && setDeleteUserTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
+          >
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Hapus Akun Nonaktif?
+            </h3>
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              Profil <strong>{deleteUserTarget.displayName}</strong> (
+              <span className="font-mono">{deleteUserTarget.email}</span>) akan dihapus dari daftar pengguna BladeTrack. Histori transaksi & audit log lama tetap aman tersimpan.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => setDeleteUserTarget(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-2 font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={async () => {
+                  setDeletingUser(true);
+                  try {
+                    await deleteUserAccount(
+                      deleteUserTarget.uid,
+                      deleteUserTarget.email,
+                      profile?.displayName
+                    );
+                    notify(`Akun ${deleteUserTarget.email} dihapus.`, 'info');
+                    setDeleteUserTarget(null);
+                    setUsers(await fetchAllUsers());
+                  } catch (err) {
+                    notify(
+                      err instanceof Error ? err.message : 'Gagal menghapus akun.',
+                      'error'
+                    );
+                  } finally {
+                    setDeletingUser(false);
+                  }
+                }}
+                className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {deletingUser ? 'Menghapus...' : 'Ya, Hapus Akun'}
               </button>
             </div>
           </div>

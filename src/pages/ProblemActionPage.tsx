@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Plus, Search, X } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
+import { sanitizeExcelRows } from '../lib/security';
 import { createProblemAction, updateProblemAction } from '../services/firestoreService';
 import {
   canOperate,
@@ -147,19 +149,53 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
             Pelacakan kasus karat, mismatch spesifikasi, discrepancy vendor, aging, dan investigasi unit hilang.
           </p>
         </div>
-        {operable && (
+        <div className="flex items-center gap-2">
           <button
             type="button"
+            disabled={rows.length === 0}
             onClick={() => {
-              setPic(profile?.displayName || '');
-              setOpenNew(true);
+              const data = rows.map((p) => {
+                const matched = p.unitId ? toolUnits.find((u) => u.unitId === p.unitId) : undefined;
+                return {
+                  Issue_ID: p.issueId,
+                  Kategori: p.category,
+                  Status: p.status,
+                  Unit_ID: p.unitId || '',
+                  Kode_Alat: matched?.toolCode || '',
+                  Spesifikasi: matched ? toolTypeMap[matched.toolCode]?.specification || '' : '',
+                  Order_ID: p.orderId || '',
+                  Deskripsi: p.description,
+                  Akar_Masalah: p.rootCause || '',
+                  Rencana_Tindakan: p.actionPlan || '',
+                  Resolusi: p.resolution || '',
+                  PIC: p.pic,
+                  Target_Selesai: p.dueDate || '',
+                };
+              });
+              const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(data));
+              const wb = XLSX.utils.book_new();
+              XLSX.utils.book_append_sheet(wb, ws, 'Problem & Action');
+              XLSX.writeFile(wb, `Problem_Action_${todayISO()}.xlsx`);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
-            <Plus className="h-3.5 w-3.5" />
-            Catat Masalah
+            <Download className="h-3.5 w-3.5" />
+            XLSX
           </button>
-        )}
+          {operable && (
+            <button
+              type="button"
+              onClick={() => {
+                setPic(profile?.displayName || '');
+                setOpenNew(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Catat Masalah
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-col md:flex-row gap-2.5 md:items-center">
