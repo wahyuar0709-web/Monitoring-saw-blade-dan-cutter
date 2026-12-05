@@ -1,0 +1,951 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BrowserQRCodeReader, type IScannerControls } from '@zxing/browser';
+import {
+  AlertCircle,
+  Camera,
+  CameraOff,
+  CheckCircle2,
+  QrCode,
+  Search,
+  ShieldCheck,
+  WifiOff,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useOnlineStatus } from '../hooks/usePWA';
+import { saveOfflineDraft } from '../lib/offlineQueue';
+import { executeMovementTransaction, fetchUnitById } from '../services/firestoreService';
+import {
+  ACTIVITY_RULES,
+  canApprove,
+  canOperate,
+  getValidActivitiesForStatus,
+  makeId,
+  STATUS_META,
+  todayISO,
+  type OfficialActivity,
+  type ToolUnit,
+} from '../types/domain';
+
+interface Props {
+  initialUnitId?: string;
+  onNavigate: (page: string, unitId?: string) => void;
+}
+
+export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
+  const {
+    fbUser,
+    profile,
+    settings,
+    toolUnits,
+    toolTypeMap,
+    machines,
+    machineMap,
+    toolMachines,
+    vendors,
+    regrindOrders,
+    refreshAll,
+    refreshOfflineDrafts,
+    notify,
+  } = useApp();
+  const isOnline = useOnlineStatus();
+
+  // Camera state
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+
+  // Manual search / active unit
+  const [searchInput, setSearchInput] = useState(initialUnitId || '');
+  const [unit, setUnit] = useState<ToolUnit | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  // Transaction form
+  const [activity, setActivity] = useState<OfficialActivity | ''>('');
+  const [eventDate, setEventDate] = useState(todayISO());
+  const [machineId, setMachineId] = useState('');
+  const [vendorId, setVendorId] = useState('');
+  const [orderId, setOrderId] = useState('');
+  const [counter, setCounter] = useState('');
+  const [remark, setRemark] = useState('');
+  const [receiptOutcome, setReceiptOutcome] = useState<'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP'>('SIAP PAKAI');
+  const [isMissingScrap, setIsMissingScrap] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [lastResult, setLastResult] = useState<{
+    mode: 'COMMITTED' | 'PENDING_APPROVAL' | 'OFFLINE_QUEUED';
+    id: string;
+    unitId: string;
+    activity: string;
+    toStatus: string;
+    cycleId?: string;
+  } | null>(null);
+
+  const hasOperatePerm = canOperate(profile?.role);
+  const userIsSpv = canApprove(profile?.role);
+
+  const stopCamera = () => {
+    try {
+      controlsRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    controlsRef.current = null;
+    setCameraActive(false);
+  };
+
+  useEffect(() => {
+    return () => stopCamera();
+  }, []);
+
+  const loadUnit = async (rawCode: string) => {
+    const cleaned = rawCode.trim().toUpperCase();
+    if (!cleaned) return;
+    setLookupError(null);
+    setLastResult(null);
+    setActivity('');
+    setConfirmOpen(false);
+    setSearching(true);
+    try {
+      // Try local cache first (also works offline and supports Ident_Nr lookup)
+      const localMatch = toolUnits.find(
+        (u) =>
+          u.unitId.toUpperCase() === cleaned ||
+          (u.identNr && u.identNr.toUpperCase() === cleaned)
+      );
+      if (!isOnline) {
+        if (localMatch) {
+          setUnit(localMatch);
+          setSearchInput(localMatch.unitId);
+        } else {
+          setUnit(null);
+          setLookupError(`Unit "${cleaned}" tidak ditemukan di cache lokal.`);
+        }
+        return;
+      }
+
+      const fresh = await fetchUnitById(localMatch ? localMatch.unitId : cleaned);
+      if (fresh) {
+        setUnit(fresh);
+        setSearchInput(fresh.unitId);
+        const tt = toolTypeMap[fresh.toolCode];
+        setVendorId(tt?.defaultVendorId || vendors.find((v) => v.active)?.vendorId || '');
+        setOrderId(fresh.currentOrderId || '');
+        setMachineId('');
+        setRemark('');
+        setCounter('');
+        setReceiptOutcome('SIAP PAKAI');
+        setIsMissingScrap(false);
+      } else {
+        setUnit(null);
+        setLookupError(`Unit_ID "${cleaned}" tidak terdaftar di database.`);
+      }
+    } catch (err) {
+      setLookupError(err instanceof Error ? err.message : 'Gagal membaca unit.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialUnitId) {
+      loadUnit(initialUnitId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialUnitId]);
+
+  const startCamera = async (deviceId?: string) => {
+    setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Kamera tidak tersedia di browser ini. Gunakan input manual di samping.');
+      return;
+    }
+    stopCamera();
+    try {
+      const reader = new BrowserQRCodeReader();
+      const videoDevices = await BrowserQRCodeReader.listVideoInputDevices();
+      setDevices(videoDevices);
+      const chosen =
+        deviceId ||
+        selectedDeviceId ||
+        videoDevices.find((d) => /back|rear|environment/i.test(d.label))?.deviceId ||
+        videoDevices[0]?.deviceId;
+      if (chosen) setSelectedDeviceId(chosen);
+
+      setCameraActive(true);
+      await new Promise((r) => setTimeout(r, 80));
+      if (!videoRef.current) return;
+
+      const controls = await reader.decodeFromVideoDevice(
+        chosen || undefined,
+        videoRef.current,
+        (result) => {
+          if (result) {
+            const text = result.getText().trim();
+            // Extract Unit_ID safely (supports plain ID or URL ending with ?unit=...)
+            let extracted = text;
+            try {
+              if (text.startsWith('http')) {
+                const url = new URL(text);
+                extracted = url.searchParams.get('unit') || url.pathname.split('/').pop() || text;
+              }
+            } catch {
+              extracted = text;
+            }
+            stopCamera();
+            setSearchInput(extracted);
+            loadUnit(extracted);
+          }
+        }
+      );
+      controlsRef.current = controls;
+    } catch (err) {
+      setCameraActive(false);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/denied|permission/i.test(msg)) {
+        setCameraError('Izin kamera ditolak. Aktifkan izin kamera browser atau gunakan input manual.');
+      } else {
+        setCameraError(`Kamera gagal dibuka: ${msg}`);
+      }
+    }
+  };
+
+  const suggestions = useMemo(() => {
+    const q = searchInput.trim().toLowerCase();
+    if (!q || (unit && unit.unitId.toLowerCase() === q)) return [];
+    return toolUnits
+      .filter(
+        (u) =>
+          u.unitId.toLowerCase().includes(q) ||
+          u.toolCode.toLowerCase().includes(q) ||
+          (u.identNr && u.identNr.toLowerCase().includes(q))
+      )
+      .slice(0, 6);
+  }, [searchInput, toolUnits, unit]);
+
+  const validActivities = useMemo(
+    () => (unit ? getValidActivitiesForStatus(unit.currentStatus) : []),
+    [unit]
+  );
+
+  const compatibleMachineIds = useMemo(() => {
+    if (!unit) return new Set<string>();
+    return new Set(
+      toolMachines.filter((tm) => tm.toolCode === unit.toolCode).map((tm) => tm.machineId)
+    );
+  }, [unit, toolMachines]);
+
+  const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
+  const openOrders = useMemo(
+    () => regrindOrders.filter((o) => o.status !== 'SELESAI'),
+    [regrindOrders]
+  );
+
+  const activeRule = activity ? ACTIVITY_RULES[activity] : null;
+  const spec = unit ? toolTypeMap[unit.toolCode] : undefined;
+  const willNeedApproval = Boolean(
+    activeRule && settings.requireSpvApproval && activeRule.spvApprovalEligible && !userIsSpv
+  );
+
+  const validateBeforeConfirm = (): string | null => {
+    if (!unit) return 'Pilih atau scan Unit_ID terlebih dahulu.';
+    if (!activity || !activeRule) return 'Pilih aktivitas resmi terlebih dahulu.';
+    if (activeRule.needMachine && !machineId) return 'Pilih mesin tujuan pemasangan.';
+    if (activeRule.needVendor && !vendorId) return 'Pilih vendor pengasahan.';
+    if (activeRule.needOrder && !orderId) return 'Pilih Order_ID pengasahan (buat dulu di menu Kontrol Asah bila belum ada).';
+    if (activity === 'SCRAP / RUSAK' && !remark.trim()) {
+      return 'Alasan scrap / nomor berita acara wajib diisi.';
+    }
+    if (activity === 'KARAT' && !remark.trim()) {
+      return 'Deskripsi temuan karat wajib diisi.';
+    }
+    return null;
+  };
+
+  const handleOpenConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const err = validateBeforeConfirm();
+    if (err) {
+      notify(err, 'warning');
+      return;
+    }
+    setConfirmOpen(true);
+  };
+
+  const handleCommit = async () => {
+    if (!unit || !activity || !fbUser || submitting) return;
+    setSubmitting(true);
+    const picName = profile?.displayName || fbUser.email || 'Operator';
+    const finalRemark =
+      activity === 'SCRAP / RUSAK' && isMissingScrap
+        ? `HILANG / TIDAK KEMBALI: ${remark.trim()}`
+        : remark.trim();
+
+    try {
+      // Offline queue path (only if offline & feature flag enabled)
+      if (!isOnline) {
+        if (!settings.enableOfflineQueue) {
+          notify('Koneksi terputus. Fitur antrean offline saat ini nonaktif di Pengaturan Sistem.', 'error');
+          setConfirmOpen(false);
+          return;
+        }
+        const draftId = makeId('TRX');
+        await saveOfflineDraft({
+          id: draftId,
+          unitId: unit.unitId,
+          activity,
+          eventDate,
+          machineId: machineId || undefined,
+          vendorId: vendorId || undefined,
+          orderId: orderId || undefined,
+          counter: counter || undefined,
+          remark: finalRemark,
+          receiptOutcome: activity === 'SELESAI DIASAH' ? receiptOutcome : undefined,
+          createdByUid: fbUser.uid,
+          createdByName: picName,
+          createdAtIso: new Date().toISOString(),
+          status: 'PENDING_SYNC',
+        });
+        await refreshOfflineDrafts();
+        setLastResult({
+          mode: 'OFFLINE_QUEUED',
+          id: draftId,
+          unitId: unit.unitId,
+          activity,
+          toStatus: 'PENDING_SYNC (status resmi belum berubah)',
+        });
+        setConfirmOpen(false);
+        notify(`Disimpan ke antrean offline (${draftId}).`, 'warning');
+        return;
+      }
+
+      const res = await executeMovementTransaction({
+        unitId: unit.unitId,
+        activity,
+        eventDate,
+        machineId: machineId || undefined,
+        machineName: machineId ? machineMap[machineId]?.machineName : undefined,
+        vendorId: vendorId || undefined,
+        orderId: orderId || undefined,
+        counter: counter || undefined,
+        remark: finalRemark,
+        pic: picName,
+        specificationSnapshot: spec?.specification || '',
+        receiptOutcome: activity === 'SELESAI DIASAH' ? receiptOutcome : undefined,
+        requireSpvApproval: settings.requireSpvApproval,
+        isSpv: userIsSpv,
+      });
+
+      setLastResult({
+        mode: res.mode,
+        id: res.id,
+        unitId: unit.unitId,
+        activity,
+        toStatus: res.toStatus,
+        cycleId: res.cycleId,
+      });
+      setConfirmOpen(false);
+      setActivity('');
+      setRemark('');
+      setCounter('');
+      notify(
+        res.mode === 'PENDING_APPROVAL'
+          ? `Pengajuan approval SPV dibuat (${res.id}).`
+          : `Transaksi berhasil (${res.id}) → ${res.toStatus}`,
+        'success'
+      );
+      await refreshAll();
+      const updated = await fetchUnitById(unit.unitId);
+      if (updated) setUnit(updated);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Transaksi gagal.';
+      notify(msg, 'error');
+      setConfirmOpen(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          Scan QR & Transaksi Alat
+        </h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Pindai QR Unit_ID atau masukkan kode manual. Hanya aktivitas yang sah untuk status terkini yang ditampilkan.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Scanner + Manual Lookup */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <span className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Pemindai Kamera QR
+              </span>
+              {cameraActive ? (
+                <button
+                  type="button"
+                  onClick={stopCamera}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-500/20 cursor-pointer"
+                >
+                  <CameraOff className="h-3.5 w-3.5" />
+                  Hentikan
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startCamera()}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Aktifkan Kamera
+                </button>
+              )}
+            </div>
+
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-950 flex items-center justify-center">
+              <video
+                ref={videoRef}
+                className={`h-full w-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
+                muted
+                playsInline
+              />
+              {!cameraActive && (
+                <div className="text-center p-6 text-slate-400">
+                  <QrCode className="h-10 w-10 mx-auto mb-2 opacity-60" />
+                  <p className="text-xs">Kamera belum aktif.</p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Arahkan label QR Unit_ID di pencahayaan cukup atau gunakan input manual di bawah.
+                  </p>
+                </div>
+              )}
+              {cameraActive && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <div className="h-44 w-44 rounded-lg border-2 border-amber-400/90" />
+                </div>
+              )}
+            </div>
+
+            {devices.length > 1 && cameraActive && (
+              <div className="mt-3">
+                <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  Pilih Kamera
+                </label>
+                <select
+                  value={selectedDeviceId}
+                  onChange={(e) => {
+                    setSelectedDeviceId(e.target.value);
+                    startCamera(e.target.value);
+                  }}
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  {devices.map((d, idx) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || `Kamera ${idx + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {cameraError && (
+              <p className="mt-3 flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{cameraError}</span>
+              </p>
+            )}
+          </div>
+
+          {/* Manual Fallback */}
+          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4">
+            <label className="block font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
+              Input Manual Unit_ID / Ident Nr
+            </label>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                loadUnit(searchInput);
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Contoh: AKE-SB-01-001"
+                className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={searching}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-[#1E2D45] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <Search className="h-3.5 w-3.5" />
+                Cari
+              </button>
+            </form>
+
+            {suggestions.length > 0 && (
+              <div className="mt-2 divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220]">
+                {suggestions.map((s) => (
+                  <button
+                    key={s.unitId}
+                    type="button"
+                    onClick={() => loadUnit(s.unitId)}
+                    className="w-full px-3 py-2 flex items-center justify-between text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                  >
+                    <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                      {s.unitId}
+                    </span>
+                    <span className={`font-mono text-[11px] ${STATUS_META[s.currentStatus].textClass}`}>
+                      {s.currentStatus}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {lookupError && (
+              <p className="mt-3 text-xs text-red-600 dark:text-red-400">{lookupError}</p>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Unit Summary & Transaction Form */}
+        <div className="lg:col-span-7 space-y-4">
+          {lastResult && (
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/20 p-4 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
+                <div className="text-xs">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
+                    {lastResult.mode === 'COMMITTED'
+                      ? 'Transaksi resmi tercatat'
+                      : lastResult.mode === 'PENDING_APPROVAL'
+                      ? 'Menunggu persetujuan Warehouse SPV'
+                      : 'Masuk antrean offline (PENDING_SYNC)'}
+                  </div>
+                  <div className="mt-1 font-mono text-slate-600 dark:text-slate-300">
+                    ID: {lastResult.id} · {lastResult.unitId} · {lastResult.activity} →{' '}
+                    {lastResult.toStatus}
+                    {lastResult.cycleId ? ` · Cycle ${lastResult.cycleId}` : ''}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigate(
+                    lastResult.mode === 'PENDING_APPROVAL'
+                      ? 'approvals'
+                      : lastResult.mode === 'OFFLINE_QUEUED'
+                      ? 'offline-queue'
+                      : 'movements'
+                  )
+                }
+                className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+              >
+                Lihat →
+              </button>
+            </div>
+          )}
+
+          {!unit ? (
+            <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] bg-white/50 dark:bg-[#111B2E]/50 p-10 text-center">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                Belum ada unit dipilih
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Pindai QR Code atau cari <span className="font-mono">Unit_ID</span> di sebelah kiri
+                untuk menampilkan detail alat dan menjalankan transaksi.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-5 space-y-5">
+              {/* Unit Header */}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-200 dark:border-[#1E2D45] pb-4">
+                <div>
+                  <div className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
+                    {unit.unitId}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                    {spec?.toolName || unit.toolCode} · {spec?.toolType || 'Alat Potong'} ·{' '}
+                    {spec?.material || '—'}
+                  </div>
+                  {spec?.specification && (
+                    <div className="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400">
+                      {spec.specification}
+                    </div>
+                  )}
+                </div>
+                <div className="sm:text-right">
+                  <div className={`font-mono text-sm font-semibold ${STATUS_META[unit.currentStatus].textClass}`}>
+                    {unit.currentStatus}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                    Lokasi: {unit.currentLocation}
+                    {unit.currentMachineId ? ` · ${unit.currentMachineId}` : ''}
+                    {unit.currentVendorId ? ` · ${unit.currentVendorId}` : ''}
+                  </div>
+                  <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                    Regrind {unit.regrindCount}/{spec?.maxRegrind ?? 4} · Rak {spec?.defaultRack || '—'}
+                  </div>
+                </div>
+              </div>
+
+              {unit.regrindCount >= (spec?.maxRegrind ?? 4) && unit.currentStatus !== 'SCRAP' && (
+                <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
+                  Peringatan: Jumlah asah ({unit.regrindCount}) telah mencapai batas{' '}
+                  <strong>Max_Regrind ({spec?.maxRegrind ?? 4})</strong>. Evaluasi kelayakan / scrap.
+                </div>
+              )}
+
+              {!hasOperatePerm ? (
+                <div className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                  Peran Anda bersifat baca saja (read-only). Tidak dapat mencatat transaksi.
+                </div>
+              ) : validActivities.length === 0 ? (
+                <div className="text-xs text-red-500 py-4">
+                  Unit ini berstatus <strong>{unit.currentStatus}</strong> (terminal) dan tidak dapat
+                  dijalankan aktivitas lagi.
+                </div>
+              ) : (
+                <form onSubmit={handleOpenConfirm} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                      1. Pilih Aktivitas Resmi yang Valid
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {validActivities.map((act) => {
+                        const r = ACTIVITY_RULES[act];
+                        const selected = activity === act;
+                        return (
+                          <button
+                            key={act}
+                            type="button"
+                            onClick={() => setActivity(act)}
+                            className={`rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-amber-500 bg-amber-500/10 text-slate-900 dark:text-amber-300'
+                                : 'border-slate-200 dark:border-[#1E2D45] hover:border-slate-400 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold">{act}</div>
+                            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              → {r.toStatus} ({r.toLocation})
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {activeRule && (
+                    <div className="space-y-3 border-t border-slate-200 dark:border-[#1E2D45] pt-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            Tanggal Transaksi
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={eventDate}
+                            onChange={(e) => setEventDate(e.target.value)}
+                            className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            Counter / Pemakaian (opsional)
+                          </label>
+                          <input
+                            type="text"
+                            value={counter}
+                            onChange={(e) => setCounter(e.target.value)}
+                            placeholder="Mis. 1 Hari / 450 pcs"
+                            className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                      </div>
+
+                      {activeRule.needMachine && (
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            Mesin Tujuan *{' '}
+                            {compatibleMachineIds.size > 0 && (
+                              <span className="text-emerald-500">
+                                ({compatibleMachineIds.size} mesin kompatibel dipetakan)
+                              </span>
+                            )}
+                          </label>
+                          <select
+                            required
+                            value={machineId}
+                            onChange={(e) => setMachineId(e.target.value)}
+                            className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">— Pilih Mesin —</option>
+                            {machines
+                              .filter((m) => m.active)
+                              .sort((a, b) => {
+                                const ac = compatibleMachineIds.has(a.machineId) ? 0 : 1;
+                                const bc = compatibleMachineIds.has(b.machineId) ? 0 : 1;
+                                return ac - bc || a.machineId.localeCompare(b.machineId);
+                              })
+                              .map((m) => (
+                                <option key={m.machineId} value={m.machineId}>
+                                  {m.machineId} — {m.machineName}
+                                  {compatibleMachineIds.has(m.machineId) ? ' ✓ Kompatibel' : ' (belum dipetakan)'}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {activeRule.needVendor && (
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            Vendor Pengasahan *
+                          </label>
+                          <select
+                            required
+                            value={vendorId}
+                            onChange={(e) => setVendorId(e.target.value)}
+                            className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">— Pilih Vendor Aktif —</option>
+                            {activeVendors.map((v) => (
+                              <option key={v.vendorId} value={v.vendorId}>
+                                {v.vendorId} — {v.vendorName} (SLA {v.slaProcessDays} hari)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {activeRule.needOrder && (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-xs text-slate-500 dark:text-slate-400">
+                              Order_ID Pengasahan *
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('orders')}
+                              className="text-[11px] text-amber-500 hover:underline cursor-pointer"
+                            >
+                              + Buat Order Baru
+                            </button>
+                          </div>
+                          <select
+                            required
+                            value={orderId}
+                            onChange={(e) => setOrderId(e.target.value)}
+                            className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">— Pilih Order Terbuka —</option>
+                            {openOrders.map((o) => (
+                              <option key={o.orderId} value={o.orderId}>
+                                {o.orderId} · {o.vendorId} ({o.status} · {o.qtyReceived}/{o.qtySent})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {activity === 'SELESAI DIASAH' && (
+                        <div>
+                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                            Hasil Pemeriksaan Kedatangan *
+                          </label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(
+                              [
+                                { val: 'SIAP PAKAI', label: 'Layak (Regrind +1)' },
+                                { val: 'PERLU CEK', label: 'Perlu Cek QC' },
+                                { val: 'SCRAP', label: 'Rusak / Scrap' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.val}
+                                type="button"
+                                onClick={() => setReceiptOutcome(opt.val)}
+                                className={`rounded-md border px-2.5 py-2 text-xs font-medium cursor-pointer ${
+                                  receiptOutcome === opt.val
+                                    ? 'border-amber-500 bg-amber-500/10 text-amber-500'
+                                    : 'border-slate-200 dark:border-[#1E2D45] text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {activity === 'SCRAP / RUSAK' && (
+                        <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isMissingScrap}
+                            onChange={(e) => setIsMissingScrap(e.target.checked)}
+                            className="rounded border-slate-400 accent-amber-500"
+                          />
+                          Tandai sebagai <strong>HILANG / TIDAK KEMBALI</strong> (sertakan nomor BA di keterangan)
+                        </label>
+                      )}
+
+                      <div>
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                          Keterangan / Remark{' '}
+                          {activity === 'SCRAP / RUSAK' || activity === 'KARAT' ? '*' : '(opsional)'}
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={remark}
+                          onChange={(e) => setRemark(e.target.value)}
+                          placeholder={
+                            activity === 'SCRAP / RUSAK'
+                              ? 'Alasan kerusakan / hilang & nomor berita acara...'
+                              : 'Catatan kondisi alat, PIC lapangan, atau referensi...'
+                          }
+                          className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+
+                      {willNeedApproval && (
+                        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-300">
+                          <ShieldCheck className="h-4 w-4 shrink-0" />
+                          <span>
+                            Mode Approval SPV aktif — transaksi ini akan masuk antrean persetujuan Warehouse SPV sebelum mengubah stok resmi.
+                          </span>
+                        </div>
+                      )}
+
+                      {!isOnline && (
+                        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-300">
+                          <WifiOff className="h-4 w-4 shrink-0" />
+                          <span>
+                            {settings.enableOfflineQueue
+                              ? 'Sedang offline — transaksi akan disimpan sebagai PENDING_SYNC dan divalidasi saat online.'
+                              : 'Sedang offline — aktifkan fitur antrean offline di Pengaturan untuk menyimpan draft.'}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setActivity('')}
+                          className="rounded-md border border-slate-300 dark:border-[#1E2D45] px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={submitting}
+                          className="rounded-md bg-amber-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+                        >
+                          Tinjau & Konfirmasi
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Confirmation Modal */}
+      {confirmOpen && unit && activity && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6">
+            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+              Konfirmasi Transaksi
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Movement Log bersifat append-only (tidak dapat dihapus operator). Pastikan detail benar.
+            </p>
+
+            <dl className="mt-4 space-y-2 border-y border-slate-200 dark:border-[#1E2D45] py-3 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Unit_ID</dt>
+                <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100">{unit.unitId}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Aktivitas</dt>
+                <dd className="font-semibold text-amber-500">{activity}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Perubahan Status</dt>
+                <dd className="font-mono text-slate-900 dark:text-slate-100">
+                  {unit.currentStatus} →{' '}
+                  {activity === 'SELESAI DIASAH' ? receiptOutcome : ACTIVITY_RULES[activity].toStatus}
+                </dd>
+              </div>
+              {machineId && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Mesin</dt>
+                  <dd className="font-mono">{machineId}</dd>
+                </div>
+              )}
+              {vendorId && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Vendor</dt>
+                  <dd className="font-mono">{vendorId}</dd>
+                </div>
+              )}
+              {orderId && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Order_ID</dt>
+                  <dd className="font-mono">{orderId}</dd>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Tanggal / PIC</dt>
+                <dd className="font-mono">
+                  {eventDate} · {profile?.displayName}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setConfirmOpen(false)}
+                className="rounded-md border border-slate-300 dark:border-[#1E2D45] px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Kembali
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleCommit}
+                className="rounded-md bg-amber-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+              >
+                {submitting
+                  ? 'Memproses...'
+                  : !isOnline
+                  ? 'Simpan ke Antrean Offline'
+                  : willNeedApproval
+                  ? 'Ajukan Approval SPV'
+                  : 'Simpan Transaksi'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

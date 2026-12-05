@@ -1,0 +1,379 @@
+import React, { useMemo, useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { createProblemAction, updateProblemAction } from '../services/firestoreService';
+import {
+  canOperate,
+  todayISO,
+  type IssueCategory,
+  type IssueStatus,
+  type ProblemAction,
+} from '../types/domain';
+
+interface Props {
+  onNavigate: (page: string, unitId?: string) => void;
+}
+
+export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
+  const { profile, problemActions, refreshAll, notify } = useApp();
+  const operable = canOperate(profile?.role);
+
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ACTIVE');
+  const [openNew, setOpenNew] = useState(false);
+  const [unitId, setUnitId] = useState('');
+  const [orderId, setOrderId] = useState('');
+  const [category, setCategory] = useState<IssueCategory>('HILANG');
+  const [description, setDescription] = useState('');
+  const [rootCause, setRootCause] = useState('');
+  const [pic, setPic] = useState(profile?.displayName || '');
+  const [dueDate, setDueDate] = useState(todayISO());
+  const [actionPlan, setActionPlan] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [editItem, setEditItem] = useState<ProblemAction | null>(null);
+
+  const rows = useMemo(() => {
+    return problemActions.filter((p) => {
+      if (statusFilter === 'ACTIVE') return p.status !== 'CLOSED';
+      if (statusFilter === 'CLOSED') return p.status === 'CLOSED';
+      return true;
+    });
+  }, [problemActions, statusFilter]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const id = await createProblemAction({
+        unitId: unitId.trim(),
+        orderId: orderId.trim(),
+        category,
+        description,
+        rootCause,
+        pic: pic.trim() || profile?.displayName || 'Warehouse',
+        dueDate,
+        actionPlan,
+      });
+      notify(`Issue ${id} dicatat.`, 'success');
+      setOpenNew(false);
+      setUnitId('');
+      setOrderId('');
+      setDescription('');
+      setRootCause('');
+      setActionPlan('');
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editItem) return;
+    setSaving(true);
+    try {
+      await updateProblemAction(editItem.issueId, {
+        status: editItem.status,
+        rootCause: editItem.rootCause,
+        actionPlan: editItem.actionPlan,
+        resolution: editItem.resolution,
+        pic: editItem.pic,
+        dueDate: editItem.dueDate,
+      });
+      notify(`Issue ${editItem.issueId} diperbarui.`, 'success');
+      setEditItem(null);
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Problem & Action ({rows.length})
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Pelacakan kasus karat, mismatch spesifikasi, discrepancy vendor, aging, dan investigasi unit hilang.
+          </p>
+        </div>
+        {operable && (
+          <button
+            type="button"
+            onClick={() => {
+              setPic(profile?.displayName || '');
+              setOpenNew(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Catat Masalah
+          </button>
+        )}
+      </div>
+
+      <div className="inline-flex rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#111B2E] p-0.5">
+        {(
+          [
+            { id: 'ACTIVE', label: 'Terbuka / Proses' },
+            { id: 'CLOSED', label: 'Selesai' },
+            { id: 'ALL', label: 'Semua' },
+          ] as const
+        ).map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => setStatusFilter(s.id)}
+            className={`px-3 py-1 text-xs font-medium rounded cursor-pointer ${
+              statusFilter === s.id
+                ? 'bg-white dark:bg-[#1E2D45] text-slate-900 dark:text-amber-400'
+                : 'text-slate-500'
+            }`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
+          Tidak ada catatan Problem & Action pada filter ini.
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {rows.map((p) => (
+            <div
+              key={p.issueId}
+              className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-4 flex flex-col md:flex-row md:items-start justify-between gap-3 text-xs"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap font-mono">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{p.issueId}</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-orange-500 font-semibold">{p.category}</span>
+                  {p.unitId && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('scan', p.unitId)}
+                        className="text-amber-500 hover:underline cursor-pointer"
+                      >
+                        {p.unitId}
+                      </button>
+                    </>
+                  )}
+                  {p.orderId && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span>{p.orderId}</span>
+                    </>
+                  )}
+                </div>
+                <p className="text-slate-700 dark:text-slate-200">{p.description}</p>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  PIC: <strong>{p.pic}</strong> · Due: <span className="font-mono">{p.dueDate || '—'}</span>
+                  {p.actionPlan ? ` · Rencana: ${p.actionPlan}` : ''}
+                </div>
+                {p.resolution && (
+                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                    Penyelesaian: {p.resolution}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <span
+                  className={`font-mono font-semibold ${
+                    p.status === 'CLOSED'
+                      ? 'text-emerald-500'
+                      : p.status === 'IN_PROGRESS'
+                      ? 'text-sky-400'
+                      : 'text-orange-500'
+                  }`}
+                >
+                  {p.status}
+                </span>
+                {operable && (
+                  <button
+                    type="button"
+                    onClick={() => setEditItem({ ...p })}
+                    className="rounded border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                  >
+                    Update
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {openNew && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleCreate}
+            className="w-full max-w-lg rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold">Catat Problem & Action</h3>
+              <button type="button" onClick={() => setOpenNew(false)} className="cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-500 mb-1">Kategori *</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as IssueCategory)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                >
+                  <option value="HILANG">HILANG / TIDAK KEMBALI</option>
+                  <option value="KARAT">KARAT</option>
+                  <option value="MISMATCH_SPEC">MISMATCH_SPEC</option>
+                  <option value="DISCREPANCY">DISCREPANCY VENDOR</option>
+                  <option value="AGING">AGING</option>
+                  <option value="LAINNYA">LAINNYA</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Unit_ID (opsional)</label>
+                <input
+                  value={unitId}
+                  onChange={(e) => setUnitId(e.target.value.toUpperCase())}
+                  placeholder="AKE-SB-01-001"
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">PIC *</label>
+                <input
+                  required
+                  value={pic}
+                  onChange={(e) => setPic(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Due Date</label>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Deskripsi Masalah *</label>
+              <textarea
+                required
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Rencana Tindakan</label>
+              <textarea
+                rows={2}
+                value={actionPlan}
+                onChange={(e) => setActionPlan(e.target.value)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setOpenNew(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+                Batal
+              </button>
+              <button type="submit" disabled={saving} className="rounded bg-amber-500 px-4 py-1.5 font-semibold text-slate-950 cursor-pointer">
+                Simpan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleUpdate}
+            className="w-full max-w-lg rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold">Update {editItem.issueId}</h3>
+              <button type="button" onClick={() => setEditItem(null)} className="cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-500 mb-1">Status</label>
+                <select
+                  value={editItem.status}
+                  onChange={(e) => setEditItem({ ...editItem, status: e.target.value as IssueStatus })}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                >
+                  <option value="OPEN">OPEN</option>
+                  <option value="IN_PROGRESS">IN_PROGRESS</option>
+                  <option value="CLOSED">CLOSED</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Due Date</label>
+                <input
+                  type="date"
+                  value={editItem.dueDate}
+                  onChange={(e) => setEditItem({ ...editItem, dueDate: e.target.value })}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Akar Penyebab</label>
+              <input
+                value={editItem.rootCause}
+                onChange={(e) => setEditItem({ ...editItem, rootCause: e.target.value })}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Rencana Tindakan</label>
+              <textarea
+                rows={2}
+                value={editItem.actionPlan}
+                onChange={(e) => setEditItem({ ...editItem, actionPlan: e.target.value })}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Hasil Penyelesaian / No. BA</label>
+              <textarea
+                rows={2}
+                value={editItem.resolution}
+                onChange={(e) => setEditItem({ ...editItem, resolution: e.target.value })}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditItem(null)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+                Batal
+              </button>
+              <button type="submit" disabled={saving} className="rounded bg-amber-500 px-4 py-1.5 font-semibold text-slate-950 cursor-pointer">
+                Simpan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

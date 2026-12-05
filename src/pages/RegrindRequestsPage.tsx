@@ -1,0 +1,342 @@
+import React, { useMemo, useState } from 'react';
+import { Check, Plus, X } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import {
+  createRegrindRequest,
+  executeMovementTransaction,
+  rejectRegrindRequest,
+} from '../services/firestoreService';
+import { canOperate, todayISO, type RegrindRequest } from '../types/domain';
+
+export const RegrindRequestsPage: React.FC = () => {
+  const {
+    profile,
+    machines,
+    toolTypes,
+    toolTypeMap,
+    toolUnits,
+    regrindRequests,
+    refreshAll,
+    notify,
+  } = useApp();
+
+  const operable = canOperate(profile?.role);
+  const [openNew, setOpenNew] = useState(false);
+  const [machineId, setMachineId] = useState('');
+  const [toolCode, setToolCode] = useState('');
+  const [condition, setCondition] = useState('Tumpul');
+  const [actualUsage, setActualUsage] = useState('');
+  const [notes, setNotes] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [unitChoice, setUnitChoice] = useState<Record<string, string>>({});
+
+  const getCandidates = (req: RegrindRequest) => {
+    const exact = toolUnits.filter(
+      (u) =>
+        u.currentStatus === 'DIPAKAI' &&
+        u.toolCode === req.toolCode &&
+        u.currentMachineId === req.machineId
+    );
+    if (exact.length > 0) return exact;
+    return toolUnits.filter((u) => u.currentStatus === 'DIPAKAI' && u.toolCode === req.toolCode);
+  };
+
+  const pendingCount = useMemo(
+    () => regrindRequests.filter((r) => r.processStatus === 'BELUM_DICATAT').length,
+    [regrindRequests]
+  );
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!machineId || !toolCode) return;
+    setBusy(true);
+    try {
+      const id = await createRegrindRequest({
+        date: todayISO(),
+        operatorName: profile?.displayName || 'Operator',
+        machineId,
+        toolCode,
+        qty: 1,
+        condition,
+        actualUsage,
+        notes,
+        photoUrl,
+      });
+      notify(`Tiket pengajuan ${id} berhasil dibuat.`, 'success');
+      setOpenNew(false);
+      setActualUsage('');
+      setNotes('');
+      setPhotoUrl('');
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat tiket.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyAndRecord = async (req: RegrindRequest) => {
+    const candidates = getCandidates(req);
+    const chosenId = unitChoice[req.ticketId] || (candidates.length === 1 ? candidates[0].unitId : '');
+    if (!chosenId) {
+      notify('Pilih Unit_ID kandidat yang dikembalikan dari mesin terlebih dahulu.', 'warning');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await executeMovementTransaction({
+        unitId: chosenId,
+        activity: req.condition === 'Karat' ? 'KARAT' : 'KEMBALI KE GUDANG (TUMPUL)',
+        eventDate: todayISO(),
+        ticketId: req.ticketId,
+        counter: req.actualUsage || '',
+        pic: profile?.displayName || 'Warehouse',
+        specificationSnapshot: toolTypeMap[req.toolCode]?.specification || '',
+        remark: `Tiket ${req.ticketId} (${req.operatorName} · ${req.machineId}): ${req.notes || req.condition}`,
+      });
+      notify(`Tiket ${req.ticketId} tercatat (${res.id}) → ${res.toStatus}`, 'success');
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mencatat tiket.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Tiket Pengajuan Asah ({pendingCount} menunggu)
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Operator mengajukan alat tumpul dari mesin; Warehouse memverifikasi kandidat Unit_ID lalu mencatat transaksi.
+          </p>
+        </div>
+        {operable && (
+          <button
+            type="button"
+            onClick={() => setOpenNew(true)}
+            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Buat Tiket Tumpul
+          </button>
+        )}
+      </div>
+
+      {regrindRequests.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
+          Belum ada tiket pengajuan asah sejak cutover.
+        </div>
+      ) : (
+        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
+              <tr>
+                <th className="px-3 py-2.5 font-medium">Ticket_ID</th>
+                <th className="px-3 py-2.5 font-medium">Tanggal / Operator</th>
+                <th className="px-3 py-2.5 font-medium">Mesin / Kode</th>
+                <th className="px-3 py-2.5 font-medium">Kondisi / Pemakaian</th>
+                <th className="px-3 py-2.5 font-medium">Kandidat Unit_ID</th>
+                <th className="px-3 py-2.5 font-medium">Status</th>
+                {operable && <th className="px-3 py-2.5 font-medium text-right">Aksi</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
+              {regrindRequests.map((r) => {
+                const cands = getCandidates(r);
+                const val = unitChoice[r.ticketId] || (cands.length === 1 ? cands[0].unitId : '');
+                return (
+                  <tr key={r.ticketId} className="hover:bg-slate-50 dark:hover:bg-[#16233A]">
+                    <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">
+                      {r.ticketId}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span className="font-mono text-slate-500">{r.date}</span> · {r.operatorName}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                      {r.machineId} · {r.toolCode}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div>
+                        {r.condition}
+                        {r.actualUsage ? ` · ${r.actualUsage}` : ''}
+                      </div>
+                      {r.notes && <div className="text-[11px] text-slate-500">{r.notes}</div>}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {r.processStatus === 'TERCATAT' ? (
+                        <span className="font-mono text-emerald-500">{r.selectedUnitId}</span>
+                      ) : r.processStatus === 'DIBATALKAN' ? (
+                        <span className="text-slate-400">—</span>
+                      ) : cands.length === 0 ? (
+                        <span className="text-orange-500">0 unit terpasang cocok</span>
+                      ) : (
+                        <select
+                          value={val}
+                          onChange={(e) =>
+                            setUnitChoice((p) => ({ ...p, [r.ticketId]: e.target.value }))
+                          }
+                          className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1 font-mono text-[11px]"
+                        >
+                          {cands.length > 1 && <option value="">— Pilih ({cands.length} kandidat) —</option>}
+                          {cands.map((u) => (
+                            <option key={u.unitId} value={u.unitId}>
+                              {u.unitId} ({u.currentMachineId || 'no mesin'})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </td>
+                    <td
+                      className={`px-3 py-2.5 font-mono whitespace-nowrap ${
+                        r.processStatus === 'TERCATAT'
+                          ? 'text-emerald-500'
+                          : r.processStatus === 'DIBATALKAN'
+                          ? 'text-slate-400'
+                          : 'text-amber-500'
+                      }`}
+                    >
+                      {r.processStatus}
+                    </td>
+                    {operable && (
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-2">
+                        {r.processStatus === 'BELUM_DICATAT' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy || cands.length === 0}
+                              onClick={() => handleVerifyAndRecord(r)}
+                              className="inline-flex items-center gap-1 text-emerald-500 hover:underline font-medium disabled:opacity-40 cursor-pointer"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Catat Log
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                await rejectRegrindRequest(r.ticketId, 'Ditolak oleh gudang');
+                                notify(`Tiket ${r.ticketId} ditolak.`, 'info');
+                                await refreshAll();
+                              }}
+                              className="text-slate-400 hover:text-red-500 cursor-pointer"
+                            >
+                              Tolak
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {openNew && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleCreate}
+            className="w-full max-w-md rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold">Buat Tiket Pengajuan Asah</h3>
+              <button type="button" onClick={() => setOpenNew(false)} className="cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Mesin *</label>
+              <select
+                required
+                value={machineId}
+                onChange={(e) => setMachineId(e.target.value)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
+              >
+                <option value="">— Pilih Mesin —</option>
+                {machines.map((m) => (
+                  <option key={m.machineId} value={m.machineId}>
+                    {m.machineId} — {m.machineName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Kode Alat *</label>
+              <select
+                required
+                value={toolCode}
+                onChange={(e) => setToolCode(e.target.value)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
+              >
+                <option value="">— Pilih Kode Alat —</option>
+                {toolTypes.map((t) => (
+                  <option key={t.toolCode} value={t.toolCode}>
+                    {t.toolCode} — {t.toolName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-500 mb-1">Kondisi</label>
+                <select
+                  value={condition}
+                  onChange={(e) => setCondition(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                >
+                  <option value="Tumpul">Tumpul</option>
+                  <option value="Gompal / Chip">Gompal / Chip</option>
+                  <option value="Karat">Karat</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Aktual Pemakaian</label>
+                <input
+                  type="text"
+                  value={actualUsage}
+                  onChange={(e) => setActualUsage(e.target.value)}
+                  placeholder="Mis. 2 Hari"
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Catatan / Ident Nr</label>
+              <input
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-500 mb-1">Link Foto (opsional)</label>
+              <input
+                type="url"
+                value={photoUrl}
+                onChange={(e) => setPhotoUrl(e.target.value)}
+                placeholder="https://drive.google.com/..."
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setOpenNew(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+                Batal
+              </button>
+              <button type="submit" disabled={busy} className="rounded bg-amber-500 px-4 py-1.5 font-semibold text-slate-950 cursor-pointer">
+                {busy ? 'Mengirim...' : 'Kirim Tiket'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

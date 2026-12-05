@@ -1,0 +1,704 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  QrCode,
+  Search,
+  X,
+} from 'lucide-react';
+import { QrLabelModal } from '../components/QrLabelModal';
+import { useApp } from '../context/AppContext';
+import { fetchMovementLogs, registerNewToolUnit } from '../services/firestoreService';
+import {
+  canEditMaster,
+  daysBetween,
+  STATUS_META,
+  todayISO,
+  type MovementLog,
+  type ToolStatus,
+  type ToolUnit,
+} from '../types/domain';
+
+interface Props {
+  onNavigate: (page: string, unitId?: string) => void;
+}
+
+const PAGE_SIZE = 25;
+
+export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
+  const { profile, settings, toolTypes, toolTypeMap, toolUnits, refreshAll, notify } = useApp();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ToolStatus>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
+  const [agingOnly, setAgingOnly] = useState(false);
+  const [page, setPage] = useState(1);
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [qrItems, setQrItems] = useState<Array<{
+    unitId: string;
+    toolCode: string;
+    toolName?: string;
+    specification?: string;
+    rack?: string;
+  }> | null>(null);
+
+  // Unit detail drawer
+  const [detailUnit, setDetailUnit] = useState<ToolUnit | null>(null);
+  const [detailLogs, setDetailLogs] = useState<MovementLog[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
+  // Register new unit modal
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [newToolCode, setNewToolCode] = useState('');
+  const [newUnitId, setNewUnitId] = useState('');
+  const [newIdentNr, setNewIdentNr] = useState('');
+  const [newPurchaseDate, setNewPurchaseDate] = useState(todayISO());
+  const [specMatches, setSpecMatches] = useState(true);
+  const [mismatchDetail, setMismatchDetail] = useState('');
+  const [newRemark, setNewRemark] = useState('');
+  const [savingNew, setSavingNew] = useState(false);
+
+  const canCreate = canEditMaster(profile?.role);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return toolUnits.filter((u) => {
+      if (statusFilter !== 'ALL' && u.currentStatus !== statusFilter) return false;
+      const tt = toolTypeMap[u.toolCode];
+      if (categoryFilter !== 'ALL' && tt?.toolType !== categoryFilter) return false;
+      if (agingOnly) {
+        const d = daysBetween(u.lastEventDate) ?? 0;
+        const waitOver = u.currentStatus === 'MENUNGGU ASAH' && d > settings.waitingAgingLimitDays;
+        const vendOver = u.currentStatus === 'DIASAH' && d > settings.vendorAgingLimitDays;
+        if (!waitOver && !vendOver) return false;
+      }
+      if (!q) return true;
+      return (
+        u.unitId.toLowerCase().includes(q) ||
+        u.toolCode.toLowerCase().includes(q) ||
+        (u.identNr && u.identNr.toLowerCase().includes(q)) ||
+        (u.currentMachineId && u.currentMachineId.toLowerCase().includes(q)) ||
+        (tt?.specification && tt.specification.toLowerCase().includes(q))
+      );
+    });
+  }, [toolUnits, toolTypeMap, search, statusFilter, categoryFilter, agingOnly, settings]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  const suggestNextUnitId = (tc: string) => {
+    const prefix = tc.toUpperCase() + '-';
+    let maxNum = 0;
+    toolUnits.forEach((u) => {
+      if (u.unitId.toUpperCase().startsWith(prefix)) {
+        const tail = parseInt(u.unitId.slice(prefix.length), 10);
+        if (!Number.isNaN(tail) && tail > maxNum) maxNum = tail;
+      }
+    });
+    return `${tc.toUpperCase()}-${String(maxNum + 1).padStart(3, '0')}`;
+  };
+
+  const openDetail = async (u: ToolUnit) => {
+    setDetailUnit(u);
+    setLoadingLogs(true);
+    try {
+      const logs = await fetchMovementLogs(50, u.unitId);
+      setDetailLogs(logs);
+    } catch {
+      setDetailLogs([]);
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const openBatchQr = (ids: string[]) => {
+    const items = ids
+      .map((id) => toolUnits.find((u) => u.unitId === id))
+      .filter(Boolean)
+      .map((u) => {
+        const tt = toolTypeMap[u!.toolCode];
+        return {
+          unitId: u!.unitId,
+          toolCode: u!.toolCode,
+          toolName: tt?.toolName,
+          specification: tt?.specification,
+          rack: tt?.defaultRack,
+        };
+      });
+    if (items.length) setQrItems(items);
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newToolCode || !newUnitId.trim()) return;
+    if (!specMatches && !mismatchDetail.trim()) {
+      notify('Isi detail ketidaksesuaian spesifikasi (mismatch).', 'warning');
+      return;
+    }
+    setSavingNew(true);
+    try {
+      const tt = toolTypeMap[newToolCode];
+      const res = await registerNewToolUnit({
+        unitId: newUnitId.trim(),
+        toolCode: newToolCode,
+        identNr: newIdentNr.trim(),
+        purchaseDate: newPurchaseDate,
+        specMatches,
+        mismatchDetail: mismatchDetail.trim(),
+        remark: newRemark.trim(),
+        pic: profile?.displayName || profile?.email || 'Admin',
+        specificationSnapshot: tt?.specification || '',
+      });
+      notify(
+        `Unit ${newUnitId.toUpperCase()} terdaftar → ${res.status} (${res.transactionId})`,
+        res.status === 'PERLU CEK' ? 'warning' : 'success'
+      );
+      setRegisterOpen(false);
+      await refreshAll();
+      openBatchQr([newUnitId.trim().toUpperCase()]);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mendaftarkan unit.', 'error');
+    } finally {
+      setSavingNew(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Tool Unit ({filtered.length})
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Satu Unit_ID mewakili satu alat fisik. Status terkini hanya berubah melalui transaksi resmi.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {selectedIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => openBatchQr(selectedIds)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-[#1E2D45] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+            >
+              <QrCode className="h-3.5 w-3.5 text-amber-500" />
+              Cetak QR ({selectedIds.length})
+            </button>
+          )}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => {
+                const firstCode = toolTypes[0]?.toolCode || '';
+                setNewToolCode(firstCode);
+                setNewUnitId(firstCode ? suggestNextUnitId(firstCode) : '');
+                setNewIdentNr('');
+                setSpecMatches(true);
+                setMismatchDetail('');
+                setNewRemark('');
+                setRegisterOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Registrasi Unit Baru
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-col md:flex-row gap-2.5">
+        <div className="relative flex-1">
+          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi..."
+            className="w-full rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-none"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'ALL' | ToolStatus);
+            setPage(1);
+          }}
+          className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+        >
+          <option value="ALL">Semua Status</option>
+          <option value="SIAP PAKAI">SIAP PAKAI</option>
+          <option value="DIPAKAI">DIPAKAI</option>
+          <option value="MENUNGGU ASAH">MENUNGGU ASAH</option>
+          <option value="DIASAH">DIASAH</option>
+          <option value="PERLU CEK">PERLU CEK</option>
+          <option value="SCRAP">SCRAP</option>
+        </select>
+        <select
+          value={categoryFilter}
+          onChange={(e) => {
+            setCategoryFilter(e.target.value as 'ALL' | 'Saw Blade' | 'Cutter');
+            setPage(1);
+          }}
+          className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+        >
+          <option value="ALL">Semua Kategori</option>
+          <option value="Saw Blade">Saw Blade</option>
+          <option value="Cutter">Cutter</option>
+        </select>
+        <button
+          type="button"
+          onClick={() => {
+            setAgingOnly((v) => !v);
+            setPage(1);
+          }}
+          className={`rounded-md border px-3 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+            agingOnly
+              ? 'border-amber-500 bg-amber-500/15 text-amber-500'
+              : 'border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          Aging Overdue
+        </button>
+      </div>
+
+      {/* Table */}
+      <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 dark:text-slate-400">
+              <tr>
+                <th className="px-3 py-2.5 w-8">
+                  <input
+                    type="checkbox"
+                    checked={
+                      pageRows.length > 0 && pageRows.every((r) => selectedIds.includes(r.unitId))
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedIds((prev) =>
+                          Array.from(new Set([...prev, ...pageRows.map((r) => r.unitId)]))
+                        );
+                      } else {
+                        const pageSet = new Set(pageRows.map((r) => r.unitId));
+                        setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
+                      }
+                    }}
+                    className="accent-amber-500"
+                  />
+                </th>
+                <th className="px-3 py-2.5 font-medium">Unit_ID</th>
+                <th className="px-3 py-2.5 font-medium">Kode / Kategori</th>
+                <th className="px-3 py-2.5 font-medium">Spesifikasi</th>
+                <th className="px-3 py-2.5 font-medium">Status</th>
+                <th className="px-3 py-2.5 font-medium">Lokasi / Mesin</th>
+                <th className="px-3 py-2.5 font-medium text-right">Asah</th>
+                <th className="px-3 py-2.5 font-medium text-right">Aging</th>
+                <th className="px-3 py-2.5 font-medium text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
+              {pageRows.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+                    Tidak ada Tool Unit yang cocok dengan filter.
+                  </td>
+                </tr>
+              ) : (
+                pageRows.map((u) => {
+                  const tt = toolTypeMap[u.toolCode];
+                  const maxR = tt?.maxRegrind ?? 4;
+                  const days = daysBetween(u.lastEventDate);
+                  const isOverdue =
+                    (u.currentStatus === 'MENUNGGU ASAH' && (days ?? 0) > settings.waitingAgingLimitDays) ||
+                    (u.currentStatus === 'DIASAH' && (days ?? 0) > settings.vendorAgingLimitDays);
+
+                  return (
+                    <tr
+                      key={u.unitId}
+                      className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
+                    >
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(u.unitId)}
+                          onChange={() => toggleSelect(u.unitId)}
+                          className="accent-amber-500"
+                        />
+                      </td>
+                      <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openDetail(u)}
+                          className="hover:text-amber-500 hover:underline cursor-pointer"
+                        >
+                          {u.unitId}
+                        </button>
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        <span className="font-mono">{u.toolCode}</span>
+                        <span className="text-slate-400"> · {tt?.toolType || '—'}</span>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 max-w-[220px] truncate">
+                        {tt?.specification || '—'}
+                      </td>
+                      <td className={`px-3 py-2 font-mono font-medium whitespace-nowrap ${STATUS_META[u.currentStatus].textClass}`}>
+                        {u.currentStatus}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {u.currentLocation}
+                        {u.currentMachineId ? ` · ${u.currentMachineId}` : ''}
+                        {u.currentVendorId ? ` · ${u.currentVendorId}` : ''}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-right tabular-nums whitespace-nowrap">
+                        <span className={u.regrindCount >= maxR ? 'text-red-500 font-semibold' : ''}>
+                          {u.regrindCount}/{maxR}
+                        </span>
+                      </td>
+                      <td
+                        className={`px-3 py-2 font-mono text-right tabular-nums whitespace-nowrap ${
+                          isOverdue ? 'text-amber-500 font-semibold' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {days !== null ? `${days} hr` : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => openBatchQr([u.unitId])}
+                          className="text-slate-500 hover:text-amber-500 cursor-pointer"
+                          title="Label QR"
+                        >
+                          QR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('scan', u.unitId)}
+                          className="text-amber-600 dark:text-amber-400 hover:underline font-medium cursor-pointer"
+                        >
+                          Transaksi
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        <div className="flex items-center justify-between border-t border-slate-200 dark:border-[#1E2D45] px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-mono tabular-nums">
+            Halaman {currentPage} / {totalPages} · {filtered.length} unit
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Unit Detail Drawer */}
+      {detailUnit && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
+          <div className="w-full max-w-lg h-full overflow-y-auto border-l border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
+                  {detailUnit.unitId}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {toolTypeMap[detailUnit.toolCode]?.toolName || detailUnit.toolCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailUnit(null)}
+                className="rounded p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-3 text-xs border-y border-slate-200 dark:border-[#1E2D45] py-4">
+              <div>
+                <dt className="text-slate-500">Status Terkini</dt>
+                <dd className={`font-mono font-semibold mt-0.5 ${STATUS_META[detailUnit.currentStatus].textClass}`}>
+                  {detailUnit.currentStatus}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Lokasi</dt>
+                <dd className="font-mono mt-0.5">
+                  {detailUnit.currentLocation}
+                  {detailUnit.currentMachineId ? ` · ${detailUnit.currentMachineId}` : ''}
+                  {detailUnit.currentVendorId ? ` · ${detailUnit.currentVendorId}` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Spesifikasi</dt>
+                <dd className="font-mono mt-0.5">{toolTypeMap[detailUnit.toolCode]?.specification || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Regrind / Life</dt>
+                <dd className="font-mono mt-0.5 tabular-nums">
+                  {detailUnit.regrindCount}/{toolTypeMap[detailUnit.toolCode]?.maxRegrind ?? 4} (Life #{detailUnit.lifeNo})
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Ident Nr / Rak</dt>
+                <dd className="font-mono mt-0.5">
+                  {detailUnit.identNr || '—'} · Rak {toolTypeMap[detailUnit.toolCode]?.defaultRack || '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Tanggal Masuk / Sumber</dt>
+                <dd className="font-mono mt-0.5">
+                  {detailUnit.purchaseDate || '—'} · {detailUnit.source}
+                </dd>
+              </div>
+              {detailUnit.currentCycleId && (
+                <div className="col-span-2">
+                  <dt className="text-slate-500">Cycle_ID Aktif</dt>
+                  <dd className="font-mono mt-0.5 text-amber-500">{detailUnit.currentCycleId}</dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => openBatchQr([detailUnit.unitId])}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 dark:border-[#1E2D45] py-2 text-xs font-medium cursor-pointer"
+              >
+                <QrCode className="h-3.5 w-3.5 text-amber-500" />
+                Label QR
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = detailUnit.unitId;
+                  setDetailUnit(null);
+                  onNavigate('scan', id);
+                }}
+                className="flex-1 rounded-md bg-amber-500 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+              >
+                Jalankan Transaksi
+              </button>
+            </div>
+
+            <div>
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
+                Histori Movement Log (Sejak Cutover)
+              </h3>
+              {loadingLogs ? (
+                <p className="text-xs text-slate-400">Memuat histori...</p>
+              ) : detailLogs.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Belum ada transaksi baru sejak saldo awal ({detailUnit.openingDate || settings.cutoverDate}).
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-md">
+                  {detailLogs.map((l) => (
+                    <div key={l.transactionId} className="p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {l.activity}
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-400">{l.eventDate}</span>
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {l.fromStatus} → {l.toStatus} · PIC {l.pic}
+                        {l.machineId ? ` · ${l.machineId}` : ''}
+                        {l.orderId ? ` · ${l.orderId}` : ''}
+                      </div>
+                      {l.remark && <p className="text-slate-600 dark:text-slate-300">{l.remark}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Register Unit Modal */}
+      {registerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleRegister}
+            className="w-full max-w-lg rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                Registrasi Unit Baru (PEMBELIAN BARU)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRegisterOpen(false)}
+                className="text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Kode Alat (Master Tool) *</label>
+                <select
+                  required
+                  value={newToolCode}
+                  onChange={(e) => {
+                    setNewToolCode(e.target.value);
+                    if (e.target.value) setNewUnitId(suggestNextUnitId(e.target.value));
+                  }}
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
+                >
+                  <option value="">— Pilih Kode Alat —</option>
+                  {toolTypes.map((t) => (
+                    <option key={t.toolCode} value={t.toolCode}>
+                      {t.toolCode} — {t.toolName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Unit_ID Unik *</label>
+                <input
+                  required
+                  type="text"
+                  value={newUnitId}
+                  onChange={(e) => setNewUnitId(e.target.value.toUpperCase())}
+                  placeholder="AKE-SB-01-015"
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            {newToolCode && toolTypeMap[newToolCode] && (
+              <div className="rounded-md bg-slate-100 dark:bg-[#0B1220] px-3 py-2 text-xs font-mono text-slate-600 dark:text-slate-300">
+                Spek Master: {toolTypeMap[newToolCode].specification} ·{' '}
+                {toolTypeMap[newToolCode].material} · Max Regrind {toolTypeMap[newToolCode].maxRegrind}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Ident Nr / Serial (opsional)</label>
+                <input
+                  type="text"
+                  value={newIdentNr}
+                  onChange={(e) => setNewIdentNr(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Tanggal Terima *</label>
+                <input
+                  required
+                  type="date"
+                  value={newPurchaseDate}
+                  onChange={(e) => setNewPurchaseDate(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Spec Verification Gate (Decision A) */}
+            <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
+              <div className="text-xs font-medium text-slate-900 dark:text-slate-100">
+                Pemeriksaan Kesesuaian Spesifikasi Fisik
+              </div>
+              <div className="flex gap-3 text-xs">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="radio"
+                    checked={specMatches}
+                    onChange={() => setSpecMatches(true)}
+                    className="accent-emerald-500"
+                  />
+                  Sesuai Master → <strong>SIAP PAKAI</strong>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="radio"
+                    checked={!specMatches}
+                    onChange={() => setSpecMatches(false)}
+                    className="accent-orange-500"
+                  />
+                  Tidak Sesuai (Mismatch) → <strong>PERLU CEK</strong>
+                </label>
+              </div>
+              {!specMatches && (
+                <input
+                  type="text"
+                  required
+                  value={mismatchDetail}
+                  onChange={(e) => setMismatchDetail(e.target.value)}
+                  placeholder="Contoh: Pesan TCT Z72, datang Diamond / bore beda..."
+                  className="w-full rounded-md border border-orange-500/50 bg-slate-50 dark:bg-[#0B1220] px-3 py-1.5 text-xs"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Catatan / No. PO (opsional)</label>
+              <input
+                type="text"
+                value={newRemark}
+                onChange={(e) => setNewRemark(e.target.value)}
+                className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRegisterOpen(false)}
+                className="rounded-md border border-slate-300 dark:border-[#1E2D45] px-4 py-2 text-xs font-medium cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingNew}
+                className="rounded-md bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 cursor-pointer"
+              >
+                {savingNew ? 'Menyimpan...' : 'Simpan & Buat QR'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {qrItems && <QrLabelModal items={qrItems} onClose={() => setQrItems(null)} />}
+    </div>
+  );
+};

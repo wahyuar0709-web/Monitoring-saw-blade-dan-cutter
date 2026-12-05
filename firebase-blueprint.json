@@ -1,0 +1,347 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered application user profile and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "ADMIN",
+            "WAREHOUSE_ADMIN",
+            "WAREHOUSE_SPV",
+            "WAREHOUSE_OPERATOR",
+            "PRODUCTION_LEADER",
+            "PRODUCTION_MANAGER",
+            "PURCHASING",
+            "EXIM",
+            "AUDITOR",
+            "PENDING"
+          ]
+        },
+        "plant": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "ToolType": {
+      "title": "ToolType",
+      "description": "Master cutting tool specification (Saw Blade or Cutter).",
+      "type": "object",
+      "properties": {
+        "toolCode": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toolName": { "type": "string", "maxLength": 120 },
+        "brand": { "type": "string", "maxLength": 60 },
+        "toolType": { "type": "string", "enum": ["Saw Blade", "Cutter"] },
+        "material": { "type": "string", "maxLength": 40 },
+        "specification": { "type": "string", "maxLength": 160 },
+        "uom": { "type": "string", "maxLength": 20 },
+        "weightKg": { "type": "number" },
+        "defaultVendorId": { "type": "string", "maxLength": 20 },
+        "defaultRack": { "type": "string", "maxLength": 30 },
+        "maxRegrind": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "regrindCost": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["toolCode", "toolName", "toolType", "specification", "maxRegrind", "active"]
+    },
+    "ToolUnit": {
+      "title": "ToolUnit",
+      "description": "Individual physical cutting tool unit with current-state projection.",
+      "type": "object",
+      "properties": {
+        "unitId": { "type": "string", "maxLength": 50, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toolCode": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "identNr": { "type": "string", "maxLength": 60 },
+        "toolId": { "type": "string", "maxLength": 60 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "openingStatus": { "type": "string", "maxLength": 30 },
+        "openingRegrind": { "type": "number" },
+        "openingMachine": { "type": "string", "maxLength": 30 },
+        "openingDate": { "type": "string", "maxLength": 20 },
+        "currentStatus": {
+          "type": "string",
+          "enum": ["(BELUM ADA)", "SIAP PAKAI", "DIPAKAI", "MENUNGGU ASAH", "DIASAH", "PERLU CEK", "SCRAP"]
+        },
+        "currentLocation": {
+          "type": "string",
+          "enum": ["-", "GUDANG", "MESIN", "VENDOR", "SCRAP"]
+        },
+        "currentMachineId": { "type": "string", "maxLength": 30 },
+        "currentVendorId": { "type": "string", "maxLength": 20 },
+        "currentOrderId": { "type": "string", "maxLength": 40 },
+        "currentCycleId": { "type": "string", "maxLength": 60 },
+        "regrindCount": { "type": "number" },
+        "lifeNo": { "type": "number" },
+        "specMismatch": { "type": "boolean" },
+        "storageArea": { "type": "string", "maxLength": 40 },
+        "lastActivity": { "type": "string", "maxLength": 40 },
+        "lastEventDate": { "type": "string", "maxLength": 20 },
+        "source": { "type": "string", "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["unitId", "toolCode", "currentStatus", "currentLocation", "regrindCount", "lifeNo"]
+    },
+    "Machine": {
+      "title": "Machine",
+      "description": "Master production machine record.",
+      "type": "object",
+      "properties": {
+        "machineId": { "type": "string", "maxLength": 30, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineName": { "type": "string", "maxLength": 100 },
+        "areaLine": { "type": "string", "maxLength": 60 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["machineId", "machineName", "areaLine", "active"]
+    },
+    "ToolMachine": {
+      "title": "ToolMachine",
+      "description": "Allowed compatibility mapping between Tool_Code and Machine_ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toolCode": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineId": { "type": "string", "maxLength": 30, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notes": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "toolCode", "machineId"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Master sharpening vendor record.",
+      "type": "object",
+      "properties": {
+        "vendorId": { "type": "string", "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "slaProcessDays": { "type": "number" },
+        "contact": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vendorId", "vendorName", "active", "slaProcessDays"]
+    },
+    "MovementLog": {
+      "title": "MovementLog",
+      "description": "Append-only official lifecycle transaction log (10 official activities).",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventDate": { "type": "string", "maxLength": 20 },
+        "dateSource": { "type": "string", "enum": ["ACTUAL", "ESTIMATED", "UNKNOWN"] },
+        "unitId": { "type": "string", "maxLength": 50, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toolCode": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "specificationSnapshot": { "type": "string", "maxLength": 160 },
+        "activity": {
+          "type": "string",
+          "enum": [
+            "PEMBELIAN BARU",
+            "DIPASANG KE MESIN",
+            "KEMBALI KE GUDANG (SIAP)",
+            "KEMBALI KE GUDANG (TUMPUL)",
+            "KIRIM KE VENDOR ASAH",
+            "SELESAI DIASAH",
+            "SCRAP / RUSAK",
+            "KARAT",
+            "LOLOS CEK KARAT",
+            "DIALIHKAN KE ASAH"
+          ]
+        },
+        "qty": { "type": "number" },
+        "fromStatus": { "type": "string", "maxLength": 30 },
+        "toStatus": { "type": "string", "maxLength": 30 },
+        "fromLocation": { "type": "string", "maxLength": 20 },
+        "toLocation": { "type": "string", "maxLength": 20 },
+        "machineId": { "type": "string", "maxLength": 30 },
+        "machineName": { "type": "string", "maxLength": 100 },
+        "vendorId": { "type": "string", "maxLength": 20 },
+        "orderId": { "type": "string", "maxLength": 40 },
+        "cycleId": { "type": "string", "maxLength": 60 },
+        "ticketId": { "type": "string", "maxLength": 40 },
+        "regrindCountAfter": { "type": "number" },
+        "counter": { "type": "string", "maxLength": 40 },
+        "pic": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 30 },
+        "remark": { "type": "string", "maxLength": 300 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "eventDate", "unitId", "toolCode", "activity", "qty", "fromStatus", "toStatus", "fromLocation", "toLocation", "pic", "actorUid", "serverCreatedAt"]
+    },
+    "RegrindRequest": {
+      "title": "RegrindRequest",
+      "description": "Operator dull tool return ticket with warehouse verification.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "operatorName": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "machineId": { "type": "string", "maxLength": 30 },
+        "toolCode": { "type": "string", "maxLength": 40 },
+        "qty": { "type": "number" },
+        "condition": { "type": "string", "maxLength": 40 },
+        "actualUsage": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "photoUrl": { "type": "string", "maxLength": 400 },
+        "verificationStatus": { "type": "string", "enum": ["MENUNGGU", "DIVERIFIKASI", "DITOLAK"] },
+        "selectedUnitId": { "type": "string", "maxLength": 50 },
+        "processStatus": { "type": "string", "enum": ["BELUM_DICATAT", "TERCATAT", "DIBATALKAN"] },
+        "transactionId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "date", "operatorName", "actorUid", "machineId", "toolCode", "qty", "condition", "verificationStatus", "processStatus"]
+    },
+    "RegrindOrder": {
+      "title": "RegrindOrder",
+      "description": "Vendor sharpening order supporting PR, BC, SJ, partial receipts, and discrepancies.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vendorId": { "type": "string", "maxLength": 20 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "tglPr": { "type": "string", "maxLength": 20 },
+        "tglBc": { "type": "string", "maxLength": 20 },
+        "noBc": { "type": "string", "maxLength": 60 },
+        "bcType": { "type": "string", "maxLength": 30 },
+        "noSj": { "type": "string", "maxLength": 60 },
+        "totalCost": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "tglKirim": { "type": "string", "maxLength": 20 },
+        "tglTerima": { "type": "string", "maxLength": 20 },
+        "unitIdsSent": { "type": "array" },
+        "unitIdsReceived": { "type": "array" },
+        "qtySent": { "type": "number" },
+        "qtyReceived": { "type": "number" },
+        "status": { "type": "string", "enum": ["DRAFT", "DI_VENDOR", "PARSIAL", "DISCREPANCY", "SELESAI"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "vendorId", "qtySent", "qtyReceived", "status", "createdByUid"]
+    },
+    "ProblemAction": {
+      "title": "ProblemAction",
+      "description": "Issue tracker for rust, spec mismatch, missing unit, vendor discrepancy, or aging.",
+      "type": "object",
+      "properties": {
+        "issueId": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitId": { "type": "string", "maxLength": 50 },
+        "orderId": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "enum": ["KARAT", "MISMATCH_SPEC", "HILANG", "DISCREPANCY", "AGING", "LAINNYA"] },
+        "description": { "type": "string", "maxLength": 300 },
+        "rootCause": { "type": "string", "maxLength": 240 },
+        "pic": { "type": "string", "maxLength": 100 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "actionPlan": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "CLOSED"] },
+        "resolution": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["issueId", "category", "description", "pic", "status", "createdByUid"]
+    },
+    "ApprovalRequest": {
+      "title": "ApprovalRequest",
+      "description": "Optional SPV approval queue activated via systemSettings.requireSpvApproval.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 50, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "maxLength": 40 },
+        "unitId": { "type": "string", "maxLength": 50 },
+        "activity": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "payload": { "type": "object" },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 100 },
+        "reviewNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "targetType", "unitId", "activity", "requestedByUid", "requestedByName", "status"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and governance audit trail.",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetCollection": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 80 },
+        "outcome": { "type": "string", "enum": ["SUCCESS", "DENIED", "FAILURE"] },
+        "summary": { "type": "string", "maxLength": 300 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auditId", "actorUid", "actorName", "action", "targetCollection", "targetId", "outcome", "summary", "serverCreatedAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global operational parameters and feature flags.",
+      "type": "object",
+      "properties": {
+        "usageWindowDays": { "type": "number" },
+        "zServiceLevel": { "type": "number" },
+        "defaultLeadTimeDays": { "type": "number" },
+        "internalLeadTimeDays": { "type": "number" },
+        "minSafetyStock": { "type": "number" },
+        "vendorAgingLimitDays": { "type": "number" },
+        "waitingAgingLimitDays": { "type": "number" },
+        "cutoverDate": { "type": "string", "maxLength": 20 },
+        "requireSpvApproval": { "type": "boolean" },
+        "enableOfflineQueue": { "type": "boolean" },
+        "masterImported": { "type": "boolean" },
+        "masterImportMode": { "type": "string", "maxLength": 30 },
+        "masterImportedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["usageWindowDays", "vendorAgingLimitDays", "waitingAgingLimitDays", "requireSpvApproval", "enableOfflineQueue"]
+    },
+    "IdentifierCorrection": {
+      "title": "IdentifierCorrection",
+      "description": "Mapping of legacy/erroneous Unit_ID to canonical Unit_ID.",
+      "type": "object",
+      "properties": {
+        "oldId": { "type": "string", "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "canonicalId": { "type": "string", "maxLength": 60, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "maxLength": 200 },
+        "correctedDate": { "type": "string", "maxLength": 20 },
+        "approvedBy": { "type": "string", "maxLength": 100 }
+      },
+      "required": ["oldId", "canonicalId", "reason"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": "UserProfile", "description": "User profiles and RBAC roles." },
+    "/toolTypes/{toolCode}": { "schema": "ToolType", "description": "Master cutting tool specifications." },
+    "/toolUnits/{unitId}": { "schema": "ToolUnit", "description": "Individual physical tool units." },
+    "/machines/{machineId}": { "schema": "Machine", "description": "Master production machines." },
+    "/toolMachines/{id}": { "schema": "ToolMachine", "description": "Allowed tool-to-machine compatibility mappings." },
+    "/vendors/{vendorId}": { "schema": "Vendor", "description": "Master sharpening vendors." },
+    "/movementLogs/{transactionId}": { "schema": "MovementLog", "description": "Append-only official movement history." },
+    "/regrindRequests/{ticketId}": { "schema": "RegrindRequest", "description": "Operator dull tool return tickets." },
+    "/regrindOrders/{orderId}": { "schema": "RegrindOrder", "description": "Vendor sharpening orders." },
+    "/problemActions/{issueId}": { "schema": "ProblemAction", "description": "Exception, rust, mismatch, and missing unit tracking." },
+    "/approvalRequests/{requestId}": { "schema": "ApprovalRequest", "description": "SPV approval queue (controlled by feature flag)." },
+    "/auditLogs/{auditId}": { "schema": "AuditLog", "description": "Append-only audit trail." },
+    "/systemSettings/{docId}": { "schema": "SystemSettings", "description": "Global operational settings and feature flags." },
+    "/identifierCorrections/{oldId}": { "schema": "IdentifierCorrection", "description": "Legacy-to-canonical ID mapping table." }
+  }
+}

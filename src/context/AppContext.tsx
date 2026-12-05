@@ -1,0 +1,367 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  auth,
+  BOOTSTRAP_ADMIN_EMAIL,
+  db,
+  googleProvider,
+  testFirestoreConnection,
+} from '../lib/firebase';
+import {
+  clearOfflineDraftsForUser,
+  listOfflineDrafts,
+  type OfflineMovementDraft,
+} from '../lib/offlineQueue';
+import {
+  fetchAllMachines,
+  fetchAllToolMachines,
+  fetchAllToolTypes,
+  fetchAllVendors,
+  fetchApprovalRequests,
+  fetchProblemActions,
+  fetchRegrindOrders,
+  fetchRegrindRequests,
+  fetchSystemSettings,
+  fetchToolUnits,
+} from '../services/firestoreService';
+import {
+  DEFAULT_SETTINGS,
+  type ApprovalRequest,
+  type Machine,
+  type ProblemAction,
+  type RegrindOrder,
+  type RegrindRequest,
+  type SystemSettings,
+  type ToolMachine,
+  type ToolType,
+  type ToolUnit,
+  type UserProfile,
+  type Vendor,
+} from '../types/domain';
+
+export interface ToastItem {
+  id: string;
+  type: 'success' | 'error' | 'info' | 'warning';
+  message: string;
+}
+
+interface AppContextValue {
+  authReady: boolean;
+  fbUser: User | null;
+  profile: UserProfile | null;
+  loginWithGoogle: () => Promise<void>;
+  logout: () => Promise<void>;
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
+  // Data cache
+  loadingData: boolean;
+  lastSyncedAt: string | null;
+  settings: SystemSettings;
+  toolTypes: ToolType[];
+  toolTypeMap: Record<string, ToolType>;
+  toolUnits: ToolUnit[];
+  machines: Machine[];
+  machineMap: Record<string, Machine>;
+  toolMachines: ToolMachine[];
+  vendors: Vendor[];
+  vendorMap: Record<string, Vendor>;
+  regrindRequests: RegrindRequest[];
+  regrindOrders: RegrindOrder[];
+  problemActions: ProblemAction[];
+  approvalRequests: ApprovalRequest[];
+  offlineDrafts: OfflineMovementDraft[];
+  refreshAll: () => Promise<void>;
+  refreshOfflineDrafts: () => Promise<void>;
+  // Toast
+  toasts: ToastItem[];
+  notify: (message: string, type?: ToastItem['type']) => void;
+  dismissToast: (id: string) => void;
+  // Connection warning
+  firestoreOffline: boolean;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [authReady, setAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [firestoreOffline, setFirestoreOffline] = useState(false);
+
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    const saved = localStorage.getItem('bladetrack_theme');
+    return saved === 'light' ? 'light' : 'dark';
+  });
+
+  const [loadingData, setLoadingData] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [settings, setSettings] = useState<SystemSettings>({ ...DEFAULT_SETTINGS });
+  const [toolTypes, setToolTypes] = useState<ToolType[]>([]);
+  const [toolUnits, setToolUnits] = useState<ToolUnit[]>([]);
+  const [machines, setMachines] = useState<Machine[]>([]);
+  const [toolMachines, setToolMachines] = useState<ToolMachine[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [regrindRequests, setRegrindRequests] = useState<RegrindRequest[]>([]);
+  const [regrindOrders, setRegrindOrders] = useState<RegrindOrder[]>([]);
+  const [problemActions, setProblemActions] = useState<ProblemAction[]>([]);
+  const [approvalRequests, setApprovalRequests] = useState<ApprovalRequest[]>([]);
+  const [offlineDrafts, setOfflineDrafts] = useState<OfflineMovementDraft[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    localStorage.setItem('bladetrack_theme', theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (message: string, type: ToastItem['type'] = 'info') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
+      window.setTimeout(() => dismissToast(id), 4500);
+    },
+    [dismissToast]
+  );
+
+  // Startup connection check
+  useEffect(() => {
+    testFirestoreConnection().then((res) => {
+      if (res.offline) setFirestoreOffline(true);
+    });
+  }, []);
+
+  const refreshOfflineDrafts = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) {
+      setOfflineDrafts([]);
+      return;
+    }
+    try {
+      const items = await listOfflineDrafts(uid);
+      setOfflineDrafts(items);
+    } catch {
+      setOfflineDrafts([]);
+    }
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    if (!auth.currentUser) return;
+    setLoadingData(true);
+    try {
+      const [st, tt, tu, mc, tm, vn, rr, ro, pa, ap] = await Promise.all([
+        fetchSystemSettings(),
+        fetchAllToolTypes(),
+        fetchToolUnits(1000),
+        fetchAllMachines(),
+        fetchAllToolMachines(),
+        fetchAllVendors(),
+        fetchRegrindRequests(200),
+        fetchRegrindOrders(200),
+        fetchProblemActions(200),
+        fetchApprovalRequests(150),
+      ]);
+      setSettings(st);
+      setToolTypes(tt);
+      setToolUnits(tu);
+      setMachines(mc);
+      setToolMachines(tm);
+      setVendors(vn);
+      setRegrindRequests(rr);
+      setRegrindOrders(ro);
+      setProblemActions(pa);
+      setApprovalRequests(ap);
+      setLastSyncedAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+      await refreshOfflineDrafts();
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      let friendly = raw;
+      try {
+        const p = JSON.parse(raw);
+        if (p?.error) friendly = p.error;
+      } catch {
+        // ignore
+      }
+      notify(`Gagal memuat data: ${friendly}`, 'error');
+    } finally {
+      setLoadingData(false);
+    }
+  }, [notify, refreshOfflineDrafts]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFbUser(user);
+      if (!user) {
+        setProfile(null);
+        setToolTypes([]);
+        setToolUnits([]);
+        setMachines([]);
+        setToolMachines([]);
+        setVendors([]);
+        setRegrindRequests([]);
+        setRegrindOrders([]);
+        setProblemActions([]);
+        setApprovalRequests([]);
+        setOfflineDrafts([]);
+        setAuthReady(true);
+        return;
+      }
+
+      try {
+        const userRef = doc(db, 'users', user.uid);
+        const snap = await getDoc(userRef);
+        const isBoot =
+          user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
+          user.emailVerified;
+
+        if (!snap.exists()) {
+          const newProfile: UserProfile = {
+            uid: user.uid,
+            email: user.email || '',
+            displayName: (user.displayName || user.email?.split('@')[0] || 'User').slice(0, 120),
+            role: isBoot ? 'ADMIN' : 'PENDING',
+            plant: 'RDJ-01',
+            active: isBoot,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await setDoc(userRef, newProfile);
+          setProfile(newProfile);
+        } else {
+          const data = snap.data() as UserProfile;
+          if (isBoot && (data.role !== 'ADMIN' || !data.active)) {
+            const fixed = { ...data, role: 'ADMIN' as const, active: true };
+            setProfile(fixed);
+          } else {
+            setProfile(data);
+          }
+        }
+      } catch (err) {
+        console.error('Failed loading user profile:', err);
+        const isBoot =
+          user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
+          user.emailVerified;
+        setProfile({
+          uid: user.uid,
+          email: user.email || '',
+          displayName: user.displayName || user.email || 'User',
+          role: isBoot ? 'ADMIN' : 'PENDING',
+          plant: 'RDJ-01',
+          active: isBoot,
+        });
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (authReady && fbUser && profile?.active && profile.role !== 'PENDING') {
+      refreshAll();
+    }
+  }, [authReady, fbUser, profile?.active, profile?.role, refreshAll]);
+
+  const loginWithGoogle = useCallback(async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Login gagal.';
+      if (!msg.includes('popup-closed-by-user')) {
+        notify(`Gagal masuk: ${msg}`, 'error');
+      }
+    }
+  }, [notify]);
+
+  const logout = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      // Clear user-specific local draft queue on shared device logout if empty or accepted
+      try {
+        const drafts = await listOfflineDrafts(uid);
+        if (drafts.every((d) => d.status === 'ACCEPTED')) {
+          await clearOfflineDraftsForUser(uid);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    await signOut(auth);
+  }, []);
+
+  const toolTypeMap = useMemo(() => {
+    const m: Record<string, ToolType> = {};
+    toolTypes.forEach((t) => {
+      m[t.toolCode] = t;
+    });
+    return m;
+  }, [toolTypes]);
+
+  const machineMap = useMemo(() => {
+    const m: Record<string, Machine> = {};
+    machines.forEach((mc) => {
+      m[mc.machineId] = mc;
+    });
+    return m;
+  }, [machines]);
+
+  const vendorMap = useMemo(() => {
+    const m: Record<string, Vendor> = {};
+    vendors.forEach((v) => {
+      m[v.vendorId] = v;
+    });
+    return m;
+  }, [vendors]);
+
+  const value: AppContextValue = {
+    authReady,
+    fbUser,
+    profile,
+    loginWithGoogle,
+    logout,
+    theme,
+    toggleTheme,
+    loadingData,
+    lastSyncedAt,
+    settings,
+    toolTypes,
+    toolTypeMap,
+    toolUnits,
+    machines,
+    machineMap,
+    toolMachines,
+    vendors,
+    vendorMap,
+    regrindRequests,
+    regrindOrders,
+    problemActions,
+    approvalRequests,
+    offlineDrafts,
+    refreshAll,
+    refreshOfflineDrafts,
+    toasts,
+    notify,
+    dismissToast,
+    firestoreOffline,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

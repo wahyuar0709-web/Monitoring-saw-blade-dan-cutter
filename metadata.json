@@ -1,0 +1,6 @@
+{
+  "name": "BladeTrack — Monitoring Saw Blade & Cutter",
+  "description": "PWA monitoring dan pengendalian siklus hidup alat potong Saw Blade & Cutter berbasis Unit_ID, QR Code, Movement Log, dan Kontrol Asah Vendor.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,540 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Primitives ----------
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() && request.auth.token.email == 'elsafitriani757@gmail.com';
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return isBootstrapAdmin()
+        ? 'ADMIN'
+        : (userDocExists() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+            : 'NONE');
+    }
+
+    function isActiveMember() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        userRole() in [
+          'ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR',
+          'PRODUCTION_LEADER', 'PRODUCTION_MANAGER', 'PURCHASING', 'EXIM', 'AUDITOR'
+        ]
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isSignedIn() && userRole() == 'ADMIN');
+    }
+
+    function isMasterEditor() {
+      return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV'];
+    }
+
+    function isOperator() {
+      return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR', 'PRODUCTION_LEADER'];
+    }
+
+    function isSpv() {
+      return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_SPV'];
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optNum(data, key) {
+      return !(key in data) || (data[key] is int || data[key] is float);
+    }
+
+    function optBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'plant', 'active', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in [
+          'ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR',
+          'PRODUCTION_LEADER', 'PRODUCTION_MANAGER', 'PURCHASING', 'EXIM', 'AUDITOR', 'PENDING'
+        ]
+        && optStr(data, 'plant', 40)
+        && data.active is bool;
+    }
+
+    function isValidToolType(data, id) {
+      return data.keys().hasAll(['toolCode', 'toolName', 'toolType', 'specification', 'maxRegrind', 'active'])
+        && data.keys().hasOnly([
+          'toolCode', 'toolName', 'brand', 'toolType', 'material', 'specification',
+          'uom', 'weightKg', 'defaultVendorId', 'defaultRack', 'maxRegrind',
+          'unitPrice', 'regrindCost', 'active', 'updatedAt'
+        ])
+        && data.toolCode == id
+        && data.toolName is string && data.toolName.size() >= 1 && data.toolName.size() <= 120
+        && optStr(data, 'brand', 60)
+        && data.toolType in ['Saw Blade', 'Cutter']
+        && optStr(data, 'material', 40)
+        && data.specification is string && data.specification.size() <= 160
+        && optStr(data, 'uom', 20)
+        && optNum(data, 'weightKg')
+        && optStr(data, 'defaultVendorId', 20)
+        && optStr(data, 'defaultRack', 30)
+        && (data.maxRegrind is int || data.maxRegrind is float) && data.maxRegrind >= 0 && data.maxRegrind <= 50
+        && optNum(data, 'unitPrice')
+        && optNum(data, 'regrindCost')
+        && data.active is bool;
+    }
+
+    function isValidToolUnit(data, id) {
+      return data.keys().hasAll(['unitId', 'toolCode', 'currentStatus', 'currentLocation', 'regrindCount', 'lifeNo'])
+        && data.keys().hasOnly([
+          'unitId', 'toolCode', 'identNr', 'toolId', 'purchaseDate',
+          'openingStatus', 'openingRegrind', 'openingMachine', 'openingDate',
+          'currentStatus', 'currentLocation', 'currentMachineId', 'currentVendorId',
+          'currentOrderId', 'currentCycleId', 'regrindCount', 'lifeNo',
+          'specMismatch', 'storageArea', 'lastActivity', 'lastEventDate',
+          'source', 'notes', 'updatedAt'
+        ])
+        && data.unitId == id
+        && isValidId(data.toolCode) && data.toolCode.size() <= 40
+        && optStr(data, 'identNr', 60)
+        && optStr(data, 'toolId', 60)
+        && optStr(data, 'purchaseDate', 20)
+        && optStr(data, 'openingStatus', 30)
+        && optNum(data, 'openingRegrind')
+        && optStr(data, 'openingMachine', 30)
+        && optStr(data, 'openingDate', 20)
+        && data.currentStatus in ['(BELUM ADA)', 'SIAP PAKAI', 'DIPAKAI', 'MENUNGGU ASAH', 'DIASAH', 'PERLU CEK', 'SCRAP']
+        && data.currentLocation in ['-', 'GUDANG', 'MESIN', 'VENDOR', 'SCRAP']
+        && optStr(data, 'currentMachineId', 30)
+        && optStr(data, 'currentVendorId', 20)
+        && optStr(data, 'currentOrderId', 40)
+        && optStr(data, 'currentCycleId', 60)
+        && (data.regrindCount is int || data.regrindCount is float) && data.regrindCount >= 0 && data.regrindCount <= 100
+        && (data.lifeNo is int || data.lifeNo is float) && data.lifeNo >= 0 && data.lifeNo <= 101
+        && optBool(data, 'specMismatch')
+        && optStr(data, 'storageArea', 40)
+        && optStr(data, 'lastActivity', 40)
+        && optStr(data, 'lastEventDate', 20)
+        && optStr(data, 'source', 30)
+        && optStr(data, 'notes', 240);
+    }
+
+    function isValidMachine(data, id) {
+      return data.keys().hasAll(['machineId', 'machineName', 'areaLine', 'active'])
+        && data.keys().hasOnly(['machineId', 'machineName', 'areaLine', 'active', 'updatedAt'])
+        && data.machineId == id
+        && data.machineName is string && data.machineName.size() >= 1 && data.machineName.size() <= 100
+        && data.areaLine is string && data.areaLine.size() <= 60
+        && data.active is bool;
+    }
+
+    function isValidToolMachine(data, id) {
+      return data.keys().hasAll(['id', 'toolCode', 'machineId'])
+        && data.keys().hasOnly(['id', 'toolCode', 'machineId', 'notes'])
+        && data.id == id
+        && isValidId(data.toolCode) && data.toolCode.size() <= 40
+        && isValidId(data.machineId) && data.machineId.size() <= 30
+        && optStr(data, 'notes', 160);
+    }
+
+    function isValidVendor(data, id) {
+      return data.keys().hasAll(['vendorId', 'vendorName', 'active', 'slaProcessDays'])
+        && data.keys().hasOnly(['vendorId', 'vendorName', 'active', 'slaProcessDays', 'contact', 'notes', 'updatedAt'])
+        && data.vendorId == id
+        && data.vendorName is string && data.vendorName.size() >= 1 && data.vendorName.size() <= 120
+        && data.active is bool
+        && (data.slaProcessDays is int || data.slaProcessDays is float) && data.slaProcessDays >= 0 && data.slaProcessDays <= 365
+        && optStr(data, 'contact', 120)
+        && optStr(data, 'notes', 240);
+    }
+
+    function isValidMovementLog(data, id) {
+      return data.keys().hasAll([
+          'transactionId', 'eventDate', 'unitId', 'toolCode', 'activity', 'qty',
+          'fromStatus', 'toStatus', 'fromLocation', 'toLocation', 'pic', 'actorUid', 'serverCreatedAt'
+        ])
+        && data.keys().hasOnly([
+          'transactionId', 'eventDate', 'dateSource', 'unitId', 'toolCode',
+          'specificationSnapshot', 'activity', 'qty', 'fromStatus', 'toStatus',
+          'fromLocation', 'toLocation', 'machineId', 'machineName', 'vendorId',
+          'orderId', 'cycleId', 'ticketId', 'regrindCountAfter', 'counter',
+          'pic', 'actorUid', 'source', 'remark', 'serverCreatedAt'
+        ])
+        && data.transactionId == id
+        && data.eventDate is string && data.eventDate.size() >= 8 && data.eventDate.size() <= 20
+        && optStr(data, 'dateSource', 20)
+        && isValidId(data.unitId) && data.unitId.size() <= 50
+        && isValidId(data.toolCode) && data.toolCode.size() <= 40
+        && optStr(data, 'specificationSnapshot', 160)
+        && data.activity in [
+          'PEMBELIAN BARU', 'DIPASANG KE MESIN', 'KEMBALI KE GUDANG (SIAP)',
+          'KEMBALI KE GUDANG (TUMPUL)', 'KIRIM KE VENDOR ASAH', 'SELESAI DIASAH',
+          'SCRAP / RUSAK', 'KARAT', 'LOLOS CEK KARAT', 'DIALIHKAN KE ASAH'
+        ]
+        && (data.qty is int || data.qty is float) && data.qty == 1
+        && data.fromStatus is string && data.fromStatus.size() <= 30
+        && data.toStatus is string && data.toStatus.size() <= 30
+        && data.fromLocation is string && data.fromLocation.size() <= 20
+        && data.toLocation is string && data.toLocation.size() <= 20
+        && optStr(data, 'machineId', 30)
+        && optStr(data, 'machineName', 100)
+        && optStr(data, 'vendorId', 20)
+        && optStr(data, 'orderId', 40)
+        && optStr(data, 'cycleId', 60)
+        && optStr(data, 'ticketId', 40)
+        && optNum(data, 'regrindCountAfter')
+        && optStr(data, 'counter', 40)
+        && data.pic is string && data.pic.size() >= 1 && data.pic.size() <= 100
+        && data.actorUid == request.auth.uid
+        && optStr(data, 'source', 30)
+        && optStr(data, 'remark', 300)
+        && data.serverCreatedAt == request.time;
+    }
+
+    function isValidRegrindRequest(data, id) {
+      return data.keys().hasAll([
+          'ticketId', 'date', 'operatorName', 'actorUid', 'machineId',
+          'toolCode', 'qty', 'condition', 'verificationStatus', 'processStatus'
+        ])
+        && data.keys().hasOnly([
+          'ticketId', 'date', 'operatorName', 'actorUid', 'machineId',
+          'toolCode', 'qty', 'condition', 'actualUsage', 'notes', 'photoUrl',
+          'verificationStatus', 'selectedUnitId', 'processStatus', 'transactionId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ticketId == id
+        && data.date is string && data.date.size() <= 20
+        && data.operatorName is string && data.operatorName.size() >= 1 && data.operatorName.size() <= 100
+        && data.actorUid is string && data.actorUid.size() <= 128
+        && data.machineId is string && data.machineId.size() <= 30
+        && data.toolCode is string && data.toolCode.size() <= 40
+        && (data.qty is int || data.qty is float) && data.qty >= 1 && data.qty <= 50
+        && data.condition is string && data.condition.size() <= 40
+        && optStr(data, 'actualUsage', 60)
+        && optStr(data, 'notes', 240)
+        && optStr(data, 'photoUrl', 400)
+        && data.verificationStatus in ['MENUNGGU', 'DIVERIFIKASI', 'DITOLAK']
+        && optStr(data, 'selectedUnitId', 50)
+        && data.processStatus in ['BELUM_DICATAT', 'TERCATAT', 'DIBATALKAN']
+        && optStr(data, 'transactionId', 64);
+    }
+
+    function isValidRegrindOrder(data, id) {
+      return data.keys().hasAll(['orderId', 'vendorId', 'qtySent', 'qtyReceived', 'status', 'createdByUid'])
+        && data.keys().hasOnly([
+          'orderId', 'vendorId', 'vendorName', 'tglPr', 'tglBc', 'noBc', 'bcType',
+          'noSj', 'totalCost', 'notes', 'tglKirim', 'tglTerima',
+          'unitIdsSent', 'unitIdsReceived', 'qtySent', 'qtyReceived',
+          'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.orderId == id
+        && data.vendorId is string && data.vendorId.size() >= 1 && data.vendorId.size() <= 20
+        && optStr(data, 'vendorName', 120)
+        && optStr(data, 'tglPr', 20)
+        && optStr(data, 'tglBc', 20)
+        && optStr(data, 'noBc', 60)
+        && optStr(data, 'bcType', 30)
+        && optStr(data, 'noSj', 60)
+        && optNum(data, 'totalCost')
+        && optStr(data, 'notes', 300)
+        && optStr(data, 'tglKirim', 20)
+        && optStr(data, 'tglTerima', 20)
+        && (!('unitIdsSent' in data) || (data.unitIdsSent is list && data.unitIdsSent.size() <= 100))
+        && (!('unitIdsReceived' in data) || (data.unitIdsReceived is list && data.unitIdsReceived.size() <= 100))
+        && (data.qtySent is int || data.qtySent is float) && data.qtySent >= 0 && data.qtySent <= 100
+        && (data.qtyReceived is int || data.qtyReceived is float) && data.qtyReceived >= 0 && data.qtyReceived <= 100
+        && data.status in ['DRAFT', 'DI_VENDOR', 'PARSIAL', 'DISCREPANCY', 'SELESAI']
+        && data.createdByUid is string && data.createdByUid.size() <= 128;
+    }
+
+    function isValidProblemAction(data, id) {
+      return data.keys().hasAll(['issueId', 'category', 'description', 'pic', 'status', 'createdByUid'])
+        && data.keys().hasOnly([
+          'issueId', 'unitId', 'orderId', 'category', 'description', 'rootCause',
+          'pic', 'dueDate', 'actionPlan', 'status', 'resolution',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.issueId == id
+        && optStr(data, 'unitId', 50)
+        && optStr(data, 'orderId', 40)
+        && data.category in ['KARAT', 'MISMATCH_SPEC', 'HILANG', 'DISCREPANCY', 'AGING', 'LAINNYA']
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 300
+        && optStr(data, 'rootCause', 240)
+        && data.pic is string && data.pic.size() >= 1 && data.pic.size() <= 100
+        && optStr(data, 'dueDate', 20)
+        && optStr(data, 'actionPlan', 300)
+        && data.status in ['OPEN', 'IN_PROGRESS', 'CLOSED']
+        && optStr(data, 'resolution', 300)
+        && data.createdByUid is string && data.createdByUid.size() <= 128;
+    }
+
+    function isValidApprovalRequest(data, id) {
+      return data.keys().hasAll([
+          'requestId', 'targetType', 'unitId', 'activity',
+          'requestedByUid', 'requestedByName', 'status'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'targetType', 'unitId', 'activity', 'reason', 'payload',
+          'requestedByUid', 'requestedByName', 'status',
+          'reviewedByUid', 'reviewedByName', 'reviewNote', 'createdAt', 'updatedAt'
+        ])
+        && data.requestId == id
+        && data.targetType is string && data.targetType.size() <= 40
+        && data.unitId is string && data.unitId.size() <= 50
+        && data.activity is string && data.activity.size() <= 40
+        && optStr(data, 'reason', 300)
+        && (!('payload' in data) || data.payload is map)
+        && data.requestedByUid is string && data.requestedByUid.size() <= 128
+        && data.requestedByName is string && data.requestedByName.size() <= 100
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && optStr(data, 'reviewedByUid', 128)
+        && optStr(data, 'reviewedByName', 100)
+        && optStr(data, 'reviewNote', 240);
+    }
+
+    function isValidAuditLog(data, id) {
+      return data.keys().hasAll([
+          'auditId', 'actorUid', 'actorName', 'action',
+          'targetCollection', 'targetId', 'outcome', 'summary', 'serverCreatedAt'
+        ])
+        && data.keys().hasOnly([
+          'auditId', 'actorUid', 'actorName', 'action',
+          'targetCollection', 'targetId', 'outcome', 'summary', 'serverCreatedAt'
+        ])
+        && data.auditId == id
+        && data.actorUid == request.auth.uid
+        && data.actorName is string && data.actorName.size() <= 100
+        && data.action is string && data.action.size() <= 80
+        && data.targetCollection is string && data.targetCollection.size() <= 40
+        && data.targetId is string && data.targetId.size() <= 80
+        && data.outcome in ['SUCCESS', 'DENIED', 'FAILURE']
+        && data.summary is string && data.summary.size() <= 300
+        && data.serverCreatedAt == request.time;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'usageWindowDays', 'vendorAgingLimitDays', 'waitingAgingLimitDays',
+          'requireSpvApproval', 'enableOfflineQueue'
+        ])
+        && data.keys().hasOnly([
+          'usageWindowDays', 'zServiceLevel', 'defaultLeadTimeDays',
+          'internalLeadTimeDays', 'minSafetyStock', 'vendorAgingLimitDays',
+          'waitingAgingLimitDays', 'cutoverDate', 'requireSpvApproval',
+          'enableOfflineQueue', 'masterImported', 'masterImportMode',
+          'masterImportedAt', 'updatedAt'
+        ])
+        && (data.usageWindowDays is int || data.usageWindowDays is float)
+        && optNum(data, 'zServiceLevel')
+        && optNum(data, 'defaultLeadTimeDays')
+        && optNum(data, 'internalLeadTimeDays')
+        && optNum(data, 'minSafetyStock')
+        && (data.vendorAgingLimitDays is int || data.vendorAgingLimitDays is float)
+        && (data.waitingAgingLimitDays is int || data.waitingAgingLimitDays is float)
+        && optStr(data, 'cutoverDate', 20)
+        && data.requireSpvApproval is bool
+        && data.enableOfflineQueue is bool
+        && optBool(data, 'masterImported')
+        && optStr(data, 'masterImportMode', 30)
+        && optStr(data, 'masterImportedAt', 40);
+    }
+
+    // ---------- Collection Rules ----------
+
+    // Startup connection probe (non-sensitive)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Users (PII isolated to owner or ADMIN)
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && isValidUser(incoming(), uid) && (
+        (isBootstrapAdmin() && request.auth.uid == uid && incoming().role == 'ADMIN' && incoming().active == true) ||
+        (request.auth.uid == uid && incoming().role == 'PENDING' && incoming().active == false) ||
+        isAdmin()
+      );
+      allow update: if isSignedIn() && isValidId(uid) && isValidUser(incoming(), uid) && (
+        isAdmin() ||
+        (request.auth.uid == uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          && incoming().role == existing().role
+          && incoming().active == existing().active
+          && incoming().email == existing().email)
+      );
+      allow delete: if isAdmin() && isValidId(uid) && request.auth.uid != uid;
+    }
+
+    // Master Tool Types
+    match /toolTypes/{toolCode} {
+      allow get: if isActiveMember() && isValidId(toolCode);
+      allow list: if isActiveMember();
+      allow create, update: if isMasterEditor() && isValidId(toolCode) && isValidToolType(incoming(), toolCode);
+      allow delete: if isAdmin() && isValidId(toolCode);
+    }
+
+    // Master Tool Units (current-state projection updated via transaction)
+    match /toolUnits/{unitId} {
+      allow get: if isActiveMember() && isValidId(unitId);
+      allow list: if isActiveMember();
+      allow create: if isMasterEditor() && isValidId(unitId) && isValidToolUnit(incoming(), unitId);
+      allow update: if isSignedIn() && isValidId(unitId) && isValidToolUnit(incoming(), unitId) && (
+        isMasterEditor() ||
+        (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly([
+          'currentStatus', 'currentLocation', 'currentMachineId', 'currentVendorId',
+          'currentOrderId', 'currentCycleId', 'regrindCount', 'lifeNo',
+          'specMismatch', 'storageArea', 'lastActivity', 'lastEventDate', 'notes', 'updatedAt'
+        ]))
+      );
+      allow delete: if isAdmin() && isValidId(unitId);
+    }
+
+    // Master Machines
+    match /machines/{machineId} {
+      allow get: if isActiveMember() && isValidId(machineId);
+      allow list: if isActiveMember();
+      allow create, update: if isMasterEditor() && isValidId(machineId) && isValidMachine(incoming(), machineId);
+      allow delete: if isAdmin() && isValidId(machineId);
+    }
+
+    // Master Tool-Machine Compatibility
+    match /toolMachines/{id} {
+      allow get: if isActiveMember() && isValidId(id);
+      allow list: if isActiveMember();
+      allow create, update: if isMasterEditor() && isValidId(id) && isValidToolMachine(incoming(), id);
+      allow delete: if isMasterEditor() && isValidId(id);
+    }
+
+    // Master Vendors
+    match /vendors/{vendorId} {
+      allow get: if isActiveMember() && isValidId(vendorId);
+      allow list: if isActiveMember();
+      allow create, update: if isMasterEditor() && isValidId(vendorId) && isValidVendor(incoming(), vendorId);
+      allow delete: if isAdmin() && isValidId(vendorId);
+    }
+
+    // Movement Logs (STRICT APPEND-ONLY: no update, no delete)
+    match /movementLogs/{transactionId} {
+      allow get: if isActiveMember() && isValidId(transactionId);
+      allow list: if isActiveMember();
+      allow create: if isOperator() && isValidId(transactionId) && isValidMovementLog(incoming(), transactionId);
+      allow update, delete: if false;
+    }
+
+    // Regrind Requests (Operator Tickets)
+    match /regrindRequests/{ticketId} {
+      allow get: if isActiveMember() && isValidId(ticketId);
+      allow list: if isActiveMember();
+      allow create: if isOperator() && isValidId(ticketId) && isValidRegrindRequest(incoming(), ticketId)
+        && incoming().actorUid == request.auth.uid;
+      allow update: if isOperator() && isValidId(ticketId) && isValidRegrindRequest(incoming(), ticketId)
+        && incoming().actorUid == existing().actorUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'verificationStatus', 'selectedUnitId', 'processStatus', 'transactionId', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // Regrind Orders (Vendor Sharpening Control)
+    match /regrindOrders/{orderId} {
+      allow get: if isActiveMember() && isValidId(orderId);
+      allow list: if isActiveMember();
+      allow create: if isOperator() && isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
+        && incoming().createdByUid == request.auth.uid;
+      allow update: if isOperator() && isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
+        && incoming().createdByUid == existing().createdByUid
+        && (existing().status != 'SELESAI' || isSpv());
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Problem & Action Tracker
+    match /problemActions/{issueId} {
+      allow get: if isActiveMember() && isValidId(issueId);
+      allow list: if isActiveMember();
+      allow create: if isOperator() && isValidId(issueId) && isValidProblemAction(incoming(), issueId)
+        && incoming().createdByUid == request.auth.uid;
+      allow update: if isOperator() && isValidId(issueId) && isValidProblemAction(incoming(), issueId)
+        && incoming().createdByUid == existing().createdByUid
+        && (existing().status != 'CLOSED' || isSpv());
+      allow delete: if isAdmin() && isValidId(issueId);
+    }
+
+    // SPV Approval Requests (Flag-controlled)
+    match /approvalRequests/{requestId} {
+      allow get: if isActiveMember() && isValidId(requestId);
+      allow list: if isActiveMember();
+      allow create: if isOperator() && isValidId(requestId) && isValidApprovalRequest(incoming(), requestId)
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().status == 'PENDING';
+      allow update: if isSpv() && isValidId(requestId) && isValidApprovalRequest(incoming(), requestId)
+        && existing().status == 'PENDING'
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().reviewedByUid == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByUid', 'reviewedByName', 'reviewNote', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Audit Logs (STRICT APPEND-ONLY)
+    match /auditLogs/{auditId} {
+      allow get: if isActiveMember() && isValidId(auditId);
+      allow list: if isActiveMember();
+      allow create: if isSignedIn() && isValidId(auditId) && isValidAuditLog(incoming(), auditId);
+      allow update, delete: if false;
+    }
+
+    // System Settings
+    match /systemSettings/{docId} {
+      allow get: if isActiveMember() && isValidId(docId);
+      allow list: if isActiveMember();
+      allow create, update: if isMasterEditor() && isValidId(docId) && isValidSettings(incoming());
+      allow delete: if false;
+    }
+
+    // Identifier Corrections
+    match /identifierCorrections/{oldId} {
+      allow get: if isActiveMember() && isValidId(oldId);
+      allow list: if isActiveMember();
+      allow create, update: if isMasterEditor() && isValidId(oldId)
+        && incoming().keys().hasAll(['oldId', 'canonicalId', 'reason'])
+        && incoming().keys().hasOnly(['oldId', 'canonicalId', 'reason', 'correctedDate', 'approvedBy'])
+        && incoming().oldId == oldId
+        && isValidId(incoming().canonicalId)
+        && incoming().reason is string && incoming().reason.size() <= 200;
+      allow delete: if isAdmin() && isValidId(oldId);
+    }
+  }
+}
