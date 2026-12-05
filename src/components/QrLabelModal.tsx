@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Printer, X, Download } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface LabelItem {
   unitId: string;
@@ -17,6 +18,7 @@ interface Props {
 
 export const QrLabelModal: React.FC<Props> = ({ items, onClose }) => {
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
+  useEscapeKey(true, onClose);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,8 +53,16 @@ export const QrLabelModal: React.FC<Props> = ({ items, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E]">
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E]"
+      >
         <div className="no-print flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-3.5">
           <div>
             <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">

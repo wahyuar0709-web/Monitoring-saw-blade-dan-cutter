@@ -65,6 +65,10 @@ service cloud.firestore {
       return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_SPV'];
     }
 
+    function isDocEditor() {
+      return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'EXIM', 'PURCHASING'];
+    }
+
     function optStr(data, key, maxLen) {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
@@ -243,7 +247,7 @@ service cloud.firestore {
         && data.condition is string && data.condition.size() <= 40
         && optStr(data, 'actualUsage', 60)
         && optStr(data, 'notes', 240)
-        && optStr(data, 'photoUrl', 400)
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 400 && (data.photoUrl == '' || data.photoUrl.matches('^https?://.+'))))
         && data.verificationStatus in ['MENUNGGU', 'DIVERIFIKASI', 'DITOLAK']
         && optStr(data, 'selectedUnitId', 50)
         && data.processStatus in ['BELUM_DICATAT', 'TERCATAT', 'DIBATALKAN']
@@ -266,7 +270,7 @@ service cloud.firestore {
         && optStr(data, 'noBc', 60)
         && optStr(data, 'bcType', 30)
         && optStr(data, 'noSj', 60)
-        && optNum(data, 'totalCost')
+        && (!('totalCost' in data) || ((data.totalCost is int || data.totalCost is float) && data.totalCost >= 0))
         && optStr(data, 'notes', 300)
         && optStr(data, 'tglKirim', 20)
         && optStr(data, 'tglTerima', 20)
@@ -355,13 +359,13 @@ service cloud.firestore {
           'enableOfflineQueue', 'masterImported', 'masterImportMode',
           'masterImportedAt', 'updatedAt'
         ])
-        && (data.usageWindowDays is int || data.usageWindowDays is float)
+        && (data.usageWindowDays is int || data.usageWindowDays is float) && data.usageWindowDays >= 1 && data.usageWindowDays <= 3650
         && optNum(data, 'zServiceLevel')
         && optNum(data, 'defaultLeadTimeDays')
         && optNum(data, 'internalLeadTimeDays')
         && optNum(data, 'minSafetyStock')
-        && (data.vendorAgingLimitDays is int || data.vendorAgingLimitDays is float)
-        && (data.waitingAgingLimitDays is int || data.waitingAgingLimitDays is float)
+        && (data.vendorAgingLimitDays is int || data.vendorAgingLimitDays is float) && data.vendorAgingLimitDays >= 1 && data.vendorAgingLimitDays <= 365
+        && (data.waitingAgingLimitDays is int || data.waitingAgingLimitDays is float) && data.waitingAgingLimitDays >= 1 && data.waitingAgingLimitDays <= 365
         && optStr(data, 'cutoverDate', 20)
         && data.requireSpvApproval is bool
         && data.enableOfflineQueue is bool
@@ -461,6 +465,7 @@ service cloud.firestore {
         && incoming().actorUid == request.auth.uid;
       allow update: if isOperator() && isValidId(ticketId) && isValidRegrindRequest(incoming(), ticketId)
         && incoming().actorUid == existing().actorUid
+        && (existing().processStatus == 'BELUM_DICATAT' || isSpv())
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'verificationStatus', 'selectedUnitId', 'processStatus', 'transactionId', 'notes', 'updatedAt'
         ]);
@@ -473,9 +478,16 @@ service cloud.firestore {
       allow list: if isActiveMember();
       allow create: if isOperator() && isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
         && incoming().createdByUid == request.auth.uid;
-      allow update: if isOperator() && isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
+      allow update: if isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
         && incoming().createdByUid == existing().createdByUid
-        && (existing().status != 'SELESAI' || isSpv());
+        && incoming().vendorId == existing().vendorId
+        && (existing().status != 'SELESAI' || isSpv())
+        && (
+          isOperator() ||
+          (isDocEditor() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tglPr', 'tglBc', 'noBc', 'bcType', 'noSj', 'totalCost', 'notes', 'updatedAt'
+          ]))
+        );
       allow delete: if isAdmin() && isValidId(orderId);
     }
 
@@ -512,7 +524,7 @@ service cloud.firestore {
     match /auditLogs/{auditId} {
       allow get: if isActiveMember() && isValidId(auditId);
       allow list: if isActiveMember();
-      allow create: if isSignedIn() && isValidId(auditId) && isValidAuditLog(incoming(), auditId);
+      allow create: if isActiveMember() && isValidId(auditId) && isValidAuditLog(incoming(), auditId);
       allow update, delete: if false;
     }
 

@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Lock, RefreshCw, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Lock, RefreshCw, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
+import { sanitizeExcelRows } from '../lib/security';
 import { fetchMigrationLiveCounts, fetchMovementLogs } from '../services/firestoreService';
 import { OFFICIAL_ACTIVITIES, type MovementLog, type OfficialActivity } from '../types/domain';
+
+const PAGE_SIZE = 30;
 
 export const MovementLogPage: React.FC = () => {
   const { notify } = useApp();
@@ -13,6 +16,7 @@ export const MovementLogPage: React.FC = () => {
   const [totalServerCount, setTotalServerCount] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [actFilter, setActFilter] = useState<'ALL' | OfficialActivity>('ALL');
+  const [page, setPage] = useState(1);
 
   const load = async (nextLimit = limitCount) => {
     setLoading(true);
@@ -53,6 +57,14 @@ export const MovementLogPage: React.FC = () => {
     });
   }, [logs, search, actFilter]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, actFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
   // Export retaining exact 13 official business columns (A-M)
   const exportXlsx = () => {
     const rows = filtered.map((l) => ({
@@ -72,7 +84,7 @@ export const MovementLogPage: React.FC = () => {
       Order_ID: l.orderId || '',
       Vendor_ID: l.vendorId || '',
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Movement Log');
     XLSX.writeFile(wb, `Movement_Log_${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -177,7 +189,7 @@ export const MovementLogPage: React.FC = () => {
                 </td>
               </tr>
             ) : (
-              filtered.map((l) => (
+              pageRows.map((l) => (
                 <tr key={l.transactionId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A] whitespace-nowrap">
                   <td className="px-3 py-2 font-mono tabular-nums">{l.eventDate}</td>
                   <td className="px-3 py-2 font-mono">{l.toolCode}</td>
@@ -205,6 +217,34 @@ export const MovementLogPage: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {filtered.length > PAGE_SIZE && (
+        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-mono">
+            Halaman {currentPage} / {totalPages} · Menampilkan {pageRows.length} dari {filtered.length.toLocaleString('id-ID')} baris
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+              aria-label="Halaman sebelumnya"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+              aria-label="Halaman berikutnya"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {totalServerCount !== null && logs.length < totalServerCount && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-4 py-3 text-xs">

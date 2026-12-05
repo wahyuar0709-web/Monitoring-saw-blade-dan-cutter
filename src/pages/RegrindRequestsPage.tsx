@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ExternalLink, Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
+import { isSafeHttpUrl } from '../lib/security';
 import {
   createRegrindRequest,
   executeMovementTransaction,
@@ -8,8 +10,11 @@ import {
 } from '../services/firestoreService';
 import { canOperate, todayISO, type RegrindRequest } from '../types/domain';
 
+const PAGE_SIZE = 20;
+
 export const RegrindRequestsPage: React.FC = () => {
   const {
+    loadingData,
     profile,
     machines,
     toolMachines,
@@ -22,6 +27,7 @@ export const RegrindRequestsPage: React.FC = () => {
   } = useApp();
 
   const operable = canOperate(profile?.role);
+  const [page, setPage] = useState(1);
   const [openNew, setOpenNew] = useState(false);
   const [machineId, setMachineId] = useState('');
   const [toolCode, setToolCode] = useState('');
@@ -33,6 +39,15 @@ export const RegrindRequestsPage: React.FC = () => {
   const [unitChoice, setUnitChoice] = useState<Record<string, string>>({});
   const [rejectTarget, setRejectTarget] = useState<RegrindRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+
+  useEscapeKey((openNew || Boolean(rejectTarget)) && !busy, () => {
+    setOpenNew(false);
+    setRejectTarget(null);
+  });
+
+  const totalPages = Math.max(1, Math.ceil(regrindRequests.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageRequests = regrindRequests.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const machineMountedCodes = useMemo(() => {
     const set = new Set<string>();
@@ -179,8 +194,12 @@ export const RegrindRequestsPage: React.FC = () => {
         )}
       </div>
 
-      {regrindRequests.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
+      {loadingData && regrindRequests.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-400">
+          Memuat daftar tiket asah...
+        </div>
+      ) : regrindRequests.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
           Belum ada tiket pengajuan asah sejak cutover.
         </div>
       ) : (
@@ -198,9 +217,10 @@ export const RegrindRequestsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-              {regrindRequests.map((r) => {
+              {pageRequests.map((r) => {
                 const cands = getCandidates(r);
                 const val = unitChoice[r.ticketId] || (cands.length === 1 ? cands[0].unitId : '');
+                const safePhoto = isSafeHttpUrl(r.photoUrl);
                 return (
                   <tr key={r.ticketId} className="hover:bg-slate-50 dark:hover:bg-[#16233A]">
                     <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">
@@ -223,6 +243,17 @@ export const RegrindRequestsPage: React.FC = () => {
                         {r.actualUsage ? ` · ${r.actualUsage}` : ''}
                       </div>
                       {r.notes && <div className="text-[11px] text-slate-500">{r.notes}</div>}
+                      {safePhoto && (
+                        <a
+                          href={safePhoto}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 dark:text-cyan-400 hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Lihat Foto Bukti
+                        </a>
+                      )}
                     </td>
                     <td className="px-3 py-2.5">
                       {r.processStatus === 'TERCATAT' ? (
@@ -295,9 +326,43 @@ export const RegrindRequestsPage: React.FC = () => {
         </div>
       )}
 
+      {regrindRequests.length > PAGE_SIZE && (
+        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <span className="font-mono">
+            Halaman {currentPage} / {totalPages} · {regrindRequests.length} tiket
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+              aria-label="Halaman sebelumnya"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+              aria-label="Halaman berikutnya"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {openNew && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !busy && setOpenNew(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreate}
             className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
           >
@@ -413,8 +478,14 @@ export const RegrindRequestsPage: React.FC = () => {
       )}
 
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !busy && setRejectTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleConfirmReject}
             className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
           >

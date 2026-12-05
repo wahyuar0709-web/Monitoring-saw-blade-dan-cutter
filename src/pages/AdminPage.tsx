@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
+  AlertTriangle,
   CheckCircle2,
   Database,
   Download,
@@ -12,30 +13,36 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
+import { sanitizeExcelRows } from '../lib/security';
 import {
   fetchAllUsers,
   fetchAuditLogs,
   fetchFullMigrationJson,
+  fetchIdentifierCorrections,
   fetchMasterSeedJson,
   fetchMigrationLiveCounts,
   importFullMigrationBatched,
   importMasterDataBatched,
+  saveIdentifierCorrection,
   saveSystemSettings,
   updateUserRole,
   type FullMigrationPayload,
+  type IdentifierCorrection,
   type MasterSeedPayload,
 } from '../services/firestoreService';
 import {
   canEditMaster,
   isAdminRole,
   ROLE_LABELS,
+  todayISO,
   type AuditLog,
   type SystemSettings,
   type UserProfile,
   type UserRole,
 } from '../types/domain';
 
-type Tab = 'import' | 'settings' | 'users' | 'audit';
+type Tab = 'import' | 'settings' | 'users' | 'audit' | 'id-corrections';
 
 export const AdminPage: React.FC = () => {
   const { profile, settings, toolTypes, toolUnits, machines, toolMachines, vendors, refreshAll, notify } =
@@ -54,7 +61,10 @@ export const AdminPage: React.FC = () => {
   });
   const [importMode, setImportMode] = useState<'ACTUAL_STATUS' | 'RESET_READY'>('ACTUAL_STATUS');
   const [importing, setImporting] = useState<'master' | 'full' | null>(null);
+  const [confirmImport, setConfirmImport] = useState<'master' | 'full' | null>(null);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
+
+  useEscapeKey(Boolean(confirmImport) && !importing, () => setConfirmImport(null));
   const [progress, setProgress] = useState<{ done: number; total: number; stage: string } | null>(
     null
   );
@@ -63,9 +73,14 @@ export const AdminPage: React.FC = () => {
   const [formSettings, setFormSettings] = useState<SystemSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Users & Audit
+  // Users, Audit & ID Corrections
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [audits, setAudits] = useState<AuditLog[]>([]);
+  const [idCorrections, setIdCorrections] = useState<IdentifierCorrection[]>([]);
+  const [corrOldId, setCorrOldId] = useState('');
+  const [corrNewId, setCorrNewId] = useState('');
+  const [corrReason, setCorrReason] = useState('');
+  const [savingCorr, setSavingCorr] = useState(false);
   const [loadingSub, setLoadingSub] = useState(false);
 
   useEffect(() => {
@@ -97,8 +112,38 @@ export const AdminPage: React.FC = () => {
         .then(setAudits)
         .catch(() => setAudits([]))
         .finally(() => setLoadingSub(false));
+    } else if (tab === 'id-corrections') {
+      setLoadingSub(true);
+      fetchIdentifierCorrections(200)
+        .then(setIdCorrections)
+        .catch(() => setIdCorrections([]))
+        .finally(() => setLoadingSub(false));
     }
   }, [tab, isAdmin]);
+
+  const handleSaveIdCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!corrOldId.trim() || !corrNewId.trim() || !corrReason.trim() || savingCorr) return;
+    setSavingCorr(true);
+    try {
+      await saveIdentifierCorrection({
+        oldId: corrOldId.trim().toUpperCase(),
+        canonicalId: corrNewId.trim().toUpperCase(),
+        reason: corrReason.trim(),
+        correctedDate: todayISO(),
+        approvedBy: profile?.displayName || '',
+      });
+      notify(`Pemetaan koreksi ID ${corrOldId.trim().toUpperCase()} → ${corrNewId.trim().toUpperCase()} disimpan.`, 'success');
+      setCorrOldId('');
+      setCorrNewId('');
+      setCorrReason('');
+      setIdCorrections(await fetchIdentifierCorrections(200));
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal menyimpan koreksi ID.', 'error');
+    } finally {
+      setSavingCorr(false);
+    }
+  };
 
   const handleImportSeed = async () => {
     if (!seedInfo || importing) return;
@@ -182,103 +227,127 @@ export const AdminPage: React.FC = () => {
         .sort((a, b) => b[1] - a[1])
         .map(([k, v]) => ({ Metrik: k, Nilai: v, Keterangan: 'Lihat detail di sheet Audit_Perubahan' })),
     ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Ringkasan_Audit');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sanitizeExcelRows(summaryRows)), 'Ringkasan_Audit');
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet(
-        (data.auditChanges || []).map((a, idx) => ({
-          No: idx + 1,
-          Kategori: a.category,
-          Aksi: a.action,
-          Unit_ID: a.unitId,
-          Baris_Sheet_Lama: a.legacyRow,
-          Transaction_ID: a.transactionId,
-          Keterangan_Perubahan: a.detail,
-        }))
+        sanitizeExcelRows(
+          (data.auditChanges || []).map((a, idx) => ({
+            No: idx + 1,
+            Kategori: a.category,
+            Aksi: a.action,
+            Unit_ID: a.unitId,
+            Baris_Sheet_Lama: a.legacyRow,
+            Transaction_ID: a.transactionId,
+            Keterangan_Perubahan: a.detail,
+          }))
+        )
       ),
       'Audit_Perubahan'
     );
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet(
-        data.movementLogs.map((l) => ({
-          Transaction_ID: l.transactionId,
-          Tanggal: l.eventDate,
-          Unit_ID: l.unitId,
-          Kode_Alat: l.toolCode,
-          Spesifikasi: l.specificationSnapshot,
-          Aktivitas: l.activity,
-          Qty: l.qty,
-          Dari_Lokasi: l.fromLocation,
-          Ke_Lokasi: l.toLocation,
-          Mesin: l.machineId,
-          Counter: l.counter,
-          PIC: l.pic,
-          Keterangan: l.remark,
-          Order_ID: l.orderId,
-          Vendor_ID: l.vendorId,
-          Cycle_ID: l.cycleId,
-          From_Status: l.fromStatus,
-          To_Status: l.toStatus,
-          Regrind_After: l.regrindCountAfter,
-          Date_Source: l.dateSource,
-          Source: l.source,
-        }))
+        sanitizeExcelRows(
+          data.movementLogs.map((l) => ({
+            Transaction_ID: l.transactionId,
+            Tanggal: l.eventDate,
+            Unit_ID: l.unitId,
+            Kode_Alat: l.toolCode,
+            Spesifikasi: l.specificationSnapshot,
+            Aktivitas: l.activity,
+            Qty: l.qty,
+            Dari_Lokasi: l.fromLocation,
+            Ke_Lokasi: l.toLocation,
+            Mesin: l.machineId,
+            Counter: l.counter,
+            PIC: l.pic,
+            Keterangan: l.remark,
+            Order_ID: l.orderId,
+            Vendor_ID: l.vendorId,
+            Cycle_ID: l.cycleId,
+            From_Status: l.fromStatus,
+            To_Status: l.toStatus,
+            Regrind_After: l.regrindCountAfter,
+            Date_Source: l.dateSource,
+            Source: l.source,
+          }))
+        )
       ),
       'Tool_Movements_Clean'
     );
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet(
-        data.regrindOrders.map((o) => ({
-          Order_ID: o.orderId,
-          Vendor_ID: o.vendorId,
-          Vendor_Name: o.vendorName,
-          Status: o.status,
-          Tgl_PR: o.tglPr,
-          Tgl_BC: o.tglBc,
-          BC_Type: o.bcType,
-          No_SJ: o.noSj,
-          Tgl_Kirim: o.tglKirim,
-          Tgl_Terima: o.tglTerima,
-          Qty_Kirim: o.qtySent,
-          Qty_Terima: o.qtyReceived,
-          Biaya_Total: o.totalCost,
-          Unit_IDs_Sent: (o.unitIdsSent || []).join(', '),
-          Unit_IDs_Received: (o.unitIdsReceived || []).join(', '),
-          Catatan: o.notes,
-        }))
+        sanitizeExcelRows(
+          data.regrindOrders.map((o) => ({
+            Order_ID: o.orderId,
+            Vendor_ID: o.vendorId,
+            Vendor_Name: o.vendorName,
+            Status: o.status,
+            Tgl_PR: o.tglPr,
+            Tgl_BC: o.tglBc,
+            BC_Type: o.bcType,
+            No_SJ: o.noSj,
+            Tgl_Kirim: o.tglKirim,
+            Tgl_Terima: o.tglTerima,
+            Qty_Kirim: o.qtySent,
+            Qty_Terima: o.qtyReceived,
+            Biaya_Total: o.totalCost,
+            Unit_IDs_Sent: (o.unitIdsSent || []).join(', '),
+            Unit_IDs_Received: (o.unitIdsReceived || []).join(', '),
+            Catatan: o.notes,
+          }))
+        )
       ),
       'Regrind_Orders_Clean'
     );
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet(
-        data.toolUnits.map((u) => ({
-          Unit_ID: u.unitId,
-          Tool_Code: u.toolCode,
-          Purchase_Date: u.purchaseDate,
-          Current_Status: u.currentStatus,
-          Current_Location: u.currentLocation,
-          Storage_Area: u.storageArea,
-          Current_Machine_ID: u.currentMachineId,
-          Current_Vendor_ID: u.currentVendorId,
-          Current_Order_ID: u.currentOrderId,
-          Current_Cycle_ID: u.currentCycleId,
-          Regrind_Count: u.regrindCount,
-          Life_No: u.lifeNo,
-          Last_Activity: u.lastActivity,
-          Last_Event_Date: u.lastEventDate,
-          Source: u.source,
-          Notes: u.notes,
-        }))
+        sanitizeExcelRows(
+          data.toolUnits.map((u) => ({
+            Unit_ID: u.unitId,
+            Tool_Code: u.toolCode,
+            Purchase_Date: u.purchaseDate,
+            Current_Status: u.currentStatus,
+            Current_Location: u.currentLocation,
+            Storage_Area: u.storageArea,
+            Current_Machine_ID: u.currentMachineId,
+            Current_Vendor_ID: u.currentVendorId,
+            Current_Order_ID: u.currentOrderId,
+            Current_Cycle_ID: u.currentCycleId,
+            Regrind_Count: u.regrindCount,
+            Life_No: u.lifeNo,
+            Last_Activity: u.lastActivity,
+            Last_Event_Date: u.lastEventDate,
+            Source: u.source,
+            Notes: u.notes,
+          }))
+        )
       ),
       'Unit_Status_Final'
     );
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.toolTypes), 'Master_Tool');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.machines), 'Master_Machine');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.toolMachines), 'Master_Tool_Machine');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.vendors), 'Master_Vendor');
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.toolTypes as unknown as Record<string, unknown>[])),
+      'Master_Tool'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.machines as unknown as Record<string, unknown>[])),
+      'Master_Machine'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.toolMachines as unknown as Record<string, unknown>[])),
+      'Master_Tool_Machine'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.vendors as unknown as Record<string, unknown>[])),
+      'Master_Vendor'
+    );
     const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true }) as ArrayBuffer;
     return new Uint8Array(out);
   };
@@ -362,6 +431,7 @@ export const AdminPage: React.FC = () => {
               { id: 'import', label: 'Impor Master' },
               { id: 'settings', label: 'Pengaturan & Flags' },
               ...(isAdmin ? [{ id: 'users', label: 'User & Role' }] : []),
+              { id: 'id-corrections', label: 'Koreksi ID' },
               { id: 'audit', label: 'Audit Log' },
             ] as const
           ).map((t) => (
@@ -517,7 +587,7 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={Boolean(importing) || !fullInfo}
-                  onClick={handleImportFullClean}
+                  onClick={() => setConfirmImport('full')}
                   className="inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <History className="h-4 w-4" />
@@ -613,8 +683,8 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={Boolean(importing) || !seedInfo}
-                  onClick={handleImportSeed}
-                  className="inline-flex items-center gap-2 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-blue-500 disabled:opacity-50 cursor-pointer"
+                  onClick={() => setConfirmImport('master')}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-blue-500 disabled:opacity-50 cursor-pointer"
                 >
                   <Database className="h-4 w-4" />
                   {importing === 'master'
@@ -907,6 +977,150 @@ export const AdminPage: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Tab: Koreksi ID (identifierCorrections) */}
+      {tab === 'id-corrections' && (
+        <div className="space-y-4">
+          {canEdit && (
+            <form
+              onSubmit={handleSaveIdCorrection}
+              className="exec-card bg-white dark:bg-[#111B2E] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs items-end"
+            >
+              <div>
+                <label className="block text-slate-500 mb-1">Unit_ID Lama *</label>
+                <input
+                  type="text"
+                  required
+                  value={corrOldId}
+                  onChange={(e) => setCorrOldId(e.target.value.toUpperCase())}
+                  placeholder="mis. SB01-099"
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Unit_ID Kanonik (Baru) *</label>
+                <input
+                  type="text"
+                  required
+                  value={corrNewId}
+                  onChange={(e) => setCorrNewId(e.target.value.toUpperCase())}
+                  placeholder="mis. SB01-009"
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Alasan Koreksi *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={200}
+                  value={corrReason}
+                  onChange={(e) => setCorrReason(e.target.value)}
+                  placeholder="Salah cetak stiker / hasil opname"
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingCorr}
+                className="rounded-xl exec-btn-primary px-4 py-2 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {savingCorr ? 'Menyimpan...' : 'Simpan Koreksi ID'}
+              </button>
+            </form>
+          )}
+
+          <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 dark:border-[#1E2D45]">
+                <tr>
+                  <th className="px-3 py-2.5 font-medium">ID Lama</th>
+                  <th className="px-3 py-2.5 font-medium">ID Kanonik</th>
+                  <th className="px-3 py-2.5 font-medium">Alasan</th>
+                  <th className="px-3 py-2.5 font-medium">Tanggal</th>
+                  <th className="px-3 py-2.5 font-medium">Disetujui Oleh</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
+                {idCorrections.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                      {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi Unit_ID.'}
+                    </td>
+                  </tr>
+                ) : (
+                  idCorrections.map((c) => (
+                    <tr key={c.oldId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
+                      <td className="px-3 py-2 font-mono text-slate-500 line-through whitespace-nowrap">{c.oldId}</td>
+                      <td className="px-3 py-2 font-mono font-semibold text-blue-600 dark:text-cyan-400 whitespace-nowrap">{c.canonicalId}</td>
+                      <td className="px-3 py-2 text-slate-700 dark:text-slate-200">{c.reason}</td>
+                      <td className="px-3 py-2 font-mono text-slate-500 whitespace-nowrap">{c.correctedDate || '—'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{c.approvedBy || '—'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {confirmImport && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !importing && setConfirmImport(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  {confirmImport === 'full'
+                    ? 'Konfirmasi Impor Full Clean'
+                    : 'Konfirmasi Impor Master Data'}
+                </h3>
+                <p className="mt-1 text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {confirmImport === 'full'
+                    ? 'Aksi ini akan menulis batch master data, order asah, dan log migrasi ke Firestore (log yang sudah ada akan dilewati).'
+                    : `Aksi ini akan menimpa 777 record master data dengan mode "${
+                        importMode === 'RESET_READY' ? 'Reset Semua ke SIAP PAKAI' : 'Status Aktual'
+                      }".`}
+                </p>
+                {confirmImport === 'master' && importMode === 'RESET_READY' && (
+                  <p className="mt-2 rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-rose-700 dark:text-rose-300 font-medium">
+                    Peringatan: seluruh 610 unit akan direset menjadi SIAP PAKAI (Regrind 0) di gudang.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmImport(null)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = confirmImport;
+                  setConfirmImport(null);
+                  if (target === 'full') void handleImportFullClean();
+                  else void handleImportSeed();
+                }}
+                className="rounded-xl exec-btn-primary px-4 py-2 font-semibold cursor-pointer"
+              >
+                Ya, Jalankan Impor
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

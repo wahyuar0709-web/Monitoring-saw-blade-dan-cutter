@@ -29,6 +29,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { AppProvider, useApp } from './context/AppContext';
+import { useEscapeKey } from './hooks/useEscapeKey';
 import { AdminPage } from './pages/AdminPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { MasterDataPage } from './pages/MasterDataPage';
@@ -94,7 +95,14 @@ function parseHashRoute(): { page: PageId; unitId?: string } {
   if (!raw) return { page: 'dashboard' };
   const [first, ...rest] = raw.split('/');
   const page = VALID_PAGES.has(first as PageId) ? (first as PageId) : 'dashboard';
-  const unitId = rest.length > 0 ? decodeURIComponent(rest.join('/')) : undefined;
+  let unitId: string | undefined;
+  if (rest.length > 0) {
+    try {
+      unitId = decodeURIComponent(rest.join('/'));
+    } catch {
+      unitId = undefined;
+    }
+  }
   return { page, unitId };
 }
 
@@ -110,6 +118,7 @@ const Shell: React.FC = () => {
     toolUnits,
     vendorMap,
     regrindRequests,
+    regrindOrders,
     problemActions,
     approvalRequests,
     offlineDrafts,
@@ -121,9 +130,14 @@ const Shell: React.FC = () => {
   const [page, setPage] = useState<PageId>(initialRoute.page);
   const [scanUnitId, setScanUnitId] = useState<string | undefined>(initialRoute.unitId);
   const [unitStatusFilter, setUnitStatusFilter] = useState<'ALL' | ToolStatus | undefined>(undefined);
+  const [unitAgingOnly, setUnitAgingOnly] = useState(false);
   const [stockLevelFilter, setStockLevelFilter] = useState<'ALL' | StockLevel | undefined>(undefined);
   const [orderFilter, setOrderFilter] = useState<'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI' | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoutConfirm, setLogoutConfirm] = useState(false);
+
+  useEscapeKey(mobileMenuOpen, () => setMobileMenuOpen(false));
+  useEscapeKey(logoutConfirm, () => setLogoutConfirm(false));
 
   useEffect(() => {
     const onHashChange = () => {
@@ -145,6 +159,7 @@ const Shell: React.FC = () => {
     setPage(target);
     setScanUnitId(unitId);
     setUnitStatusFilter(target === 'units' ? statusFilter ?? 'ALL' : undefined);
+    setUnitAgingOnly(target === 'units' && extraFilter === 'AGING');
     setStockLevelFilter(
       target === 'stock'
         ? ((extraFilter as 'ALL' | StockLevel | undefined) ?? 'ALL')
@@ -327,17 +342,31 @@ const Shell: React.FC = () => {
         <div className="rounded-2xl border border-white/10 bg-white/[0.06] backdrop-blur-sm p-3.5 space-y-2.5">
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-semibold text-white">Status Cepat</span>
-            <span
-              className={`font-mono font-semibold tabular-nums ${
-                agingCount > 0 || openProblems > 0 ? 'text-amber-300' : 'text-emerald-300'
-              }`}
-            >
-              {agingCount > 0 ? `${agingCount} aging` : openProblems > 0 ? `${openProblems} problem` : 'Aman'}
-            </span>
+            {agingCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => navigate('units', undefined, 'ALL', 'AGING')}
+                className="font-mono font-semibold tabular-nums text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                title="Lihat daftar unit aging"
+              >
+                {agingCount} aging →
+              </button>
+            ) : openProblems > 0 ? (
+              <button
+                type="button"
+                onClick={() => navigate('problems')}
+                className="font-mono font-semibold tabular-nums text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                title="Lihat daftar Problem & Action"
+              >
+                {openProblems} problem →
+              </button>
+            ) : (
+              <span className="font-mono font-semibold tabular-nums text-emerald-300">Aman</span>
+            )}
           </div>
           <p className="text-[11px] leading-snug text-slate-300/90">
             {agingCount > 0
-              ? `${agingCount} unit melewati batas aging asah/vendor. Segera proses.`
+              ? `${agingCount} unit melewati batas aging asah/vendor. Klik angka di atas untuk menindaklanjuti.`
               : `${toolUnits.length} unit termonitor aktif di Plant ${profile.plant || 'RDJ-01'}.`}
           </p>
           <button
@@ -362,15 +391,15 @@ const Shell: React.FC = () => {
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] py-2 text-[11px] font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-cyan-300" />}
               <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
             </button>
             <button
               type="button"
-              onClick={logout}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] py-1.5 text-[11px] font-medium text-slate-200 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => setLogoutConfirm(true)}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] py-2 text-[11px] font-medium text-slate-200 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer whitespace-nowrap"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Keluar</span>
@@ -433,10 +462,26 @@ const Shell: React.FC = () => {
         </header>
 
         <main className="flex-1 px-4 md:px-7 py-5 pb-24 md:pb-8 max-w-[1440px] w-full mx-auto">
+          {(toolUnits.length >= 2000 || regrindOrders.length >= 1000) && (
+            <div className="no-print mb-4 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                Sebagian data mendekati batas muat aplikasi (
+                {toolUnits.length >= 2000 ? `${toolUnits.length} unit` : ''}
+                {toolUnits.length >= 2000 && regrindOrders.length >= 1000 ? ', ' : ''}
+                {regrindOrders.length >= 1000 ? `${regrindOrders.length} order asah` : ''}
+                ). Hubungi admin untuk menaikkan batas muat atau mengarsipkan data historis.
+              </span>
+            </div>
+          )}
           {page === 'dashboard' && <DashboardPage onNavigate={navigate} />}
           {page === 'scan' && <ScanPage initialUnitId={scanUnitId} onNavigate={navigate} />}
           {page === 'units' && (
-            <ToolUnitsPage initialStatusFilter={unitStatusFilter} onNavigate={navigate} />
+            <ToolUnitsPage
+              initialStatusFilter={unitStatusFilter}
+              initialAgingOnly={unitAgingOnly}
+              onNavigate={navigate}
+            />
           )}
           {page === 'stock' && <StockStatusPage initialLevelFilter={stockLevelFilter} />}
           {page === 'movements' && <MovementLogPage />}
@@ -448,7 +493,27 @@ const Shell: React.FC = () => {
           {page === 'master' && <MasterDataPage />}
           {page === 'approvals' && <QueuesPage mode="approvals" onNavigate={navigate} />}
           {page === 'offline-queue' && <QueuesPage mode="offline" onNavigate={navigate} />}
-          {page === 'admin' && <AdminPage />}
+          {page === 'admin' &&
+            (showAdminNav ? (
+              <AdminPage />
+            ) : (
+              <div className="exec-card bg-white dark:bg-[#111B2E] p-8 max-w-md mx-auto mt-10 text-center space-y-3">
+                <ShieldCheck className="h-8 w-8 text-amber-500 mx-auto" />
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                  Akses Terbatas
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Halaman Administrasi hanya dapat diakses oleh Admin, Warehouse Admin/SPV, atau Auditor.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('dashboard')}
+                  className="exec-btn-primary rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  Kembali ke Overview
+                </button>
+              </div>
+            ))}
         </main>
       </div>
 
@@ -522,6 +587,49 @@ const Shell: React.FC = () => {
       </div>
 
       <OfflineIndicator pendingCount={pendingOffline} />
+
+      {logoutConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLogoutConfirm(false)}
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
+          >
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Keluar dari BladeTrack?
+            </h3>
+            <p className="text-slate-600 dark:text-slate-300">
+              Anda masuk sebagai <strong>{profile.displayName}</strong> ({ROLE_LABELS[profile.role]}).
+              {pendingOffline > 0
+                ? ` Masih ada ${pendingOffline} draft offline yang belum disinkronkan di perangkat ini.`
+                : ''}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLogoutConfirm(false)}
+                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLogoutConfirm(false);
+                  void logout();
+                }}
+                className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 font-semibold cursor-pointer"
+              >
+                Ya, Keluar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

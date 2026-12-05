@@ -16,6 +16,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { sanitizeHttpUrl } from '../lib/security';
 import {
   ACTIVITY_RULES,
   DEFAULT_SETTINGS,
@@ -573,6 +574,11 @@ export interface ExecuteMovementInput {
   requireSpvApproval?: boolean;
   isSpv?: boolean;
   createIssueCategory?: IssueCategory;
+  approvalFinalize?: {
+    requestId: string;
+    reviewerName: string;
+    reviewNote: string;
+  };
 }
 
 export async function executeMovementTransaction(
@@ -589,9 +595,14 @@ export async function executeMovementTransaction(
   }
 
   // Optional SPV approval gate (when feature flag is ON and user is not SPV/Admin)
+  // Includes SELESAI DIASAH with outcome SCRAP so vendor scrap cannot bypass SPV approval
+  const needsApprovalGate =
+    rule.spvApprovalEligible ||
+    (input.activity === 'SELESAI DIASAH' && input.receiptOutcome === 'SCRAP');
+
   if (
     input.requireSpvApproval &&
-    rule.spvApprovalEligible &&
+    needsApprovalGate &&
     !input.isSpv &&
     !input.bypassApproval
   ) {
@@ -608,12 +619,16 @@ export async function executeMovementTransaction(
           activity: input.activity,
           eventDate: input.eventDate,
           machineId: input.machineId || '',
+          machineName: input.machineName || '',
           vendorId: input.vendorId || '',
           orderId: input.orderId || '',
+          ticketId: input.ticketId || '',
           counter: input.counter || '',
           remark: input.remark || '',
           pic: input.pic,
           specificationSnapshot: input.specificationSnapshot || '',
+          receiptOutcome: input.receiptOutcome || '',
+          createIssueCategory: input.createIssueCategory || '',
         },
         requestedByUid: user.uid,
         requestedByName: input.pic.slice(0, 100),
@@ -677,15 +692,43 @@ export async function executeMovementTransaction(
       }
 
       // Optional order read BEFORE any writes (Firestore transaction rule)
+      // Also read active vendor order if unit DIASAH is transitioned via SCRAP / KARAT
       let orderSnapData: RegrindOrder | null = null;
-      const orderIdClean = input.orderId ? sanitizeId(input.orderId) : '';
+      const shouldResolveVendorOrder =
+        (input.activity === 'SCRAP / RUSAK' || input.activity === 'KARAT') &&
+        unit.currentStatus === 'DIASAH' &&
+        Boolean(unit.currentOrderId);
+      const effectiveOrderId = input.orderId
+        ? sanitizeId(input.orderId)
+        : shouldResolveVendorOrder
+        ? sanitizeId(unit.currentOrderId)
+        : '';
+      const orderIdClean = effectiveOrderId;
       const orderRef = orderIdClean ? doc(db, 'regrindOrders', orderIdClean) : null;
       if (orderRef) {
         const os = await tx.get(orderRef);
         if (!os.exists()) {
-          throw new Error(`Order_ID ${orderIdClean} tidak ditemukan.`);
+          if (input.orderId) {
+            throw new Error(`Order_ID ${orderIdClean} tidak ditemukan.`);
+          }
+        } else {
+          orderSnapData = os.data() as RegrindOrder;
         }
-        orderSnapData = os.data() as RegrindOrder;
+      }
+
+      // If approving an SPV approval request, read it BEFORE any writes to guarantee atomicity
+      const approvalRef = input.approvalFinalize
+        ? doc(db, 'approvalRequests', sanitizeId(input.approvalFinalize.requestId))
+        : null;
+      if (approvalRef) {
+        const aprSnap = await tx.get(approvalRef);
+        if (!aprSnap.exists()) {
+          throw new Error('Dokumen pengajuan approval tidak ditemukan.');
+        }
+        const aprData = aprSnap.data() as ApprovalRequest;
+        if (aprData.status !== 'PENDING') {
+          throw new Error(`Pengajuan approval sudah berstatus ${aprData.status}.`);
+        }
       }
 
       // Determine final status/location
@@ -729,6 +772,11 @@ export async function executeMovementTransaction(
       } else if (input.activity === 'KARAT') {
         nextStorageArea = 'KARANTINA_QC';
       } else if (input.activity === 'LOLOS CEK KARAT') {
+        // Count the sharpening cycle if the blade entered PERLU CEK straight from vendor receipt
+        if (unit.lastActivity === 'SELESAI DIASAH') {
+          nextRegrind += 1;
+          nextLife = nextRegrind + 1;
+        }
         nextStorageArea = 'RAK_UTAMA';
       } else if (input.activity === 'SCRAP / RUSAK') {
         nextStorageArea = 'AREA_SCRAP';
@@ -790,8 +838,19 @@ export async function executeMovementTransaction(
         const received = Array.isArray(orderSnapData.unitIdsReceived) ? [...orderSnapData.unitIdsReceived] : [];
 
         if (input.activity === 'KIRIM KE VENDOR ASAH') {
+          if (orderSnapData.status === 'SELESAI') {
+            throw new Error(`Order ${orderIdClean} sudah berstatus SELESAI dan tidak bisa ditambah unit baru.`);
+          }
+          if (input.vendorId && orderSnapData.vendorId !== sanitizeId(input.vendorId)) {
+            throw new Error(
+              `Transisi ditolak: order ${orderIdClean} milik vendor ${orderSnapData.vendorId}, bukan ${input.vendorId}.`
+            );
+          }
           if (sent.includes(unitId)) {
             throw new Error(`Unit ${unitId} sudah tercatat dikirim pada order ${orderIdClean}.`);
+          }
+          if (sent.length >= 100) {
+            throw new Error(`Order ${orderIdClean} sudah mencapai batas maksimum 100 unit. Buat order baru.`);
           }
           sent.push(unitId);
           tx.update(orderRef, {
@@ -802,10 +861,18 @@ export async function executeMovementTransaction(
             updatedAt: serverTimestamp(),
           });
         } else if (input.activity === 'SELESAI DIASAH') {
+          if (unit.currentOrderId && sanitizeId(unit.currentOrderId) !== orderIdClean) {
+            throw new Error(
+              `Transisi ditolak: unit ${unitId} tercatat dikirim pada order ${unit.currentOrderId}, bukan ${orderIdClean}.`
+            );
+          }
           if (received.includes(unitId)) {
             throw new Error(`Unit ${unitId} sudah tercatat diterima pada order ${orderIdClean}.`);
           }
           if (!sent.includes(unitId)) {
+            if (sent.length >= 100) {
+              throw new Error(`Order ${orderIdClean} sudah mencapai batas maksimum 100 unit.`);
+            }
             sent.push(unitId);
           }
           received.push(unitId);
@@ -820,7 +887,41 @@ export async function executeMovementTransaction(
             status: nextOrderStatus,
             updatedAt: serverTimestamp(),
           });
+        } else if (shouldResolveVendorOrder && orderSnapData.status !== 'SELESAI') {
+          if (sent.includes(unitId) && !received.includes(unitId)) {
+            received.push(unitId);
+          }
+          const allBack = received.length >= sent.length && sent.length > 0;
+          const tag = `[${unitId}: ${input.activity} ${input.eventDate.slice(0, 10)}]`;
+          const mergedNote = orderSnapData.notes
+            ? `${orderSnapData.notes} ${tag}`.slice(0, 300)
+            : tag.slice(0, 300);
+          tx.update(orderRef, {
+            unitIdsReceived: received,
+            qtyReceived: received.length,
+            tglTerima: allBack ? input.eventDate.slice(0, 20) : orderSnapData.tglTerima || '',
+            status: allBack
+              ? 'SELESAI'
+              : orderSnapData.status === 'DISCREPANCY'
+              ? 'DISCREPANCY'
+              : received.length > 0
+              ? 'PARSIAL'
+              : orderSnapData.status,
+            notes: mergedNote,
+            updatedAt: serverTimestamp(),
+          });
         }
+      }
+
+      // 3b. Atomically finalize approval request if triggered by SPV approval
+      if (approvalRef && input.approvalFinalize) {
+        tx.update(approvalRef, {
+          status: 'APPROVED',
+          reviewedByUid: user.uid,
+          reviewedByName: input.approvalFinalize.reviewerName.slice(0, 100),
+          reviewNote: input.approvalFinalize.reviewNote.trim().slice(0, 240),
+          updatedAt: serverTimestamp(),
+        });
       }
 
       // 4. Link ticket if provided
@@ -883,7 +984,8 @@ export async function executeMovementTransaction(
         error.message.includes('SCRAP') ||
         error.message.includes('wajib') ||
         error.message.includes('sudah tercatat') ||
-        error.message.includes('sudah berstatus'))
+        error.message.includes('sudah berstatus') ||
+        error.message.includes('batas maksimum'))
     ) {
       throw error;
     }
@@ -918,7 +1020,7 @@ export async function createRegrindRequest(input: {
       condition: (input.condition || 'Tumpul').slice(0, 40),
       actualUsage: (input.actualUsage || '').trim().slice(0, 60),
       notes: (input.notes || '').trim().slice(0, 240),
-      photoUrl: (input.photoUrl || '').trim().slice(0, 400),
+      photoUrl: sanitizeHttpUrl(input.photoUrl, 400),
       verificationStatus: 'MENUNGGU',
       selectedUnitId: '',
       processStatus: 'BELUM_DICATAT',
@@ -933,15 +1035,23 @@ export async function createRegrindRequest(input: {
 }
 
 export async function rejectRegrindRequest(ticketId: string, notes: string): Promise<void> {
+  const cleanId = sanitizeId(ticketId);
   try {
-    await updateDoc(doc(db, 'regrindRequests', ticketId), {
+    await updateDoc(doc(db, 'regrindRequests', cleanId), {
       verificationStatus: 'DITOLAK',
       processStatus: 'DIBATALKAN',
       notes: notes.trim().slice(0, 240),
       updatedAt: serverTimestamp(),
     });
+    await writeAudit({
+      action: 'REJECT_TICKET',
+      targetCollection: 'regrindRequests',
+      targetId: cleanId,
+      outcome: 'SUCCESS',
+      summary: `Tolak tiket ${cleanId}: ${notes.trim().slice(0, 200) || '-'}`,
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `regrindRequests/${ticketId}`);
+    handleFirestoreError(error, OperationType.UPDATE, `regrindRequests/${cleanId}`);
   }
 }
 
@@ -1001,13 +1111,31 @@ export async function updateRegrindOrderMeta(
   orderId: string,
   patch: Partial<Pick<RegrindOrder, 'tglPr' | 'tglBc' | 'noBc' | 'bcType' | 'noSj' | 'totalCost' | 'notes' | 'status'>>
 ): Promise<void> {
+  const cleanOrderId = sanitizeId(orderId);
+  if (!cleanOrderId) throw new Error('Order_ID tidak valid.');
+  const safePatch: Record<string, unknown> = {};
+  if (patch.tglPr !== undefined) safePatch.tglPr = String(patch.tglPr).trim().slice(0, 20);
+  if (patch.tglBc !== undefined) safePatch.tglBc = String(patch.tglBc).trim().slice(0, 20);
+  if (patch.noBc !== undefined) safePatch.noBc = String(patch.noBc).trim().slice(0, 60);
+  if (patch.bcType !== undefined) safePatch.bcType = String(patch.bcType).trim().slice(0, 30);
+  if (patch.noSj !== undefined) safePatch.noSj = String(patch.noSj).trim().slice(0, 60);
+  if (patch.totalCost !== undefined) safePatch.totalCost = Math.max(0, Number(patch.totalCost) || 0);
+  if (patch.notes !== undefined) safePatch.notes = String(patch.notes).trim().slice(0, 300);
+  if (patch.status !== undefined) safePatch.status = patch.status;
   try {
-    await updateDoc(doc(db, 'regrindOrders', orderId), {
-      ...patch,
+    await updateDoc(doc(db, 'regrindOrders', cleanOrderId), {
+      ...safePatch,
       updatedAt: serverTimestamp(),
     });
+    await writeAudit({
+      action: 'UPDATE_ORDER_META',
+      targetCollection: 'regrindOrders',
+      targetId: cleanOrderId,
+      outcome: 'SUCCESS',
+      summary: `Update dokumen/status order ${cleanOrderId} (${Object.keys(safePatch).join(', ')})`,
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `regrindOrders/${orderId}`);
+    handleFirestoreError(error, OperationType.UPDATE, `regrindOrders/${cleanOrderId}`);
   }
 }
 
@@ -1042,6 +1170,13 @@ export async function createProblemAction(input: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    await writeAudit({
+      action: 'CREATE_PROBLEM',
+      targetCollection: 'problemActions',
+      targetId: issueId,
+      outcome: 'SUCCESS',
+      summary: `[${input.category}] ${input.unitId || input.orderId || 'Umum'} — ${input.description.trim().slice(0, 180)}`,
+    });
     return issueId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `problemActions/${issueId}`);
@@ -1052,13 +1187,66 @@ export async function updateProblemAction(
   issueId: string,
   patch: Partial<Pick<ProblemAction, 'status' | 'rootCause' | 'actionPlan' | 'resolution' | 'pic' | 'dueDate'>>
 ): Promise<void> {
+  const cleanId = sanitizeId(issueId);
   try {
-    await updateDoc(doc(db, 'problemActions', issueId), {
+    await updateDoc(doc(db, 'problemActions', cleanId), {
       ...patch,
       updatedAt: serverTimestamp(),
     });
+    await writeAudit({
+      action: patch.status === 'CLOSED' ? 'CLOSE_PROBLEM' : 'UPDATE_PROBLEM',
+      targetCollection: 'problemActions',
+      targetId: cleanId,
+      outcome: 'SUCCESS',
+      summary: `Status=${patch.status || '-'} · ${String(patch.resolution || patch.actionPlan || '').slice(0, 180)}`,
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `problemActions/${issueId}`);
+    handleFirestoreError(error, OperationType.UPDATE, `problemActions/${cleanId}`);
+  }
+}
+
+// ---------- Identifier Corrections (Audit mapping oldId -> canonicalId) ----------
+export interface IdentifierCorrection {
+  oldId: string;
+  canonicalId: string;
+  reason: string;
+  correctedDate?: string;
+  approvedBy?: string;
+}
+
+export async function fetchIdentifierCorrections(maxDocs = 200): Promise<IdentifierCorrection[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'identifierCorrections'), limit(maxDocs)));
+    return snap.docs
+      .map((d) => d.data() as IdentifierCorrection)
+      .sort((a, b) => (b.correctedDate || '').localeCompare(a.correctedDate || ''));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'identifierCorrections');
+  }
+}
+
+export async function saveIdentifierCorrection(item: IdentifierCorrection): Promise<void> {
+  const oldId = sanitizeId(item.oldId);
+  const canonicalId = sanitizeId(item.canonicalId);
+  if (!oldId || !canonicalId) throw new Error('ID lama dan ID kanonik wajib diisi (huruf/angka/strip).');
+  if (oldId === canonicalId) throw new Error('ID lama dan ID kanonik tidak boleh sama.');
+  try {
+    await setDoc(doc(db, 'identifierCorrections', oldId), {
+      oldId,
+      canonicalId,
+      reason: item.reason.trim().slice(0, 200),
+      correctedDate: (item.correctedDate || todayISO()).slice(0, 20),
+      approvedBy: (item.approvedBy || auth.currentUser?.displayName || '').slice(0, 100),
+    });
+    await writeAudit({
+      action: 'UPSERT_ID_CORRECTION',
+      targetCollection: 'identifierCorrections',
+      targetId: oldId,
+      outcome: 'SUCCESS',
+      summary: `Koreksi ID ${oldId} → ${canonicalId} (${item.reason.trim().slice(0, 120)})`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `identifierCorrections/${oldId}`);
   }
 }
 
@@ -1075,18 +1263,37 @@ export async function reviewApprovalRequest(
   if (decision === 'APPROVED' && req.targetType === 'MOVEMENT') {
     const p = req.payload as Record<string, string>;
     await executeMovementTransaction({
+      transactionId: sanitizeId(`TRX_${req.requestId}`),
       unitId: p.unitId || req.unitId,
       activity: (p.activity || req.activity) as OfficialActivity,
       eventDate: p.eventDate || todayISO(),
       machineId: p.machineId || '',
+      machineName: p.machineName || '',
       vendorId: p.vendorId || '',
       orderId: p.orderId || '',
+      ticketId: p.ticketId || '',
       counter: p.counter || '',
       remark: `${p.remark || ''} [SPV APPROVED by ${reviewerName}: ${reviewNote || 'OK'}]`.trim(),
       pic: p.pic || req.requestedByName,
       specificationSnapshot: p.specificationSnapshot || '',
+      receiptOutcome: (p.receiptOutcome as 'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP') || undefined,
+      createIssueCategory: (p.createIssueCategory as IssueCategory) || undefined,
       bypassApproval: true,
+      approvalFinalize: {
+        requestId: req.requestId,
+        reviewerName,
+        reviewNote,
+      },
     });
+    await writeAudit({
+      action: 'APPROVE_REQUEST',
+      targetCollection: 'approvalRequests',
+      targetId: req.requestId,
+      outcome: 'SUCCESS',
+      summary: `APPROVED ${req.activity} (${req.unitId}) — ${reviewNote || '-'}`,
+      actorName: reviewerName,
+    });
+    return;
   }
 
   try {

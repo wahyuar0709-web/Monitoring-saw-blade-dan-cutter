@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
+import { sanitizeExcelRows } from '../lib/security';
 import {
   createProblemAction,
   createRegrindOrder,
@@ -21,6 +23,7 @@ import {
   updateRegrindOrderMeta,
 } from '../services/firestoreService';
 import {
+  canApprove,
   canOperate,
   daysBetween,
   todayISO,
@@ -37,7 +40,9 @@ const PAGE_SIZE = 20;
 
 export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const {
+    loadingData,
     profile,
+    settings,
     vendors,
     vendorMap,
     toolUnits,
@@ -48,6 +53,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   } = useApp();
 
   const operable = canOperate(profile?.role);
+  const userIsSpv = canApprove(profile?.role);
   const canEditDocs =
     operable || profile?.role === 'EXIM' || profile?.role === 'PURCHASING';
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
@@ -112,6 +118,17 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const [selectedToRecv, setSelectedToRecv] = useState<string[]>([]);
   const [recvDate, setRecvDate] = useState(todayISO());
   const [recvRemark, setRecvRemark] = useState('');
+
+  useEscapeKey(
+    (createOpen || Boolean(editOrder) || Boolean(discOrder) || Boolean(sendOrder) || Boolean(recvOrder)) && !busy,
+    () => {
+      setCreateOpen(false);
+      setEditOrder(null);
+      setDiscOrder(null);
+      setSendOrder(null);
+      setRecvOrder(null);
+    }
+  );
 
   const waitingUnits = useMemo(
     () => toolUnits.filter((u) => u.currentStatus === 'MENUNGGU ASAH'),
@@ -282,11 +299,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
     if (!recvOrder || selectedToRecv.length === 0 || busy) return;
     setBusy(true);
     let ok = 0;
+    let queuedSpv = 0;
     try {
       for (const uid of selectedToRecv) {
         const u = toolUnits.find((x) => x.unitId === uid);
         const outcome = recvOutcomes[uid] || 'SIAP PAKAI';
-        await executeMovementTransaction({
+        const res = await executeMovementTransaction({
           unitId: uid,
           activity: 'SELESAI DIASAH',
           eventDate: recvDate,
@@ -296,10 +314,16 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           pic: profile?.displayName || 'Warehouse',
           specificationSnapshot: u ? toolTypeMap[u.toolCode]?.specification || '' : '',
           remark: recvRemark.trim() || `Terima dari order ${recvOrder.orderId} (${outcome})`,
+          requireSpvApproval: settings.requireSpvApproval,
+          isSpv: userIsSpv,
         });
-        ok += 1;
+        if (res.mode === 'PENDING_APPROVAL') queuedSpv += 1;
+        else ok += 1;
       }
-      notify(`${ok} unit diterima dari order ${recvOrder.orderId}.`, 'success');
+      const msgParts: string[] = [];
+      if (ok > 0) msgParts.push(`${ok} unit diterima`);
+      if (queuedSpv > 0) msgParts.push(`${queuedSpv} unit SCRAP menunggu approval SPV`);
+      notify(`${msgParts.join(' · ')} pada order ${recvOrder.orderId}.`, queuedSpv > 0 && ok === 0 ? 'warning' : 'success');
       setRecvOrder(null);
       setSelectedToRecv([]);
       setRecvRemark('');
@@ -360,7 +384,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       Biaya_Total: o.totalCost,
       Catatan: o.notes,
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Regrind Orders');
     XLSX.writeFile(wb, `Kontrol_Asah_${todayISO()}.xlsx`);
@@ -447,7 +471,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         </div>
       </div>
 
-      {filteredOrders.length === 0 ? (
+      {loadingData && regrindOrders.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-400">
+          Memuat daftar Kontrol Asah...
+        </div>
+      ) : filteredOrders.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
           Tidak ada Regrind Order yang cocok dengan filter.
         </div>
@@ -1002,6 +1030,8 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
               ) : (
                 filteredWaitingUnits.map((u) => {
                   const checked = selectedToSend.includes(u.unitId);
+                  const maxR = toolTypeMap[u.toolCode]?.maxRegrind ?? 4;
+                  const atMax = (Number(u.regrindCount) || 0) >= maxR;
                   return (
                     <label
                       key={u.unitId}
@@ -1019,13 +1049,21 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                           className="accent-blue-600 shrink-0"
                         />
                         <div className="min-w-0">
-                          <div className="font-mono font-semibold truncate">{u.unitId}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-semibold truncate">{u.unitId}</span>
+                            {atMax && (
+                              <span className="font-mono text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                                ⚠ Max Regrind ({u.regrindCount}/{maxR})
+                              </span>
+                            )}
+                          </div>
                           <div className="font-mono text-[10px] text-slate-600 dark:text-slate-300 truncate">
                             {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                            {!atMax ? ` · RG ${u.regrindCount}/${maxR}` : ''}
                           </div>
                         </div>
                       </div>
-                      <span className="font-mono text-amber-500 shrink-0">{daysBetween(u.lastEventDate) ?? 0} hr</span>
+                      <span className="font-mono text-amber-600 dark:text-amber-400 shrink-0">{daysBetween(u.lastEventDate) ?? 0} hr</span>
                     </label>
                   );
                 })

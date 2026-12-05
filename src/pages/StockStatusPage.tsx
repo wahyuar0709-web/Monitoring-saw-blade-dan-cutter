@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
+import { sanitizeExcelRows } from '../lib/security';
 import { classifyStockLevel, computeSafetyStock, type StockLevel } from '../types/domain';
 
 interface Props {
@@ -9,7 +10,7 @@ interface Props {
 }
 
 export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
-  const { settings, toolTypes, toolUnits } = useApp();
+  const { loadingData, settings, toolTypes, toolUnits } = useApp();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
   const [level, setLevel] = useState<'ALL' | StockLevel>(initialLevelFilter ?? 'ALL');
@@ -86,7 +87,7 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
       Min_Safety_Stock: r.safetyStock,
       Status_Stok: r.stockLevel,
     }));
-    const ws = XLSX.utils.json_to_sheet(data);
+    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(data));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Stock Status');
     XLSX.writeFile(wb, `Stock_Status_${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -179,29 +180,36 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
                 <td className="px-3 py-2 text-slate-500">
                   {r.toolType} · {r.defaultRack || '—'}
                 </td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums text-emerald-500 font-semibold">
+                <td className="px-3 py-2 font-mono text-right tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
                   {r.ready}
                 </td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums text-sky-400">{r.inUse}</td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums text-amber-400">{r.wait}</td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums text-indigo-400">{r.vendor}</td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums text-orange-400">{r.check}</td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums font-semibold">{r.activeTotal}</td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums text-slate-400">{r.scrap}</td>
-                <td className="px-3 py-2 font-mono text-right tabular-nums text-slate-400">{r.safetyStock}</td>
+                <td className="px-3 py-2 font-mono text-right tabular-nums text-sky-700 dark:text-sky-400 font-medium">{r.inUse}</td>
+                <td className="px-3 py-2 font-mono text-right tabular-nums text-amber-700 dark:text-amber-400 font-medium">{r.wait}</td>
+                <td className="px-3 py-2 font-mono text-right tabular-nums text-indigo-700 dark:text-indigo-400 font-medium">{r.vendor}</td>
+                <td className="px-3 py-2 font-mono text-right tabular-nums text-orange-700 dark:text-orange-400 font-medium">{r.check}</td>
+                <td className="px-3 py-2 font-mono text-right tabular-nums font-semibold text-slate-900 dark:text-slate-100">{r.activeTotal}</td>
+                <td className="px-3 py-2 font-mono text-right tabular-nums text-slate-500 dark:text-slate-400">{r.scrap}</td>
+                <td className="px-3 py-2 font-mono text-right tabular-nums text-slate-600 dark:text-slate-400">{r.safetyStock}</td>
                 <td
                   className={`px-3 py-2 font-mono text-right font-semibold ${
                     r.stockLevel === 'KRITIS'
-                      ? 'text-red-500'
+                      ? 'text-red-600 dark:text-red-400'
                       : r.stockLevel === 'TIPIS'
-                      ? 'text-amber-500'
-                      : 'text-emerald-500'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
                   }`}
                 >
                   {r.stockLevel}
                 </td>
               </tr>
             ))}
+            {loadingData && toolTypes.length === 0 && (
+              <tr>
+                <td colSpan={12} className="px-4 py-10 text-center text-slate-400">
+                  Memuat data Stock Status...
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

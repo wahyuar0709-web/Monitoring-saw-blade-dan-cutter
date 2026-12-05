@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   addToolMachine,
   removeToolMachine,
@@ -42,6 +43,12 @@ export const MasterDataPage: React.FC = () => {
   const [relMachine, setRelMachine] = useState('');
   const [relNotes, setRelNotes] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEscapeKey((Boolean(editTool) || Boolean(editMachine) || Boolean(editVendor)) && !saving, () => {
+    setEditTool(null);
+    setEditMachine(null);
+    setEditVendor(null);
+  });
 
   const q = search.trim().toLowerCase();
 
@@ -493,7 +500,7 @@ export const MasterDataPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditVendor({ ...v })}
-                        className="text-amber-500 hover:underline font-medium cursor-pointer"
+                        className="text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                       >
                         Edit
                       </button>

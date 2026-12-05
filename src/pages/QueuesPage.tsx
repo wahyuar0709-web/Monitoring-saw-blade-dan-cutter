@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { removeOfflineDraft, saveOfflineDraft, type OfflineMovementDraft } from '../lib/offlineQueue';
 import { executeMovementTransaction, reviewApprovalRequest } from '../services/firestoreService';
-import { canApprove } from '../types/domain';
+import { canApprove, canEditMaster } from '../types/domain';
 
 interface Props {
   mode: 'approvals' | 'offline';
@@ -26,13 +26,15 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
   } = useApp();
   const isOnline = useOnlineStatus();
   const isSpv = canApprove(profile?.role);
+  const canOpenAdmin = canEditMaster(profile?.role);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
 
-  const syncSingleDraft = async (draft: OfflineMovementDraft) => {
+  const syncSingleDraft = async (draft: OfflineMovementDraft, silent = false): Promise<boolean> => {
     if (!isOnline) {
-      notify('Masih offline. Tunggu koneksi pulih untuk sinkronisasi.', 'warning');
-      return;
+      if (!silent) notify('Masih offline. Tunggu koneksi pulih untuk sinkronisasi.', 'warning');
+      return false;
     }
     setBusyId(draft.id);
     try {
@@ -48,24 +50,53 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
         machineName: draft.machineId ? machineMap[draft.machineId]?.machineName : undefined,
         vendorId: draft.vendorId,
         orderId: draft.orderId,
+        ticketId: draft.ticketId,
         counter: draft.counter,
         remark: draft.remark,
         pic: draft.createdByName,
         specificationSnapshot: unit ? toolTypeMap[unit.toolCode]?.specification || '' : '',
         receiptOutcome: draft.receiptOutcome,
+        createIssueCategory: draft.createIssueCategory,
         requireSpvApproval: settings.requireSpvApproval,
         isSpv,
       });
       await saveOfflineDraft({ ...draft, status: 'ACCEPTED', errorMessage: '' });
-      notify(`Draft ${draft.id} diterima server.`, 'success');
-      await refreshAll();
+      if (!silent) {
+        notify(`Draft ${draft.id} diterima server.`, 'success');
+        await refreshAll();
+      }
+      return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       await saveOfflineDraft({ ...draft, status: 'NEEDS_REVIEW', errorMessage: msg });
       await refreshOfflineDrafts();
-      notify(`Draft ${draft.id} ditolak server: ${msg}`, 'error');
+      if (!silent) notify(`Draft ${draft.id} ditolak server: ${msg}`, 'error');
+      return false;
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const pendingDrafts = offlineDrafts.filter((d) => d.status !== 'ACCEPTED');
+
+  const syncAllDrafts = async () => {
+    if (!isOnline || syncingAll || pendingDrafts.length === 0) return;
+    setSyncingAll(true);
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (const d of pendingDrafts) {
+        const res = await syncSingleDraft(d, true);
+        if (res) ok += 1;
+        else fail += 1;
+      }
+      await refreshAll();
+      notify(
+        `Sync selesai: ${ok} diterima${fail > 0 ? `, ${fail} perlu dicek` : ''}.`,
+        fail > 0 ? 'warning' : 'success'
+      );
+    } finally {
+      setSyncingAll(false);
     }
   };
 
@@ -84,13 +115,15 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
               </strong>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('admin')}
-            className="text-xs font-medium text-amber-500 hover:underline cursor-pointer"
-          >
-            Atur Feature Flag →
-          </button>
+          {canOpenAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="text-xs font-medium text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+            >
+              Atur Feature Flag →
+            </button>
+          )}
         </div>
 
         {!settings.requireSpvApproval && (
@@ -229,13 +262,28 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
             · Koneksi: <strong>{isOnline ? 'Online' : 'Offline'}</strong>
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('admin')}
-          className="text-xs font-medium text-amber-500 hover:underline cursor-pointer"
-        >
-          Atur Feature Flag →
-        </button>
+        <div className="flex items-center gap-3 flex-wrap">
+          {pendingDrafts.length > 0 && (
+            <button
+              type="button"
+              disabled={!isOnline || syncingAll || Boolean(busyId)}
+              onClick={syncAllDrafts}
+              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
+              {syncingAll ? 'Menyinkronkan...' : `Sync Semua (${pendingDrafts.length})`}
+            </button>
+          )}
+          {canOpenAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="text-xs font-medium text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+            >
+              Atur Feature Flag →
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#111B2E] p-4 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">

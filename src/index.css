@@ -116,6 +116,15 @@
   }
 }
 
+/* Comfortable shop-floor touch targets on mobile devices */
+@media (max-width: 767px) {
+  .exec-canvas input:not([type="checkbox"]):not([type="radio"]),
+  .exec-canvas select,
+  .exec-canvas button.exec-btn-primary {
+    min-height: 40px;
+  }
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

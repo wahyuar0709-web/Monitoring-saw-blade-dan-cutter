@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { QrLabelModal } from '../components/QrLabelModal';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { fetchMovementLogs, registerNewToolUnit } from '../services/firestoreService';
 import {
   canEditMaster,
@@ -23,18 +24,32 @@ import {
 
 interface Props {
   initialStatusFilter?: 'ALL' | ToolStatus;
+  initialAgingOnly?: boolean;
   onNavigate: (page: string, unitId?: string, statusFilter?: 'ALL' | ToolStatus) => void;
 }
 
 const PAGE_SIZE = 25;
 
-export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate }) => {
-  const { profile, settings, toolTypes, toolTypeMap, toolUnits, vendorMap, refreshAll, notify } =
-    useApp();
+export const ToolUnitsPage: React.FC<Props> = ({
+  initialStatusFilter,
+  initialAgingOnly,
+  onNavigate,
+}) => {
+  const {
+    loadingData,
+    profile,
+    settings,
+    toolTypes,
+    toolTypeMap,
+    toolUnits,
+    vendorMap,
+    refreshAll,
+    notify,
+  } = useApp();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ToolStatus>(initialStatusFilter || 'ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
-  const [agingOnly, setAgingOnly] = useState(false);
+  const [agingOnly, setAgingOnly] = useState(Boolean(initialAgingOnly));
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -43,6 +58,13 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
       setPage(1);
     }
   }, [initialStatusFilter]);
+
+  useEffect(() => {
+    if (initialAgingOnly !== undefined) {
+      setAgingOnly(initialAgingOnly);
+      setPage(1);
+    }
+  }, [initialAgingOnly]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [qrItems, setQrItems] = useState<Array<{
@@ -68,6 +90,11 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
   const [mismatchDetail, setMismatchDetail] = useState('');
   const [newRemark, setNewRemark] = useState('');
   const [savingNew, setSavingNew] = useState(false);
+
+  useEscapeKey((Boolean(detailUnit) || registerOpen) && !savingNew && !qrItems, () => {
+    setDetailUnit(null);
+    setRegisterOpen(false);
+  });
 
   const canCreate = canEditMaster(profile?.role);
 
@@ -194,9 +221,9 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
             <button
               type="button"
               onClick={() => openBatchQr(selectedIds)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-[#1E2D45] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1E2D45] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
             >
-              <QrCode className="h-3.5 w-3.5 text-amber-500" />
+              <QrCode className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
               Cetak QR ({selectedIds.length})
             </button>
           )}
@@ -317,7 +344,13 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-              {pageRows.length === 0 ? (
+              {loadingData && toolUnits.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                    Memuat daftar Tool Unit...
+                  </td>
+                </tr>
+              ) : pageRows.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
                     Tidak ada Tool Unit yang cocok dengan filter.
@@ -435,8 +468,16 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
 
       {/* Unit Detail Drawer */}
       {detailUnit && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
-          <div className="w-full max-w-lg h-full overflow-y-auto border-l border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-5">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setDetailUnit(null)}
+          className="fixed inset-0 z-50 flex justify-end bg-black/60"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg h-full overflow-y-auto border-l border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-5"
+          >
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -495,7 +536,7 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
               {detailUnit.currentCycleId && (
                 <div className="col-span-2">
                   <dt className="text-slate-500">Cycle_ID Aktif</dt>
-                  <dd className="font-mono mt-0.5 text-amber-500">{detailUnit.currentCycleId}</dd>
+                  <dd className="font-mono mt-0.5 text-blue-600 dark:text-cyan-400 font-semibold">{detailUnit.currentCycleId}</dd>
                 </div>
               )}
             </dl>
@@ -504,9 +545,9 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
               <button
                 type="button"
                 onClick={() => openBatchQr([detailUnit.unitId])}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 dark:border-[#1E2D45] py-2 text-xs font-medium cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1E2D45] py-2 text-xs font-medium cursor-pointer"
               >
-                <QrCode className="h-3.5 w-3.5 text-amber-500" />
+                <QrCode className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
                 Label QR
               </button>
               <button
@@ -559,8 +600,14 @@ export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate
 
       {/* Register Unit Modal */}
       {registerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !savingNew && setRegisterOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleRegister}
             className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4"
           >

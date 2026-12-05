@@ -1,4 +1,4 @@
-import type { OfficialActivity, QueueItemStatus } from '../types/domain';
+import type { IssueCategory, OfficialActivity, QueueItemStatus } from '../types/domain';
 
 export interface OfflineMovementDraft {
   id: string; // idempotency transactionId
@@ -13,6 +13,7 @@ export interface OfflineMovementDraft {
   remark?: string;
   specMatches?: boolean;
   receiptOutcome?: 'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP';
+  createIssueCategory?: IssueCategory;
   createdByUid: string;
   createdByName: string;
   createdAtIso: string;

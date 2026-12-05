@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Download, WifiOff, X } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWA';
 
 export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  useEscapeKey(showIOSGuide, () => setShowIOSGuide(false));
 
   if (isInstalled) return null;
 
@@ -34,8 +36,16 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact }) =
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-            <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-6 shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setShowIOSGuide(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] p-6 shadow-2xl"
+            >
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                   Pasang di iPhone / iPad
@@ -78,7 +88,7 @@ export const OfflineIndicator: React.FC<{ pendingCount?: number }> = ({ pendingC
   return (
     <div
       role="status"
-      className="no-print fixed bottom-18 md:bottom-4 left-4 z-50 flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-950/95 px-3 py-2 text-xs font-medium text-amber-200"
+      className="no-print fixed bottom-16 md:bottom-4 left-3 right-3 sm:right-auto sm:left-4 z-50 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-950/95 px-3.5 py-2 text-xs font-medium text-amber-100 shadow-lg"
     >
       <WifiOff className="h-3.5 w-3.5 text-amber-400 shrink-0" />
       <span>

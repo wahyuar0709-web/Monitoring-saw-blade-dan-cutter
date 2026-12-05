@@ -11,6 +11,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { saveOfflineDraft } from '../lib/offlineQueue';
 import { executeMovementTransaction, fetchUnitById } from '../services/firestoreService';
@@ -75,6 +76,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   const [isMissingScrap, setIsMissingScrap] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  useEscapeKey(confirmOpen && !submitting, () => setConfirmOpen(false));
   const [lastResult, setLastResult] = useState<{
     mode: 'COMMITTED' | 'PENDING_APPROVAL' | 'OFFLINE_QUEUED';
     id: string;
@@ -263,7 +265,11 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   const activeRule = activity ? ACTIVITY_RULES[activity] : null;
   const spec = unit ? toolTypeMap[unit.toolCode] : undefined;
   const willNeedApproval = Boolean(
-    activeRule && settings.requireSpvApproval && activeRule.spvApprovalEligible && !userIsSpv
+    activeRule &&
+      settings.requireSpvApproval &&
+      (activeRule.spvApprovalEligible ||
+        (activity === 'SELESAI DIASAH' && receiptOutcome === 'SCRAP')) &&
+      !userIsSpv
   );
 
   const validateBeforeConfirm = (): string | null => {
@@ -320,6 +326,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           counter: counter || undefined,
           remark: finalRemark,
           receiptOutcome: activity === 'SELESAI DIASAH' ? receiptOutcome : undefined,
+          createIssueCategory: activity === 'SCRAP / RUSAK' && isMissingScrap ? 'HILANG' : undefined,
           createdByUid: fbUser.uid,
           createdByName: picName,
           createdAtIso: new Date().toISOString(),
@@ -351,6 +358,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         pic: picName,
         specificationSnapshot: spec?.specification || '',
         receiptOutcome: activity === 'SELESAI DIASAH' ? receiptOutcome : undefined,
+        createIssueCategory: activity === 'SCRAP / RUSAK' && isMissingScrap ? 'HILANG' : undefined,
         requireSpvApproval: settings.requireSpvApproval,
         isSpv: userIsSpv,
       });
@@ -443,7 +451,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               )}
               {cameraActive && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="h-44 w-44 rounded-lg border-2 border-amber-400/90" />
+                  <div className="h-44 w-44 rounded-xl border-2 border-cyan-400/90" />
                 </div>
               )}
             </div>
@@ -887,7 +895,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                       )}
 
                       {!isOnline && (
-                        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-300">
+                        <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                           <WifiOff className="h-4 w-4 shrink-0" />
                           <span>
                             {settings.enableOfflineQueue
@@ -924,8 +932,16 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
       {/* Confirmation Modal */}
       {confirmOpen && unit && activity && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !submitting && setConfirmOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6"
+          >
             <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Konfirmasi Transaksi
             </h3>

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { createProblemAction, updateProblemAction } from '../services/firestoreService';
 import {
   canOperate,
@@ -14,13 +15,16 @@ interface Props {
   onNavigate: (page: string, unitId?: string) => void;
 }
 
+const PAGE_SIZE = 20;
+
 export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
-  const { profile, problemActions, toolUnits, toolTypeMap, refreshAll, notify } = useApp();
+  const { loadingData, profile, problemActions, toolUnits, toolTypeMap, refreshAll, notify } = useApp();
   const operable = canOperate(profile?.role);
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ACTIVE');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | IssueCategory>('ALL');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [openNew, setOpenNew] = useState(false);
   const [unitId, setUnitId] = useState('');
   const [orderId, setOrderId] = useState('');
@@ -33,6 +37,15 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
   const [saving, setSaving] = useState(false);
 
   const [editItem, setEditItem] = useState<ProblemAction | null>(null);
+
+  useEscapeKey((openNew || Boolean(editItem)) && !saving, () => {
+    setOpenNew(false);
+    setEditItem(null);
+  });
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, categoryFilter, search]);
 
   const unitSuggestions = useMemo(() => {
     const q = unitId.trim().toLowerCase();
@@ -199,13 +212,19 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         </select>
       </div>
 
-      {rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
+      {loadingData && problemActions.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-400">
+          Memuat catatan Problem & Action...
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
           Tidak ada catatan Problem & Action pada filter ini.
         </div>
       ) : (
         <div className="space-y-2.5">
-          {rows.map((p) => (
+          {rows
+            .slice((Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE_SIZE))) - 1) * PAGE_SIZE, Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE_SIZE))) * PAGE_SIZE)
+            .map((p) => (
             <div
               key={p.issueId}
               className="exec-card bg-white dark:bg-[#111B2E] p-4 flex flex-col md:flex-row md:items-start justify-between gap-3 text-xs"
@@ -259,10 +278,10 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 <span
                   className={`font-mono font-semibold ${
                     p.status === 'CLOSED'
-                      ? 'text-emerald-500'
+                      ? 'text-emerald-600 dark:text-emerald-400'
                       : p.status === 'IN_PROGRESS'
-                      ? 'text-sky-400'
-                      : 'text-orange-500'
+                      ? 'text-sky-700 dark:text-sky-400'
+                      : 'text-orange-600 dark:text-orange-400'
                   }`}
                 >
                   {p.status}
@@ -271,7 +290,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => setEditItem({ ...p })}
-                    className="rounded border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                    className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
                   >
                     Update
                   </button>
@@ -282,9 +301,47 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         </div>
       )}
 
+      {rows.length > PAGE_SIZE && (() => {
+        const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+        const currentPage = Math.min(page, totalPages);
+        return (
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-mono">
+              Halaman {currentPage} / {totalPages} · {rows.length} catatan
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+                aria-label="Halaman sebelumnya"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+                className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+                aria-label="Halaman berikutnya"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {openNew && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !saving && setOpenNew(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreate}
             className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
           >
