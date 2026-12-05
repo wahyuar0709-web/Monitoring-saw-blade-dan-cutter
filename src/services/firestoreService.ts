@@ -1225,3 +1225,293 @@ export async function importMasterDataBatched(
     handleFirestoreError(error, OperationType.WRITE, 'batch_master_import');
   }
 }
+
+// ---------- Full Clean Migration Importer (Master + Regrind Orders + Movement Logs) ----------
+export interface FullMigrationSummary {
+  rawLegacyMovements: number;
+  droppedLegacyRows: number;
+  cleanMovementsTotal: number;
+  bySource: Record<string, number>;
+  byDateSource: Record<string, number>;
+  unitFinalStatus: Record<string, number>;
+  regrindOrderStatus: Record<string, number>;
+  auditChangesTotal: number;
+  auditByCategory: Record<string, number>;
+  autoToolMachinesAdded: number;
+}
+
+export interface FullMigrationPayload {
+  generatedAt: string;
+  sourceSheet: string;
+  excelFileName: string;
+  verifierErrors: number;
+  summary: FullMigrationSummary;
+  counts: {
+    toolTypes: number;
+    toolUnits: number;
+    machines: number;
+    toolMachines: number;
+    vendors: number;
+    regrindOrders: number;
+    movementLogs: number;
+    auditChanges: number;
+  };
+  config: SystemSettings;
+  toolTypes: ToolType[];
+  machines: Machine[];
+  toolMachines: ToolMachine[];
+  vendors: Vendor[];
+  toolUnits: ToolUnit[];
+  regrindOrders: Array<Omit<RegrindOrder, 'createdByUid' | 'createdAt' | 'updatedAt'>>;
+  movementLogs: Array<Omit<MovementLog, 'actorUid' | 'serverCreatedAt'>>;
+  auditChanges?: Array<{
+    category: string;
+    unitId: string;
+    legacyRow: string;
+    transactionId: string;
+    action: string;
+    detail: string;
+  }>;
+}
+
+export async function fetchFullMigrationJson(): Promise<FullMigrationPayload> {
+  const res = await fetch('/data/full-migration-clean.json');
+  if (!res.ok) throw new Error('Gagal memuat paket Migrasi Full Clean (full-migration-clean.json).');
+  return res.json();
+}
+
+export async function fetchMigrationLiveCounts(): Promise<{ movementLogs: number; regrindOrders: number }> {
+  try {
+    const [movRes, ordRes] = await Promise.all([
+      getCountFromServer(collection(db, 'movementLogs')),
+      getCountFromServer(collection(db, 'regrindOrders')),
+    ]);
+    return {
+      movementLogs: movRes.data().count,
+      regrindOrders: ordRes.data().count,
+    };
+  } catch {
+    return { movementLogs: 0, regrindOrders: 0 };
+  }
+}
+
+export async function importFullMigrationBatched(
+  payload: FullMigrationPayload,
+  onProgress: (done: number, total: number, stage: string) => void,
+  actorName?: string
+): Promise<{ skippedLogs: number; writtenLogs: number }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Pengguna belum login.');
+  if (payload.verifierErrors > 0) {
+    throw new Error(`Paket migrasi memiliki ${payload.verifierErrors} error verifikasi.`);
+  }
+
+  // Because movementLogs is strictly append-only in firestore.rules, check existing IDs if any exist so retries resume safely.
+  const existingLogIds = new Set<string>();
+  const movCountSnap = await getCountFromServer(collection(db, 'movementLogs'));
+  if (movCountSnap.data().count > 0) {
+    onProgress(0, 1, 'Memeriksa movementLogs yang sudah ada (append-only)...');
+    const existingSnap = await getDocs(collection(db, 'movementLogs'));
+    existingSnap.docs.forEach((d) => existingLogIds.add(d.id));
+  }
+
+  const logsToWrite = payload.movementLogs.filter((l) => !existingLogIds.has(sanitizeId(l.transactionId)));
+  const skippedLogs = payload.movementLogs.length - logsToWrite.length;
+
+  const total =
+    payload.vendors.length +
+    payload.machines.length +
+    payload.toolTypes.length +
+    payload.toolMachines.length +
+    payload.toolUnits.length +
+    payload.regrindOrders.length +
+    logsToWrite.length +
+    1;
+  let done = 0;
+
+  const commitChunks = async <T,>(
+    items: T[],
+    stage: string,
+    writer: (batch: ReturnType<typeof writeBatch>, item: T) => void
+  ) => {
+    const CHUNK = 280;
+    for (let i = 0; i < items.length; i += CHUNK) {
+      const slice = items.slice(i, i + CHUNK);
+      const batch = writeBatch(db);
+      slice.forEach((it) => writer(batch, it));
+      await batch.commit();
+      done += slice.length;
+      onProgress(done, total, stage);
+    }
+  };
+
+  try {
+    await commitChunks(payload.vendors, 'Master Vendor', (b, v) => {
+      const id = sanitizeId(v.vendorId);
+      b.set(doc(db, 'vendors', id), {
+        vendorId: id,
+        vendorName: (v.vendorName || id).slice(0, 120),
+        active: Boolean(v.active),
+        slaProcessDays: Number(v.slaProcessDays) || 30,
+        contact: (v.contact || '').slice(0, 120),
+        notes: (v.notes || '').slice(0, 240),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await commitChunks(payload.machines, 'Master Mesin (+ LEGACY-UNKNOWN)', (b, m) => {
+      const id = sanitizeId(m.machineId);
+      b.set(doc(db, 'machines', id), {
+        machineId: id,
+        machineName: (m.machineName || id).slice(0, 100),
+        areaLine: (m.areaLine || 'NOT VERIFIED').slice(0, 60),
+        active: Boolean(m.active),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await commitChunks(payload.toolTypes, 'Master Tools', (b, t) => {
+      const id = sanitizeId(t.toolCode);
+      b.set(doc(db, 'toolTypes', id), {
+        toolCode: id,
+        toolName: (t.toolName || id).slice(0, 120),
+        brand: (t.brand || '').slice(0, 60),
+        toolType: t.toolType === 'Cutter' ? 'Cutter' : 'Saw Blade',
+        material: (t.material || 'TCT').slice(0, 40),
+        specification: (t.specification || '').slice(0, 160),
+        uom: (t.uom || 'Pcs').slice(0, 20),
+        weightKg: Number(t.weightKg) || 0,
+        defaultVendorId: (t.defaultVendorId || 'V01').slice(0, 20),
+        defaultRack: (t.defaultRack || '').slice(0, 30),
+        maxRegrind: Math.max(0, Math.min(50, Number(t.maxRegrind) || 4)),
+        unitPrice: Number(t.unitPrice) || 0,
+        regrindCost: Number(t.regrindCost) || 0,
+        active: Boolean(t.active),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await commitChunks(payload.toolMachines, 'Relasi Tool–Mesin (+ auto legacy)', (b, tm) => {
+      const id = sanitizeId(tm.id);
+      b.set(doc(db, 'toolMachines', id), {
+        id,
+        toolCode: sanitizeId(tm.toolCode),
+        machineId: sanitizeId(tm.machineId),
+        notes: (tm.notes || '').slice(0, 160),
+      });
+    });
+
+    await commitChunks(payload.toolUnits, `Master Tool Unit (${payload.toolUnits.length})`, (b, u) => {
+      const id = sanitizeId(u.unitId);
+      b.set(doc(db, 'toolUnits', id), {
+        unitId: id,
+        toolCode: sanitizeId(u.toolCode),
+        identNr: (u.identNr || '').slice(0, 60),
+        toolId: (u.toolId || '').slice(0, 60),
+        purchaseDate: (u.purchaseDate || '').slice(0, 20),
+        openingStatus: (u.openingStatus || u.currentStatus || 'SIAP PAKAI').slice(0, 30),
+        openingRegrind: Number(u.openingRegrind) || 0,
+        openingMachine: (u.openingMachine || '').slice(0, 30),
+        openingDate: (u.openingDate || todayISO()).slice(0, 20),
+        currentStatus: u.currentStatus || 'SIAP PAKAI',
+        currentLocation: u.currentLocation || 'GUDANG',
+        currentMachineId: (u.currentMachineId || '').slice(0, 30),
+        currentVendorId: (u.currentVendorId || '').slice(0, 20),
+        currentOrderId: (u.currentOrderId || '').slice(0, 40),
+        currentCycleId: (u.currentCycleId || '').slice(0, 60),
+        regrindCount: Number(u.regrindCount) || 0,
+        lifeNo: Number(u.lifeNo) || 1,
+        specMismatch: Boolean(u.specMismatch),
+        storageArea: (u.storageArea || 'RAK_UTAMA').slice(0, 40),
+        lastActivity: (u.lastActivity || 'PEMBELIAN BARU').slice(0, 40),
+        lastEventDate: (u.lastEventDate || todayISO()).slice(0, 20),
+        source: (u.source || 'FULL_CLEAN_MIGRATION').slice(0, 30),
+        notes: (u.notes || '').slice(0, 240),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await commitChunks(payload.regrindOrders, `Regrind Orders Clean (${payload.regrindOrders.length})`, (b, o) => {
+      const id = sanitizeId(o.orderId);
+      const sent = Array.isArray(o.unitIdsSent) ? o.unitIdsSent.slice(0, 100) : [];
+      const recv = Array.isArray(o.unitIdsReceived) ? o.unitIdsReceived.slice(0, 100) : [];
+      b.set(doc(db, 'regrindOrders', id), {
+        orderId: id,
+        vendorId: sanitizeId(o.vendorId || 'V01').slice(0, 20),
+        vendorName: (o.vendorName || '').slice(0, 120),
+        tglPr: (o.tglPr || '').slice(0, 20),
+        tglBc: (o.tglBc || '').slice(0, 20),
+        noBc: (o.noBc || '').slice(0, 60),
+        bcType: (o.bcType || 'Non-BC').slice(0, 30),
+        noSj: (o.noSj || '').slice(0, 60),
+        totalCost: Number(o.totalCost) || 0,
+        notes: (o.notes || '').slice(0, 300),
+        tglKirim: (o.tglKirim || '').slice(0, 20),
+        tglTerima: (o.tglTerima || '').slice(0, 20),
+        unitIdsSent: sent,
+        unitIdsReceived: recv,
+        qtySent: sent.length,
+        qtyReceived: recv.length,
+        status: o.status || 'DRAFT',
+        createdByUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await commitChunks(logsToWrite, `Movement Logs Clean (${logsToWrite.length} baru)`, (b, l) => {
+      const id = sanitizeId(l.transactionId);
+      b.set(doc(db, 'movementLogs', id), {
+        transactionId: id,
+        eventDate: (l.eventDate || todayISO()).slice(0, 20),
+        dateSource: (l.dateSource || 'ESTIMATED').slice(0, 20),
+        unitId: sanitizeId(l.unitId).slice(0, 50),
+        toolCode: sanitizeId(l.toolCode).slice(0, 40),
+        specificationSnapshot: (l.specificationSnapshot || '').slice(0, 160),
+        activity: l.activity,
+        qty: 1,
+        fromStatus: (l.fromStatus || '(BELUM ADA)').slice(0, 30),
+        toStatus: (l.toStatus || 'SIAP PAKAI').slice(0, 30),
+        fromLocation: (l.fromLocation || '-').slice(0, 20),
+        toLocation: (l.toLocation || 'GUDANG').slice(0, 20),
+        machineId: (l.machineId || '').slice(0, 30),
+        machineName: (l.machineName || '').slice(0, 100),
+        vendorId: (l.vendorId || '').slice(0, 20),
+        orderId: (l.orderId || '').slice(0, 40),
+        cycleId: (l.cycleId || '').slice(0, 60),
+        ticketId: (l.ticketId || '').slice(0, 40),
+        regrindCountAfter: Number(l.regrindCountAfter) || 0,
+        counter: (l.counter || '').slice(0, 40),
+        pic: (l.pic || 'Legacy User').slice(0, 100),
+        actorUid: user.uid,
+        source: (l.source || 'MIGRASI_ASLI').slice(0, 30),
+        remark: (l.remark || '').slice(0, 300),
+        serverCreatedAt: serverTimestamp(),
+      });
+    });
+
+    await setDoc(doc(db, 'systemSettings', 'global'), {
+      ...DEFAULT_SETTINGS,
+      ...payload.config,
+      masterImported: true,
+      masterImportMode: 'FULL_CLEAN_HISTORY',
+      masterImportedAt: new Date().toISOString().slice(0, 19),
+      updatedAt: serverTimestamp(),
+    });
+    done += 1;
+    onProgress(done, total, 'Konfigurasi selesai');
+
+    await writeAudit({
+      action: 'IMPORT_FULL_CLEAN_MIGRATION',
+      targetCollection: 'movementLogs',
+      targetId: 'BATCH_FULL_CLEAN',
+      outcome: 'SUCCESS',
+      summary: `Impor Full Clean: ${payload.toolUnits.length} unit, ${payload.regrindOrders.length} order, ${logsToWrite.length} movement baru (${skippedLogs} dilewati)`,
+      actorName,
+    });
+
+    return { skippedLogs, writtenLogs: logsToWrite.length };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'batch_full_clean_import');
+  }
+}

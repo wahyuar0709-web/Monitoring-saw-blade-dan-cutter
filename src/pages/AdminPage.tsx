@@ -1,13 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Database, RefreshCw, Save, Shield, Users } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import {
+  CheckCircle2,
+  Database,
+  Download,
+  FileSpreadsheet,
+  History,
+  RefreshCw,
+  Save,
+  Shield,
+  Users,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   fetchAllUsers,
   fetchAuditLogs,
+  fetchFullMigrationJson,
   fetchMasterSeedJson,
+  fetchMigrationLiveCounts,
+  importFullMigrationBatched,
   importMasterDataBatched,
   saveSystemSettings,
   updateUserRole,
+  type FullMigrationPayload,
   type MasterSeedPayload,
 } from '../services/firestoreService';
 import {
@@ -30,10 +45,16 @@ export const AdminPage: React.FC = () => {
 
   const [tab, setTab] = useState<Tab>('import');
 
-  // Seed import state
+  // Seed & Full migration import state
   const [seedInfo, setSeedInfo] = useState<MasterSeedPayload | null>(null);
+  const [fullInfo, setFullInfo] = useState<FullMigrationPayload | null>(null);
+  const [liveCounts, setLiveCounts] = useState<{ movementLogs: number; regrindOrders: number }>({
+    movementLogs: 0,
+    regrindOrders: 0,
+  });
   const [importMode, setImportMode] = useState<'ACTUAL_STATUS' | 'RESET_READY'>('ACTUAL_STATUS');
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<'master' | 'full' | null>(null);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; stage: string } | null>(
     null
   );
@@ -55,6 +76,12 @@ export const AdminPage: React.FC = () => {
     fetchMasterSeedJson()
       .then(setSeedInfo)
       .catch(() => setSeedInfo(null));
+    fetchFullMigrationJson()
+      .then(setFullInfo)
+      .catch(() => setFullInfo(null));
+    fetchMigrationLiveCounts()
+      .then(setLiveCounts)
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -75,8 +102,8 @@ export const AdminPage: React.FC = () => {
 
   const handleImportSeed = async () => {
     if (!seedInfo || importing) return;
-    setImporting(true);
-    setProgress({ done: 0, total: 778, stage: 'Menyiapkan batch Firestore...' });
+    setImporting('master');
+    setProgress({ done: 0, total: 778, stage: 'Menyiapkan batch Master Data...' });
     try {
       await importMasterDataBatched(
         seedInfo,
@@ -89,7 +116,216 @@ export const AdminPage: React.FC = () => {
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal impor Master Data.', 'error');
     } finally {
-      setImporting(false);
+      setImporting(null);
+    }
+  };
+
+  const handleImportFullClean = async () => {
+    if (!fullInfo || importing) return;
+    setImporting('full');
+    const estTotal =
+      fullInfo.counts.vendors +
+      fullInfo.counts.machines +
+      fullInfo.counts.toolTypes +
+      fullInfo.counts.toolMachines +
+      fullInfo.counts.toolUnits +
+      fullInfo.counts.regrindOrders +
+      fullInfo.counts.movementLogs +
+      1;
+    setProgress({ done: 0, total: estTotal, stage: 'Menyiapkan batch Full Clean Migration...' });
+    try {
+      const res = await importFullMigrationBatched(
+        fullInfo,
+        (done, total, stage) => setProgress({ done, total, stage }),
+        profile?.displayName
+      );
+      notify(
+        `Impor Full Clean selesai: ${res.writtenLogs} movement log ditulis${
+          res.skippedLogs > 0 ? ` (${res.skippedLogs} sudah ada, dilewati)` : ''
+        }.`,
+        'success'
+      );
+      const nextCounts = await fetchMigrationLiveCounts();
+      setLiveCounts(nextCounts);
+      await refreshAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal impor Full Clean Migration.', 'error');
+    } finally {
+      setImporting(null);
+    }
+  };
+
+  const buildWorkbookBytesFromPayload = (data: FullMigrationPayload): Uint8Array => {
+    const wb = XLSX.utils.book_new();
+    const summaryRows = [
+      { Metrik: 'Tanggal Generate', Nilai: data.generatedAt, Keterangan: 'Snapshot migrasi bersih terverifikasi' },
+      { Metrik: 'Strict Verifier Errors', Nilai: data.verifierErrors, Keterangan: '0 = 100% lolos state-machine & aturan Firestore' },
+      { Metrik: 'Baris Tool Movements Lama (Raw)', Nilai: data.summary.rawLegacyMovements, Keterangan: 'Sumber: sheet Tool Movements Google Sheets' },
+      { Metrik: 'Baris Dihapus (Drop)', Nilai: data.summary.droppedLegacyRows, Keterangan: 'Baris E2E test & duplikat' },
+      { Metrik: 'Baris Disisipkan (Rekonstruksi)', Nilai: data.summary.bySource.MIGRASI_REKONSTRUKSI || 0, Keterangan: 'Bridge event agar transisi status valid' },
+      { Metrik: 'Total Tool Movements Clean', Nilai: data.summary.cleanMovementsTotal, Keterangan: 'Total transaksi bersih' },
+      { Metrik: 'MIGRASI_ASLI', Nilai: data.summary.bySource.MIGRASI_ASLI || 0, Keterangan: 'Tidak diubah dari sheet lama' },
+      { Metrik: 'MIGRASI_DILENGKAPI', Nilai: data.summary.bySource.MIGRASI_DILENGKAPI || 0, Keterangan: 'Field kosong dilengkapi / tanggal disesuaikan' },
+      { Metrik: 'MIGRASI_REKONSTRUKSI', Nilai: data.summary.bySource.MIGRASI_REKONSTRUKSI || 0, Keterangan: 'Transaksi jembatan yang disisipkan' },
+      { Metrik: 'Tanggal ACTUAL', Nilai: data.summary.byDateSource.ACTUAL || 0, Keterangan: 'Tanggal asli dari sheet lama' },
+      { Metrik: 'Tanggal ESTIMATED', Nilai: data.summary.byDateSource.ESTIMATED || 0, Keterangan: 'Tanggal estimasi/interpolasi/disesuaikan' },
+      { Metrik: 'Total Master Tools', Nilai: data.counts.toolTypes, Keterangan: 'Saw Blade & Cutter' },
+      { Metrik: 'Total Master Tool Units', Nilai: data.counts.toolUnits, Keterangan: JSON.stringify(data.summary.unitFinalStatus) },
+      { Metrik: 'Total Master Mesin', Nilai: data.counts.machines, Keterangan: '18 mesin aktif + 1 LEGACY-UNKNOWN (non-aktif)' },
+      { Metrik: 'Total Relasi Tool-Mesin', Nilai: data.counts.toolMachines, Keterangan: `Termasuk ${data.summary.autoToolMachinesAdded} AUTO_FROM_LEGACY` },
+      { Metrik: 'Total Master Vendor', Nilai: data.counts.vendors, Keterangan: 'Vendor asah terdaftar' },
+      { Metrik: 'Total Regrind Orders Clean', Nilai: data.counts.regrindOrders, Keterangan: JSON.stringify(data.summary.regrindOrderStatus) },
+      { Metrik: 'Total Catatan Audit Perubahan', Nilai: data.counts.auditChanges, Keterangan: 'Lihat sheet Audit_Perubahan' },
+      { Metrik: '', Nilai: '', Keterangan: '' },
+      { Metrik: 'RINCIAN KATEGORI AUDIT PERUBAHAN', Nilai: 'Jumlah', Keterangan: 'Kategori' },
+      ...Object.entries(data.summary.auditByCategory)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => ({ Metrik: k, Nilai: v, Keterangan: 'Lihat detail di sheet Audit_Perubahan' })),
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Ringkasan_Audit');
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        (data.auditChanges || []).map((a, idx) => ({
+          No: idx + 1,
+          Kategori: a.category,
+          Aksi: a.action,
+          Unit_ID: a.unitId,
+          Baris_Sheet_Lama: a.legacyRow,
+          Transaction_ID: a.transactionId,
+          Keterangan_Perubahan: a.detail,
+        }))
+      ),
+      'Audit_Perubahan'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        data.movementLogs.map((l) => ({
+          Transaction_ID: l.transactionId,
+          Tanggal: l.eventDate,
+          Unit_ID: l.unitId,
+          Kode_Alat: l.toolCode,
+          Spesifikasi: l.specificationSnapshot,
+          Aktivitas: l.activity,
+          Qty: l.qty,
+          Dari_Lokasi: l.fromLocation,
+          Ke_Lokasi: l.toLocation,
+          Mesin: l.machineId,
+          Counter: l.counter,
+          PIC: l.pic,
+          Keterangan: l.remark,
+          Order_ID: l.orderId,
+          Vendor_ID: l.vendorId,
+          Cycle_ID: l.cycleId,
+          From_Status: l.fromStatus,
+          To_Status: l.toStatus,
+          Regrind_After: l.regrindCountAfter,
+          Date_Source: l.dateSource,
+          Source: l.source,
+        }))
+      ),
+      'Tool_Movements_Clean'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        data.regrindOrders.map((o) => ({
+          Order_ID: o.orderId,
+          Vendor_ID: o.vendorId,
+          Vendor_Name: o.vendorName,
+          Status: o.status,
+          Tgl_PR: o.tglPr,
+          Tgl_BC: o.tglBc,
+          BC_Type: o.bcType,
+          No_SJ: o.noSj,
+          Tgl_Kirim: o.tglKirim,
+          Tgl_Terima: o.tglTerima,
+          Qty_Kirim: o.qtySent,
+          Qty_Terima: o.qtyReceived,
+          Biaya_Total: o.totalCost,
+          Unit_IDs_Sent: (o.unitIdsSent || []).join(', '),
+          Unit_IDs_Received: (o.unitIdsReceived || []).join(', '),
+          Catatan: o.notes,
+        }))
+      ),
+      'Regrind_Orders_Clean'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        data.toolUnits.map((u) => ({
+          Unit_ID: u.unitId,
+          Tool_Code: u.toolCode,
+          Purchase_Date: u.purchaseDate,
+          Current_Status: u.currentStatus,
+          Current_Location: u.currentLocation,
+          Storage_Area: u.storageArea,
+          Current_Machine_ID: u.currentMachineId,
+          Current_Vendor_ID: u.currentVendorId,
+          Current_Order_ID: u.currentOrderId,
+          Current_Cycle_ID: u.currentCycleId,
+          Regrind_Count: u.regrindCount,
+          Life_No: u.lifeNo,
+          Last_Activity: u.lastActivity,
+          Last_Event_Date: u.lastEventDate,
+          Source: u.source,
+          Notes: u.notes,
+        }))
+      ),
+      'Unit_Status_Final'
+    );
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.toolTypes), 'Master_Tool');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.machines), 'Master_Machine');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.toolMachines), 'Master_Tool_Machine');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.vendors), 'Master_Vendor');
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true }) as ArrayBuffer;
+    return new Uint8Array(out);
+  };
+
+  const handleDownloadExcel = async () => {
+    if (downloadingExcel) return;
+    setDownloadingExcel(true);
+    try {
+      const fileName = 'BladeTrack_Migrasi_Clean_2026-12-05.xlsx';
+      let bytes: Uint8Array | null = null;
+
+      try {
+        const res = await fetch(`/data/${fileName}?v=2`, { cache: 'no-store' });
+        if (res.ok) {
+          const buf = new Uint8Array(await res.arrayBuffer());
+          // Valid XLSX is a ZIP archive starting with PK (0x50 0x4B)
+          if (buf.length > 1024 && buf[0] === 0x50 && buf[1] === 0x4b) {
+            bytes = buf;
+          }
+        }
+      } catch {
+        bytes = null;
+      }
+
+      if (!bytes) {
+        const payload = fullInfo || (await fetchFullMigrationJson());
+        bytes = buildWorkbookBytesFromPayload(payload);
+      }
+
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const blob = new Blob([copy.buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      notify(`File ${fileName} berhasil diunduh (${Math.round(bytes.byteLength / 1024)} KB).`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat file Excel.', 'error');
+    } finally {
+      setDownloadingExcel(false);
     }
   };
 
@@ -144,141 +380,253 @@ export const AdminPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Tab: Impor Master */}
+      {/* Tab: Impor Master & Full Clean Migration */}
       {tab === 'import' && (
-        <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-5 max-w-3xl">
-          <div className="flex items-start gap-3">
-            <Database className="h-5 w-5 text-amber-500 mt-0.5 shrink-0" />
-            <div>
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                Impor Paket Master Data (Google Sheets)
-              </h2>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                Hanya <strong>data Master</strong> yang diimpor. Histori 1.730 baris{' '}
-                <span className="font-mono">Tool Movements</span> lama tidak diikutkan agar
-                transaksi sistem baru dimulai bersih dari nol sejak cutover.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-            {[
-              { label: 'Master Tools', seed: seedInfo?.counts.toolTypes ?? 72, live: toolTypes.length },
-              { label: 'Tool Units', seed: seedInfo?.counts.toolUnits ?? 610, live: toolUnits.length },
-              { label: 'Mesin', seed: seedInfo?.counts.machines ?? 18, live: machines.length },
-              { label: 'Relasi Mesin', seed: seedInfo?.counts.toolMachines ?? 73, live: toolMachines.length },
-              { label: 'Vendor', seed: seedInfo?.counts.vendors ?? 4, live: vendors.length },
-            ].map((c) => (
-              <div
-                key={c.label}
-                className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-3"
-              >
-                <div className="text-slate-500 text-[11px]">{c.label}</div>
-                <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                  {c.live} <span className="text-xs font-normal text-slate-400">/ {c.seed}</span>
-                </div>
+        <div className="space-y-5 max-w-4xl">
+          {/* Status Live + Progress */}
+          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Status Koleksi Cloud Firestore Saat Ini
               </div>
-            ))}
-          </div>
-
-          {settings.masterImported && (
-            <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-4 w-4" />
-              <span>
-                Master Data sudah pernah diimpor ({settings.masterImportMode} ·{' '}
-                {settings.masterImportedAt || '—'}).
-              </span>
-            </div>
-          )}
-
-          {canEdit ? (
-            <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4 text-xs">
-              <div className="font-medium text-slate-900 dark:text-slate-100">
-                Pilih Mode Saldo Awal untuk 610 Tool Unit:
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label
-                  className={`rounded-md border p-3.5 cursor-pointer ${
-                    importMode === 'ACTUAL_STATUS'
-                      ? 'border-amber-500 bg-amber-500/10'
-                      : 'border-slate-200 dark:border-[#1E2D45]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 font-semibold">
-                    <input
-                      type="radio"
-                      checked={importMode === 'ACTUAL_STATUS'}
-                      onChange={() => setImportMode('ACTUAL_STATUS')}
-                      className="accent-amber-500"
-                    />
-                    Status Aktual Sheet (Disarankan)
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 pl-5">
-                    Membawa status terakhir (435 SIAP PAKAI, 101 DIPAKAI, 37 DIASAH, 37 MENUNGGU
-                    ASAH), jumlah Regrind, dan mesin/vendor terakhir.
-                  </p>
-                </label>
-
-                <label
-                  className={`rounded-md border p-3.5 cursor-pointer ${
-                    importMode === 'RESET_READY'
-                      ? 'border-amber-500 bg-amber-500/10'
-                      : 'border-slate-200 dark:border-[#1E2D45]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 font-semibold">
-                    <input
-                      type="radio"
-                      checked={importMode === 'RESET_READY'}
-                      onChange={() => setImportMode('RESET_READY')}
-                      className="accent-amber-500"
-                    />
-                    Reset Semua ke SIAP PAKAI
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 pl-5">
-                    Semua 610 unit dimulai di GUDANG (SIAP PAKAI, Regrind 0) — cocok jika akan
-                    dilakukan stock opname ulang dari awal.
-                  </p>
-                </label>
-              </div>
-
-              {progress && (
-                <div className="space-y-1.5">
-                  <div className="flex justify-between font-mono text-[11px] text-slate-400">
-                    <span>{progress.stage}</span>
-                    <span>
-                      {progress.done}/{progress.total} (
-                      {Math.round((progress.done / Math.max(1, progress.total)) * 100)}%)
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded bg-slate-200 dark:bg-[#0B1220] overflow-hidden">
-                    <div
-                      className="h-full bg-amber-500 transition-all"
-                      style={{
-                        width: `${Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))}%`,
-                      }}
-                    />
-                  </div>
+              {settings.masterImported && (
+                <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    Terakhir impor: <span className="font-mono">{settings.masterImportMode}</span> ·{' '}
+                    {settings.masterImportedAt || '—'}
+                  </span>
                 </div>
               )}
+            </div>
 
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+              {[
+                { label: 'Master Tools', seed: fullInfo?.counts.toolTypes ?? 72, live: toolTypes.length },
+                { label: 'Tool Units', seed: fullInfo?.counts.toolUnits ?? 610, live: toolUnits.length },
+                { label: 'Mesin', seed: fullInfo?.counts.machines ?? 19, live: machines.length },
+                { label: 'Relasi Mesin', seed: fullInfo?.counts.toolMachines ?? 87, live: toolMachines.length },
+                { label: 'Vendor', seed: fullInfo?.counts.vendors ?? 4, live: vendors.length },
+                { label: 'Order Asah', seed: fullInfo?.counts.regrindOrders ?? 251, live: liveCounts.regrindOrders },
+                { label: 'Movement Log', seed: fullInfo?.counts.movementLogs ?? 1761, live: liveCounts.movementLogs },
+              ].map((c) => (
+                <div
+                  key={c.label}
+                  className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5"
+                >
+                  <div className="text-slate-500 text-[11px] truncate">{c.label}</div>
+                  <div className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                    {c.live} <span className="text-[11px] font-normal text-slate-400">/ {c.seed}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {progress && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>{progress.stage}</span>
+                  <span>
+                    {progress.done}/{progress.total} (
+                    {Math.round((progress.done / Math.max(1, progress.total)) * 100)}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded bg-slate-200 dark:bg-[#0B1220] overflow-hidden">
+                  <div
+                    className="h-full bg-amber-500 transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Card 1: Download Excel Bersih + Impor Full Clean */}
+          <div className="rounded-lg border border-emerald-500/40 bg-white dark:bg-[#111B2E] p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <FileSpreadsheet className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                      Paket Migrasi Full Clean (Terverifikasi 0 Error)
+                    </h2>
+                    <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/40 rounded px-1.5 py-0.5">
+                      VERIFIER: {fullInfo?.verifierErrors ?? 0} ERROR
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    Seluruh <strong>1.730 baris</strong> transaksi lama sudah direkonstruksi menjadi{' '}
+                    <strong>{fullInfo?.counts.movementLogs ?? 1761} baris valid</strong> (3 baris
+                    sampah/duplikat dihapus, 34 bridge event disisipkan) dan{' '}
+                    <strong>{fullInfo?.counts.regrindOrders ?? 251} order asah</strong>. Mesin
+                    ambigu diisi <span className="font-mono">LEGACY-UNKNOWN</span> (non-aktif untuk
+                    transaksi baru) dan setiap perubahan dicatat transparan di sheet{' '}
+                    <span className="font-mono">Audit_Perubahan</span>.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {fullInfo && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                  <div className="text-[11px] text-slate-500">MIGRASI_ASLI</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums">
+                    {fullInfo.summary.bySource.MIGRASI_ASLI ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                  <div className="text-[11px] text-slate-500">MIGRASI_DILENGKAPI</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-amber-500">
+                    {fullInfo.summary.bySource.MIGRASI_DILENGKAPI ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                  <div className="text-[11px] text-slate-500">MIGRASI_REKONSTRUKSI</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-sky-500">
+                    {fullInfo.summary.bySource.MIGRASI_REKONSTRUKSI ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-2.5">
+                  <div className="text-[11px] text-slate-500">Catatan Audit</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums">
+                    {fullInfo.counts.auditChanges} baris
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                disabled={importing || !seedInfo}
-                onClick={handleImportSeed}
-                className="inline-flex items-center gap-2 rounded-md bg-amber-500 px-5 py-2.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                disabled={downloadingExcel}
+                onClick={handleDownloadExcel}
+                className="inline-flex items-center gap-2 rounded-md border border-emerald-500/60 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
               >
-                <Database className="h-4 w-4" />
-                {importing
-                  ? 'Mengimpor ke Cloud Firestore...'
-                  : settings.masterImported
-                  ? 'Impor Ulang Master Data (777 record)'
-                  : 'Mulai Impor Master Data (777 record)'}
+                <Download className="h-4 w-4" />
+                {downloadingExcel
+                  ? 'Menyiapkan Excel (.xlsx)...'
+                  : 'Download Excel (.xlsx) Bersih + Audit Perubahan (9 Sheet)'}
               </button>
+
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={Boolean(importing) || !fullInfo}
+                  onClick={handleImportFullClean}
+                  className="inline-flex items-center gap-2 rounded-md bg-amber-500 px-5 py-2.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                >
+                  <History className="h-4 w-4" />
+                  {importing === 'full'
+                    ? 'Mengimpor Full Clean ke Firestore...'
+                    : `Impor Full Clean (${
+                        fullInfo
+                          ? fullInfo.counts.toolTypes +
+                            fullInfo.counts.toolUnits +
+                            fullInfo.counts.machines +
+                            fullInfo.counts.toolMachines +
+                            fullInfo.counts.vendors +
+                            fullInfo.counts.regrindOrders +
+                            fullInfo.counts.movementLogs
+                          : 2804
+                      } record)`}
+                </button>
+              )}
             </div>
-          ) : (
-            <p className="text-xs text-slate-500">Hanya Admin / Warehouse Admin yang dapat mengimpor data.</p>
-          )}
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Catatan: Karena koleksi <span className="font-mono">movementLogs</span> bersifat
+              append-only (tidak bisa ditimpa/dihapus), jika impor dijalankan ulang, transaksi yang
+              sudah tersimpan otomatis dilewati dengan aman.
+            </p>
+          </div>
+
+          {/* Card 2: Opsi Alternatif — Impor Master Saja */}
+          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <Database className="h-5 w-5 text-slate-400 mt-0.5 shrink-0" />
+              <div>
+                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Opsi Alternatif: Impor Master Saja (777 record)
+                </h2>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  Hanya <strong>data Master</strong> yang diimpor tanpa histori{' '}
+                  <span className="font-mono">Tool Movements</span> maupun{' '}
+                  <span className="font-mono">Regrind Orders</span> lama (mulai bersih dari nol
+                  sejak cutover).
+                </p>
+              </div>
+            </div>
+
+            {canEdit ? (
+              <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label
+                    className={`rounded-md border p-3.5 cursor-pointer ${
+                      importMode === 'ACTUAL_STATUS'
+                        ? 'border-amber-500 bg-amber-500/10'
+                        : 'border-slate-200 dark:border-[#1E2D45]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-semibold">
+                      <input
+                        type="radio"
+                        checked={importMode === 'ACTUAL_STATUS'}
+                        onChange={() => setImportMode('ACTUAL_STATUS')}
+                        className="accent-amber-500"
+                      />
+                      Status Aktual Sheet
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 pl-5">
+                      Membawa status terakhir (435 SIAP PAKAI, 101 DIPAKAI, 37 DIASAH, 37 MENUNGGU
+                      ASAH), jumlah Regrind, dan mesin/vendor terakhir.
+                    </p>
+                  </label>
+
+                  <label
+                    className={`rounded-md border p-3.5 cursor-pointer ${
+                      importMode === 'RESET_READY'
+                        ? 'border-amber-500 bg-amber-500/10'
+                        : 'border-slate-200 dark:border-[#1E2D45]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-semibold">
+                      <input
+                        type="radio"
+                        checked={importMode === 'RESET_READY'}
+                        onChange={() => setImportMode('RESET_READY')}
+                        className="accent-amber-500"
+                      />
+                      Reset Semua ke SIAP PAKAI
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 pl-5">
+                      Semua 610 unit dimulai di GUDANG (SIAP PAKAI, Regrind 0) — cocok untuk stock
+                      opname ulang dari awal.
+                    </p>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={Boolean(importing) || !seedInfo}
+                  onClick={handleImportSeed}
+                  className="inline-flex items-center gap-2 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-amber-500 disabled:opacity-50 cursor-pointer"
+                >
+                  <Database className="h-4 w-4" />
+                  {importing === 'master'
+                    ? 'Mengimpor Master Data...'
+                    : 'Impor Master Saja (777 record)'}
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                Hanya Admin / Warehouse Admin yang dapat mengimpor data.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
