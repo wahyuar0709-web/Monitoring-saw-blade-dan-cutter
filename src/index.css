@@ -142,6 +142,12 @@
   .print-only {
     display: block !important;
   }
+  body,
+  .exec-kpi-card,
+  .exec-canvas table thead {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   body {
     background: #ffffff !important;
     color: #000000 !important;

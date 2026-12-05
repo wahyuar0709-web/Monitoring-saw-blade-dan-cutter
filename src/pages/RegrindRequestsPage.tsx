@@ -260,11 +260,13 @@ export const RegrindRequestsPage: React.FC = () => {
                 className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
               >
                 <option value="">— Pilih Mesin —</option>
-                {machines.map((m) => (
-                  <option key={m.machineId} value={m.machineId}>
-                    {m.machineId} — {m.machineName}
-                  </option>
-                ))}
+                {machines
+                  .filter((m) => m.active)
+                  .map((m) => (
+                    <option key={m.machineId} value={m.machineId}>
+                      {m.machineId} — {m.machineName}
+                    </option>
+                  ))}
               </select>
             </div>
             <div>

@@ -2,21 +2,28 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Lock, RefreshCw, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
-import { fetchMovementLogs } from '../services/firestoreService';
+import { fetchMigrationLiveCounts, fetchMovementLogs } from '../services/firestoreService';
 import { OFFICIAL_ACTIVITIES, type MovementLog, type OfficialActivity } from '../types/domain';
 
 export const MovementLogPage: React.FC = () => {
   const { notify } = useApp();
   const [logs, setLogs] = useState<MovementLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [limitCount, setLimitCount] = useState(300);
+  const [totalServerCount, setTotalServerCount] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [actFilter, setActFilter] = useState<'ALL' | OfficialActivity>('ALL');
 
-  const load = async () => {
+  const load = async (nextLimit = limitCount) => {
     setLoading(true);
     try {
-      const data = await fetchMovementLogs(300);
+      const [data, liveCounts] = await Promise.all([
+        fetchMovementLogs(nextLimit),
+        fetchMigrationLiveCounts().catch(() => null),
+      ]);
       setLogs(data);
+      setLimitCount(nextLimit);
+      if (liveCounts) setTotalServerCount(liveCounts.movementLogs);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat Movement Log.', 'error');
     } finally {
@@ -25,7 +32,7 @@ export const MovementLogPage: React.FC = () => {
   };
 
   useEffect(() => {
-    load();
+    load(300);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -75,19 +82,26 @@ export const MovementLogPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Movement Log ({filtered.length})
+            Movement Log ({filtered.length.toLocaleString('id-ID')})
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-            <Lock className="h-3 w-3 text-amber-500" />
-            Histori append-only (13 kolom resmi) — tidak dapat diubah atau dihapus.
+          <p className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="h-3 w-3 text-amber-500" />
+              Histori append-only (13 kolom resmi) — tidak dapat diubah atau dihapus.
+            </span>
+            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+              · Menampilkan {filtered.length.toLocaleString('id-ID')} (dimuat{' '}
+              {logs.length.toLocaleString('id-ID')}
+              {totalServerCount !== null ? ` dari ${totalServerCount.toLocaleString('id-ID')}` : ''})
+            </span>
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={load}
+            onClick={() => load(limitCount)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 text-xs font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 text-xs font-medium cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Segarkan
@@ -112,13 +126,13 @@ export const MovementLogPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari Unit_ID, ID_Transaksi, Cycle_ID, Order_ID, PIC..."
-            className="w-full rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
           />
         </div>
         <select
           value={actFilter}
           onChange={(e) => setActFilter(e.target.value as 'ALL' | OfficialActivity)}
-          className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
+          className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
         >
           <option value="ALL">Semua Aktivitas (10)</option>
           {OFFICIAL_ACTIVITIES.map((a) => (
@@ -175,7 +189,7 @@ export const MovementLogPage: React.FC = () => {
                   </td>
                   <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{l.machineName || '—'}</td>
                   <td className="px-3 py-2 font-mono">{l.machineId || '—'}</td>
-                  <td className="px-3 py-2 font-medium text-amber-600 dark:text-amber-400">{l.activity}</td>
+                  <td className="px-3 py-2 font-medium text-blue-700 dark:text-cyan-300">{l.activity}</td>
                   <td className="px-3 py-2 font-mono text-right tabular-nums">{l.qty}</td>
                   <td className="px-3 py-2 font-mono text-[11px]">{l.cycleId || '—'}</td>
                   <td className="px-3 py-2 font-mono text-[11px]">{l.counter || '—'}</td>
@@ -187,6 +201,32 @@ export const MovementLogPage: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {totalServerCount !== null && logs.length < totalServerCount && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-4 py-3 text-xs">
+          <span className="text-slate-600 dark:text-slate-300 font-mono">
+            Dimuat {logs.length.toLocaleString('id-ID')} dari {totalServerCount.toLocaleString('id-ID')} transaksi di server.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => load(Math.min(totalServerCount, limitCount + 500))}
+              disabled={loading}
+              className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] hover:border-blue-500 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
+            >
+              Muat +500
+            </button>
+            <button
+              type="button"
+              onClick={() => load(totalServerCount)}
+              disabled={loading}
+              className="rounded-xl exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              Muat Semua ({totalServerCount.toLocaleString('id-ID')})
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

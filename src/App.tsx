@@ -41,7 +41,7 @@ import { RegrindRequestsPage } from './pages/RegrindRequestsPage';
 import { ScanPage } from './pages/ScanPage';
 import { StockStatusPage } from './pages/StockStatusPage';
 import { ToolUnitsPage } from './pages/ToolUnitsPage';
-import { daysBetween, ROLE_LABELS } from './types/domain';
+import { daysBetween, ROLE_LABELS, type ToolStatus } from './types/domain';
 
 type PageId =
   | 'dashboard'
@@ -98,11 +98,13 @@ const Shell: React.FC = () => {
 
   const [page, setPage] = useState<PageId>('dashboard');
   const [scanUnitId, setScanUnitId] = useState<string | undefined>(undefined);
+  const [unitStatusFilter, setUnitStatusFilter] = useState<'ALL' | ToolStatus | undefined>(undefined);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const navigate = (nextPage: string, unitId?: string) => {
+  const navigate = (nextPage: string, unitId?: string, statusFilter?: 'ALL' | ToolStatus) => {
     setPage(nextPage as PageId);
     setScanUnitId(unitId);
+    setUnitStatusFilter(nextPage === 'units' ? statusFilter ?? 'ALL' : undefined);
     setMobileMenuOpen(false);
   };
 
@@ -352,7 +354,7 @@ const Shell: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('scan')}
-              className="exec-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              className="md:hidden exec-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <QrCode className="h-3.5 w-3.5" />
               <span>Scan QR</span>
@@ -363,7 +365,9 @@ const Shell: React.FC = () => {
         <main className="flex-1 px-4 md:px-7 py-5 pb-24 md:pb-8 max-w-[1440px] w-full mx-auto">
           {page === 'dashboard' && <DashboardPage onNavigate={navigate} />}
           {page === 'scan' && <ScanPage initialUnitId={scanUnitId} onNavigate={navigate} />}
-          {page === 'units' && <ToolUnitsPage onNavigate={navigate} />}
+          {page === 'units' && (
+            <ToolUnitsPage initialStatusFilter={unitStatusFilter} onNavigate={navigate} />
+          )}
           {page === 'stock' && <StockStatusPage />}
           {page === 'movements' && <MovementLogPage />}
           {page === 'requests' && <RegrindRequestsPage />}

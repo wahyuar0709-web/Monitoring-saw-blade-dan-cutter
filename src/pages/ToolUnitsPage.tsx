@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -21,18 +21,26 @@ import {
 } from '../types/domain';
 
 interface Props {
-  onNavigate: (page: string, unitId?: string) => void;
+  initialStatusFilter?: 'ALL' | ToolStatus;
+  onNavigate: (page: string, unitId?: string, statusFilter?: 'ALL' | ToolStatus) => void;
 }
 
 const PAGE_SIZE = 25;
 
-export const ToolUnitsPage: React.FC<Props> = ({ onNavigate }) => {
+export const ToolUnitsPage: React.FC<Props> = ({ initialStatusFilter, onNavigate }) => {
   const { profile, settings, toolTypes, toolTypeMap, toolUnits, refreshAll, notify } = useApp();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | ToolStatus>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ToolStatus>(initialStatusFilter || 'ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
   const [agingOnly, setAgingOnly] = useState(false);
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    if (initialStatusFilter) {
+      setStatusFilter(initialStatusFilter);
+      setPage(1);
+    }
+  }, [initialStatusFilter]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [qrItems, setQrItems] = useState<Array<{

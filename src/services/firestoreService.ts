@@ -188,6 +188,29 @@ export async function fetchUnitCount(): Promise<number> {
   }
 }
 
+const ACTIVITY_ORDER: Record<string, number> = {
+  'PEMBELIAN BARU': 1,
+  'DIPASANG KE MESIN': 2,
+  'KEMBALI KE GUDANG (SIAP)': 3,
+  'KEMBALI KE GUDANG (TUMPUL)': 4,
+  KARAT: 5,
+  'LOLOS CEK KARAT': 6,
+  'DIALIHKAN KE ASAH': 7,
+  'KIRIM KE VENDOR ASAH': 8,
+  'SELESAI DIASAH': 9,
+  'SCRAP / RUSAK': 10,
+};
+
+function compareLogsDesc(a: MovementLog, b: MovementLog): number {
+  const dateCmp = (b.eventDate || '').localeCompare(a.eventDate || '');
+  if (dateCmp !== 0) return dateCmp;
+  const rgCmp = (Number(b.regrindCountAfter) || 0) - (Number(a.regrindCountAfter) || 0);
+  if (rgCmp !== 0) return rgCmp;
+  const actCmp = (ACTIVITY_ORDER[b.activity] || 0) - (ACTIVITY_ORDER[a.activity] || 0);
+  if (actCmp !== 0) return actCmp;
+  return (b.transactionId || '').localeCompare(a.transactionId || '');
+}
+
 export async function fetchMovementLogs(maxDocs = 200, unitId?: string): Promise<MovementLog[]> {
   try {
     const q = unitId
@@ -195,9 +218,7 @@ export async function fetchMovementLogs(maxDocs = 200, unitId?: string): Promise
       : query(collection(db, 'movementLogs'), orderBy('serverCreatedAt', 'desc'), limit(maxDocs));
     const snap = await getDocs(q);
     const list = snap.docs.map((d) => d.data() as MovementLog);
-    if (unitId) {
-      list.sort((a, b) => b.transactionId.localeCompare(a.transactionId));
-    }
+    list.sort(compareLogsDesc);
     return list;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'movementLogs');

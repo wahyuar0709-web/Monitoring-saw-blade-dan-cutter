@@ -8,7 +8,6 @@ import {
   Cpu,
   Database,
   Printer,
-  QrCode,
   RefreshCw,
   ShieldCheck,
   Trophy,
@@ -39,7 +38,7 @@ import {
 } from '../types/domain';
 
 interface Props {
-  onNavigate: (page: string, unitId?: string) => void;
+  onNavigate: (page: string, unitId?: string, statusFilter?: 'ALL' | ToolStatus) => void;
 }
 
 const STATUS_PIE_COLORS: Record<string, string> = {
@@ -58,6 +57,7 @@ const LOC_PIE_COLORS = ['#2563EB', '#22C55E', '#7C3AED', '#F59E0B', '#06B6D4'];
 export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const {
     profile,
+    theme,
     loadingData,
     lastSyncedAt,
     settings,
@@ -80,17 +80,19 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
   useEffect(() => {
     let active = true;
-    if (toolUnits.length > 0 && recentLogs.length === 0) {
+    if (toolUnits.length > 0) {
       fetchMovementLogs(450)
         .then((rows) => {
           if (active) setRecentLogs(rows);
         })
         .catch(() => {});
+    } else {
+      setRecentLogs([]);
     }
     return () => {
       active = false;
     };
-  }, [toolUnits.length, recentLogs.length]);
+  }, [toolUnits.length, lastSyncedAt]);
 
   const brands = useMemo(() => {
     const set = new Set<string>();
@@ -355,8 +357,9 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       .slice(0, 6)
       .map((r) => {
         const readyPct = r.total > 0 ? (r.ready / r.total) * 100 : 0;
-        const series = sparkBuckets.byBrand[r.brand] || [r.ready, r.ready, r.used, r.waiting + r.vendor];
-        const positive = readyPct >= 50;
+        const series = sparkBuckets.byBrand[r.brand] || [];
+        const hasTrend = series.length >= 2 && series.some((v) => v > 0);
+        const positive = hasTrend ? series[series.length - 1] >= series[series.length - 2] : true;
         return {
           key: r.brand,
           col1: r.brand,
@@ -366,6 +369,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           col5: `${r.used}`,
           col6: `${r.waiting + r.vendor}`,
           series,
+          hasTrend,
           positive,
         };
       });
@@ -382,7 +386,9 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         (u) => u.currentStatus === 'DIASAH' && u.currentVendorId === v.vendorId
       ).length;
       const rate = ords.length > 0 ? (done / ords.length) * 100 : 100;
-      const series = sparkBuckets.byVendor[v.vendorId] || [0, 0, 0, 0];
+      const series = sparkBuckets.byVendor[v.vendorId] || [];
+      const hasTrend = series.length >= 2 && series.some((val) => val > 0);
+      const positive = hasTrend ? series[series.length - 1] >= series[series.length - 2] : true;
       return {
         key: v.vendorId,
         col1: `${v.vendorId} · ${v.vendorName.split(' ').slice(0, 2).join(' ')}`,
@@ -392,7 +398,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         col5: `${open} aktif`,
         col6: `${inVendorUnits} unit`,
         series,
-        positive: open <= 15,
+        hasTrend,
+        positive,
       };
     });
   }, [vendors, regrindOrders, filteredUnits, sparkBuckets.byVendor]);
@@ -400,6 +407,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const totalDenom = Math.max(1, counts.activeTotal);
   const readyPctNum = ((counts['SIAP PAKAI'] / totalDenom) * 100).toFixed(1);
   const usedPctNum = ((counts.DIPAKAI / totalDenom) * 100).toFixed(1);
+  const readyOfTotalPct = ((counts['SIAP PAKAI'] / Math.max(1, filteredUnits.length)) * 100).toFixed(1);
+  const hasScrap = counts.SCRAP > 0;
+  const hasActiveFilter = categoryFilter !== 'ALL' || brandFilter !== 'ALL';
+  const pieStroke = theme === 'dark' ? '#111B2E' : '#FFFFFF';
+  const barLabelColor = theme === 'dark' ? '#E2E8F0' : '#334155';
   const isEmptyDb = !loadingData && toolUnits.length === 0;
   const totalAlerts = agingAlerts.waitingOverdue.length + agingAlerts.vendorOverdue.length + openProblems.length;
   const activeRankItems = rankMode === 'aging' ? topAgingList : topMachineList;
@@ -515,26 +527,26 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           value={counts.activeTotal.toLocaleString('id-ID')}
           sub={`${filteredUnits.length} total · ${counts['PERLU CEK']} cek · ${counts.SCRAP} scrap`}
           loading={loadingData}
-          onClick={() => onNavigate('units')}
+          onClick={() => onNavigate('units', undefined, 'ALL')}
         />
         <GradientKpiCard
           tone="green"
           icon={CheckCircle2}
           label="SIAP PAKAI"
           value={counts['SIAP PAKAI'].toLocaleString('id-ID')}
-          sub={`${readyPctNum}% Kesiapan · GUDANG`}
+          sub={`${readyPctNum}% ${hasScrap ? 'dari aktif' : 'Kesiapan'} · GUDANG`}
           trend="up"
           loading={loadingData}
-          onClick={() => onNavigate('stock')}
+          onClick={() => onNavigate('units', undefined, 'SIAP PAKAI')}
         />
         <GradientKpiCard
           tone="purple"
           icon={Cpu}
           label="DIPAKAI MESIN"
           value={counts.DIPAKAI.toLocaleString('id-ID')}
-          sub={`${usedPctNum}% Terpasang · MESIN`}
+          sub={`${usedPctNum}% ${hasScrap ? 'dari aktif' : 'Terpasang'} · MESIN`}
           loading={loadingData}
-          onClick={() => onNavigate('machines')}
+          onClick={() => onNavigate('units', undefined, 'DIPAKAI')}
         />
         <GradientKpiCard
           tone="orange"
@@ -544,7 +556,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           sub={`${agingAlerts.waitingOverdue.length} aging > ${settings.waitingAgingLimitDays} hr`}
           trend={agingAlerts.waitingOverdue.length > 0 ? 'down' : 'neutral'}
           loading={loadingData}
-          onClick={() => onNavigate('requests')}
+          onClick={() => onNavigate('units', undefined, 'MENUNGGU ASAH')}
         />
         <GradientKpiCard
           tone="teal"
@@ -554,7 +566,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           sub={`${agingAlerts.vendorOverdue.length} aging > ${settings.vendorAgingLimitDays} hr`}
           trend={agingAlerts.vendorOverdue.length > 0 ? 'down' : 'neutral'}
           loading={loadingData}
-          onClick={() => onNavigate('orders')}
+          onClick={() => onNavigate('units', undefined, 'DIASAH')}
         />
       </section>
 
@@ -586,7 +598,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                     innerRadius={48}
                     outerRadius={78}
                     paddingAngle={1.5}
-                    stroke="#FFFFFF"
+                    stroke={pieStroke}
                     strokeWidth={2}
                   >
                     {(statusDonutData.length ? statusDonutData : [{ name: 'Kosong', value: 1, color: '#E2E8F0' }]).map(
@@ -691,7 +703,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                     dataKey="readiness"
                     position="top"
                     formatter={(v: unknown) => `${v}%`}
-                    style={{ fontSize: 11, fontWeight: 700, fill: '#475569' }}
+                    style={{ fontSize: 11, fontWeight: 700, fill: barLabelColor }}
                   />
                 </Bar>
               </BarChart>
@@ -771,11 +783,18 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         {/* Executive Dark-Navy Header Table with Inline Sparklines */}
         <div className="lg:col-span-8 exec-card p-5 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-            <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
-              {tableMode === 'brand'
-                ? 'RINGKASAN PERFORMA PER BRAND ALAT'
-                : 'RINGKASAN PERFORMA VENDOR ASAH'}
-            </h2>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
+                {tableMode === 'brand'
+                  ? 'RINGKASAN PERFORMA PER BRAND ALAT'
+                  : 'RINGKASAN PERFORMA VENDOR ASAH'}
+              </h2>
+              {tableMode === 'vendor' && hasActiveFilter && (
+                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                  (Order global · unit di vendor mengikuti filter)
+                </span>
+              )}
+            </div>
             <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[11px]">
               <button
                 type="button"
@@ -859,7 +878,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                         {row.col6}
                       </td>
                       <td className="px-4 py-2 text-center">
-                        <InlineSparkline values={row.series} positive={row.positive} />
+                        {row.hasTrend ? (
+                          <InlineSparkline values={row.series} positive={row.positive} />
+                        ) : (
+                          <span className="font-mono text-[11px] text-slate-400">—</span>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -887,7 +910,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                       innerRadius={38}
                       outerRadius={56}
                       paddingAngle={2}
-                      stroke="#FFFFFF"
+                      stroke={pieStroke}
                       strokeWidth={2}
                     >
                       {(locationDonut.length ? locationDonut : [{ name: 'Kosong', value: 1, color: '#E2E8F0' }]).map(
@@ -910,7 +933,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                 </ResponsiveContainer>
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                   <span className="font-display text-sm font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
-                    {readyPctNum}%
+                    {readyOfTotalPct}%
                   </span>
                   <span className="mt-0.5 text-[8px] font-bold tracking-wider text-slate-400">
                     SIAP PAKAI
@@ -955,11 +978,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <div className="pt-1 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => onNavigate('scan')}
+                  onClick={() => onNavigate('units', undefined, 'MENUNGGU ASAH')}
                   className="exec-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <QrCode className="h-3.5 w-3.5" />
-                  <span>Scan QR</span>
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>Unit Menunggu Asah</span>
                 </button>
                 <button
                   type="button"
