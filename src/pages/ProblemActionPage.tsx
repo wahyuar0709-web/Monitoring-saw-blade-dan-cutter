@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Plus, Search, X } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react';
+import { Modal } from '../components/Modal';
 import { useApp } from '../context/AppContext';
-import { useEscapeKey } from '../hooks/useEscapeKey';
-import { sanitizeExcelRows } from '../lib/security';
+import { formatUserError } from '../lib/errors';
+import { exportRowsToXlsx } from '../lib/excel';
 import { createProblemAction, updateProblemAction } from '../services/firestoreService';
 import {
   canOperate,
@@ -20,7 +20,7 @@ interface Props {
 const PAGE_SIZE = 20;
 
 export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
-  const { loadingData, profile, problemActions, toolUnits, toolTypeMap, refreshAll, notify } = useApp();
+  const { loadingData, profile, problemActions, toolUnits, toolTypeMap, refreshProblems, notify } = useApp();
   const operable = canOperate(profile?.role);
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ACTIVE');
@@ -39,11 +39,6 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
   const [saving, setSaving] = useState(false);
 
   const [editItem, setEditItem] = useState<ProblemAction | null>(null);
-
-  useEscapeKey((openNew || Boolean(editItem)) && !saving, () => {
-    setOpenNew(false);
-    setEditItem(null);
-  });
 
   useEffect(() => {
     setPage(1);
@@ -107,9 +102,9 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
       setDescription('');
       setRootCause('');
       setActionPlan('');
-      await refreshAll();
+      await refreshProblems();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan.', 'error');
+      notify(formatUserError(err, 'Gagal menyimpan.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -130,9 +125,9 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
       });
       notify(`Issue ${editItem.issueId} diperbarui.`, 'success');
       setEditItem(null);
-      await refreshAll();
+      await refreshProblems();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memperbarui.', 'error');
+      notify(formatUserError(err, 'Gagal memperbarui.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -153,7 +148,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
           <button
             type="button"
             disabled={rows.length === 0}
-            onClick={() => {
+            onClick={async () => {
               const data = rows.map((p) => {
                 const matched = p.unitId ? toolUnits.find((u) => u.unitId === p.unitId) : undefined;
                 return {
@@ -172,10 +167,11 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   Target_Selesai: p.dueDate || '',
                 };
               });
-              const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(data));
-              const wb = XLSX.utils.book_new();
-              XLSX.utils.book_append_sheet(wb, ws, 'Problem & Action');
-              XLSX.writeFile(wb, `Problem_Action_${todayISO()}.xlsx`);
+              try {
+                await exportRowsToXlsx(data, 'Problem & Action', `Problem_Action_${todayISO()}.xlsx`);
+              } catch (err) {
+                notify(formatUserError(err, 'Gagal mengekspor Excel.'), 'error');
+              }
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
@@ -369,128 +365,116 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         );
       })()}
 
-      {openNew && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !saving && setOpenNew(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleCreate}
-            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold">Catat Problem & Action</h3>
-              <button type="button" onClick={() => setOpenNew(false)} className="cursor-pointer">
-                <X className="h-4 w-4" />
-              </button>
+      <Modal
+        open={openNew}
+        onClose={() => {
+          if (!saving) setOpenNew(false);
+        }}
+        title="Catat Problem & Action"
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleCreate} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-500 mb-1">Kategori *</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as IssueCategory)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              >
+                <option value="HILANG">HILANG / TIDAK KEMBALI</option>
+                <option value="KARAT">KARAT</option>
+                <option value="MISMATCH_SPEC">MISMATCH_SPEC</option>
+                <option value="DISCREPANCY">DISCREPANCY VENDOR</option>
+                <option value="AGING">AGING</option>
+                <option value="LAINNYA">LAINNYA</option>
+              </select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-slate-500 mb-1">Kategori *</label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as IssueCategory)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
-                >
-                  <option value="HILANG">HILANG / TIDAK KEMBALI</option>
-                  <option value="KARAT">KARAT</option>
-                  <option value="MISMATCH_SPEC">MISMATCH_SPEC</option>
-                  <option value="DISCREPANCY">DISCREPANCY VENDOR</option>
-                  <option value="AGING">AGING</option>
-                  <option value="LAINNYA">LAINNYA</option>
-                </select>
-              </div>
-              <div className="relative">
-                <label className="block text-slate-500 mb-1">Unit_ID / Cari Ukuran (opsional)</label>
-                <input
-                  value={unitId}
-                  onChange={(e) => setUnitId(e.target.value.toUpperCase())}
-                  placeholder="Ketik ukuran atau Unit_ID..."
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-                {unitSuggestions.length > 0 && (
-                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] shadow-lg divide-y divide-slate-100 dark:divide-[#1E2D45]">
-                    {unitSuggestions.map((u) => (
-                      <button
-                        key={u.unitId}
-                        type="button"
-                        onClick={() => setUnitId(u.unitId)}
-                        className="w-full px-2.5 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
-                      >
-                        <div className="font-mono font-semibold text-[11px]">{u.unitId}</div>
-                        <div className="font-mono text-[10px] text-slate-500 truncate">
-                          {toolTypeMap[u.toolCode]?.specification || u.toolCode}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">PIC *</label>
-                <input
-                  required
-                  value={pic}
-                  onChange={(e) => setPic(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Due Date</label>
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
+            <div className="relative">
+              <label className="block text-slate-500 mb-1">Unit_ID / Cari Ukuran (opsional)</label>
+              <input
+                value={unitId}
+                onChange={(e) => setUnitId(e.target.value.toUpperCase())}
+                placeholder="Ketik ukuran atau Unit_ID..."
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+              />
+              {unitSuggestions.length > 0 && (
+                <div className="absolute z-20 left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] shadow-lg divide-y divide-slate-100 dark:divide-[#1E2D45]">
+                  {unitSuggestions.map((u) => (
+                    <button
+                      key={u.unitId}
+                      type="button"
+                      onClick={() => setUnitId(u.unitId)}
+                      className="w-full px-2.5 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                    >
+                      <div className="font-mono font-semibold text-[11px]">{u.unitId}</div>
+                      <div className="font-mono text-[10px] text-slate-500 truncate">
+                        {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">Deskripsi Masalah *</label>
-              <textarea
+              <label className="block text-slate-500 mb-1">PIC *</label>
+              <input
                 required
-                rows={2}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                value={pic}
+                onChange={(e) => setPic(e.target.value)}
                 className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
               />
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">Rencana Tindakan</label>
-              <textarea
-                rows={2}
-                value={actionPlan}
-                onChange={(e) => setActionPlan(e.target.value)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              <label className="block text-slate-500 mb-1">Due Date</label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setOpenNew(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
-                Batal
-              </button>
-              <button type="submit" disabled={saving} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
-                Simpan
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          </div>
+          <div>
+            <label className="block text-slate-500 mb-1">Deskripsi Masalah *</label>
+            <textarea
+              required
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+            />
+          </div>
+          <div>
+            <label className="block text-slate-500 mb-1">Rencana Tindakan</label>
+            <textarea
+              rows={2}
+              value={actionPlan}
+              onChange={(e) => setActionPlan(e.target.value)}
+              className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setOpenNew(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+              Batal
+            </button>
+            <button type="submit" disabled={saving} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
+              Simpan
+            </button>
+          </div>
+        </form>
+      </Modal>
 
-      {editItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <form
-            onSubmit={handleUpdate}
-            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold">Update {editItem.issueId}</h3>
-              <button type="button" onClick={() => setEditItem(null)} className="cursor-pointer">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Modal
+        open={Boolean(editItem)}
+        onClose={() => {
+          if (!saving) setEditItem(null);
+        }}
+        title={editItem ? `Update ${editItem.issueId}` : ''}
+        maxWidthClass="max-w-lg"
+      >
+        {editItem && (
+          <form onSubmit={handleUpdate} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-500 mb-1">Status</label>
@@ -549,8 +533,8 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 };

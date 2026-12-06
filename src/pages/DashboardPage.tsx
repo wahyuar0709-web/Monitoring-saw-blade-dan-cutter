@@ -32,6 +32,7 @@ import {
 } from 'recharts';
 import { GradientKpiCard, InlineSparkline, RankMedal } from '../components/ExecutiveUI';
 import { useApp } from '../context/AppContext';
+import { formatUserError } from '../lib/errors';
 import { fetchMovementLogs } from '../services/firestoreService';
 import {
   canEditMaster,
@@ -93,16 +94,24 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const [rankMode, setRankMode] = useState<'critical' | 'aging' | 'machines'>('critical');
   const [tableMode, setTableMode] = useState<'sku' | 'vendor' | 'brand'>('sku');
   const [recentLogs, setRecentLogs] = useState<MovementLog[]>([]);
+  const [logsError, setLogsError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     if (toolUnits.length > 0) {
+      setLogsError(null);
       fetchMovementLogs(450)
         .then((rows) => {
           if (active) setRecentLogs(rows);
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (active) {
+            setRecentLogs([]);
+            setLogsError(formatUserError(err, 'Gagal memuat histori aktivitas untuk grafik tren.'));
+          }
+        });
     } else {
+      setLogsError(null);
       setRecentLogs([]);
     }
     return () => {
@@ -872,6 +881,22 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           </button>
         </div>
       </div>
+
+      {logsError && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            <span>{logsError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setLogsError(null)}
+            className="font-semibold hover:underline cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {/* Empty database onboarding prompt */}
       {isEmptyDb && (

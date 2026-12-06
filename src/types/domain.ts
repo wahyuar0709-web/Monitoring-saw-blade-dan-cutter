@@ -38,7 +38,7 @@ export type OfficialActivity =
 export type OrderStatus = 'DRAFT' | 'DI_VENDOR' | 'PARSIAL' | 'DISCREPANCY' | 'SELESAI';
 export type IssueCategory = 'KARAT' | 'MISMATCH_SPEC' | 'HILANG' | 'DISCREPANCY' | 'AGING' | 'LAINNYA';
 export type IssueStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
-export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CONFLICT';
 export type QueueItemStatus = 'PENDING_SYNC' | 'SYNCING' | 'ACCEPTED' | 'REJECTED' | 'NEEDS_REVIEW';
 
 export interface UserProfile {
@@ -92,6 +92,7 @@ export interface ToolUnit {
   storageArea?: string;
   lastActivity: string;
   lastEventDate: string;
+  lastTransactionId?: string;
   source: string;
   notes: string;
   updatedAt?: unknown;
@@ -460,7 +461,14 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export function canOperate(role?: UserRole): boolean {
-  return !!role && ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR', 'PRODUCTION_LEADER'].includes(role);
+  return !!role && ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR'].includes(role);
+}
+
+export function canCreateTicket(role?: UserRole): boolean {
+  return (
+    !!role &&
+    ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR', 'PRODUCTION_LEADER'].includes(role)
+  );
 }
 
 export function canEditMaster(role?: UserRole): boolean {
@@ -540,7 +548,10 @@ export function makeId(prefix: string): string {
     String(now.getMinutes()).padStart(2, '0'),
     String(now.getSeconds()).padStart(2, '0'),
   ].join('');
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const rand =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()
+      : Math.random().toString(36).slice(2, 10).toUpperCase();
   return `${prefix}-${stamp}-${rand}`;
 }
 

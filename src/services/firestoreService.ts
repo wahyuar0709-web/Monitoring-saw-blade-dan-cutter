@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getCountFromServer,
   getDoc,
   getDocs,
@@ -11,11 +12,16 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { extractErrorMessage } from '../lib/errors';
 import { sanitizeHttpUrl } from '../lib/security';
 import {
   ACTIVITY_RULES,
@@ -118,10 +124,10 @@ export async function saveSystemSettings(next: SystemSettings, actorName?: strin
 // ---------- Master Fetches (bounded, one-time reads for quota efficiency) ----------
 export async function fetchAllToolTypes(): Promise<ToolType[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'toolTypes'), limit(500)));
-    return snap.docs
-      .map((d) => d.data() as ToolType)
-      .sort((a, b) => a.toolCode.localeCompare(b.toolCode));
+    const snap = await getDocs(
+      query(collection(db, 'toolTypes'), orderBy('toolCode', 'asc'), limit(500))
+    );
+    return snap.docs.map((d) => d.data() as ToolType);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'toolTypes');
   }
@@ -129,10 +135,10 @@ export async function fetchAllToolTypes(): Promise<ToolType[]> {
 
 export async function fetchAllMachines(): Promise<Machine[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'machines'), limit(200)));
-    return snap.docs
-      .map((d) => d.data() as Machine)
-      .sort((a, b) => a.machineId.localeCompare(b.machineId));
+    const snap = await getDocs(
+      query(collection(db, 'machines'), orderBy('machineId', 'asc'), limit(200))
+    );
+    return snap.docs.map((d) => d.data() as Machine);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'machines');
   }
@@ -140,7 +146,9 @@ export async function fetchAllMachines(): Promise<Machine[]> {
 
 export async function fetchAllToolMachines(): Promise<ToolMachine[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'toolMachines'), limit(500)));
+    const snap = await getDocs(
+      query(collection(db, 'toolMachines'), orderBy('id', 'asc'), limit(500))
+    );
     return snap.docs.map((d) => d.data() as ToolMachine);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'toolMachines');
@@ -149,24 +157,42 @@ export async function fetchAllToolMachines(): Promise<ToolMachine[]> {
 
 export async function fetchAllVendors(): Promise<Vendor[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'vendors'), limit(100)));
-    return snap.docs
-      .map((d) => d.data() as Vendor)
-      .sort((a, b) => a.vendorId.localeCompare(b.vendorId));
+    const snap = await getDocs(
+      query(collection(db, 'vendors'), orderBy('vendorId', 'asc'), limit(100))
+    );
+    return snap.docs.map((d) => d.data() as Vendor);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'vendors');
   }
 }
 
-export async function fetchToolUnits(maxDocs = 1000): Promise<ToolUnit[]> {
+export async function fetchAllToolUnitsPaged(
+  pageSize = 500,
+  maxPages = 10
+): Promise<ToolUnit[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'toolUnits'), limit(maxDocs)));
-    return snap.docs
-      .map((d) => d.data() as ToolUnit)
-      .sort((a, b) => a.unitId.localeCompare(b.unitId));
+    const all: ToolUnit[] = [];
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    for (let page = 0; page < maxPages; page += 1) {
+      const constraints: QueryConstraint[] = [orderBy('unitId', 'asc')];
+      if (cursor) constraints.push(startAfter(cursor));
+      constraints.push(limit(pageSize));
+      const snap = await getDocs(query(collection(db, 'toolUnits'), ...constraints));
+      snap.docs.forEach((d) => all.push(d.data() as ToolUnit));
+      if (snap.docs.length < pageSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return all;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'toolUnits');
   }
+}
+
+export async function fetchToolUnits(maxDocs = 2000): Promise<ToolUnit[]> {
+  const pageSize = Math.min(500, Math.max(1, maxDocs));
+  const maxPages = Math.max(1, Math.ceil(maxDocs / pageSize));
+  const list = await fetchAllToolUnitsPaged(pageSize, maxPages);
+  return list.slice(0, maxDocs);
 }
 
 export async function fetchUnitById(unitId: string): Promise<ToolUnit | null> {
@@ -212,59 +238,85 @@ function compareLogsDesc(a: MovementLog, b: MovementLog): number {
   return (b.transactionId || '').localeCompare(a.transactionId || '');
 }
 
-export async function fetchMovementLogs(maxDocs = 200, unitId?: string): Promise<MovementLog[]> {
+export interface MovementLogPageResult {
+  items: MovementLog[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
+
+export async function fetchMovementLogsPage(params?: {
+  pageSize?: number;
+  unitId?: string;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+}): Promise<MovementLogPageResult> {
+  const pageSize = Math.max(1, Math.min(1000, params?.pageSize ?? 200));
+  const cleanUnit = params?.unitId ? sanitizeId(params.unitId) : '';
   try {
-    const q = unitId
-      ? query(collection(db, 'movementLogs'), where('unitId', '==', unitId), limit(maxDocs))
-      : query(collection(db, 'movementLogs'), orderBy('serverCreatedAt', 'desc'), limit(maxDocs));
-    const snap = await getDocs(q);
-    const list = snap.docs.map((d) => d.data() as MovementLog);
-    list.sort(compareLogsDesc);
-    return list;
+    const constraints: QueryConstraint[] = [];
+    if (cleanUnit) {
+      constraints.push(where('unitId', '==', cleanUnit));
+    }
+    constraints.push(orderBy('serverCreatedAt', 'desc'));
+    if (params?.cursor) {
+      constraints.push(startAfter(params.cursor));
+    }
+    constraints.push(limit(pageSize + 1));
+
+    const snap = await getDocs(query(collection(db, 'movementLogs'), ...constraints));
+    const hasMore = snap.docs.length > pageSize;
+    const docs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+    const items = docs.map((d) => d.data() as MovementLog).sort(compareLogsDesc);
+    const lastDoc = docs.length > 0 ? docs[docs.length - 1] : null;
+    return { items, lastDoc, hasMore };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'movementLogs');
   }
 }
 
-export async function fetchRegrindRequests(maxDocs = 200): Promise<RegrindRequest[]> {
+export async function fetchMovementLogs(maxDocs = 200, unitId?: string): Promise<MovementLog[]> {
+  const res = await fetchMovementLogsPage({ pageSize: maxDocs, unitId });
+  return res.items;
+}
+
+export async function fetchRegrindRequests(maxDocs = 300): Promise<RegrindRequest[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'regrindRequests'), limit(maxDocs)));
-    return snap.docs
-      .map((d) => d.data() as RegrindRequest)
-      .sort((a, b) => b.ticketId.localeCompare(a.ticketId));
+    const snap = await getDocs(
+      query(collection(db, 'regrindRequests'), orderBy('ticketId', 'desc'), limit(maxDocs))
+    );
+    return snap.docs.map((d) => d.data() as RegrindRequest);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'regrindRequests');
   }
 }
 
-export async function fetchRegrindOrders(maxDocs = 200): Promise<RegrindOrder[]> {
+export async function fetchRegrindOrders(maxDocs = 1000): Promise<RegrindOrder[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'regrindOrders'), limit(maxDocs)));
-    return snap.docs
-      .map((d) => d.data() as RegrindOrder)
-      .sort((a, b) => b.orderId.localeCompare(a.orderId));
+    const snap = await getDocs(
+      query(collection(db, 'regrindOrders'), orderBy('orderId', 'desc'), limit(maxDocs))
+    );
+    return snap.docs.map((d) => d.data() as RegrindOrder);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'regrindOrders');
   }
 }
 
-export async function fetchProblemActions(maxDocs = 200): Promise<ProblemAction[]> {
+export async function fetchProblemActions(maxDocs = 300): Promise<ProblemAction[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'problemActions'), limit(maxDocs)));
-    return snap.docs
-      .map((d) => d.data() as ProblemAction)
-      .sort((a, b) => b.issueId.localeCompare(a.issueId));
+    const snap = await getDocs(
+      query(collection(db, 'problemActions'), orderBy('issueId', 'desc'), limit(maxDocs))
+    );
+    return snap.docs.map((d) => d.data() as ProblemAction);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'problemActions');
   }
 }
 
-export async function fetchApprovalRequests(maxDocs = 150): Promise<ApprovalRequest[]> {
+export async function fetchApprovalRequests(maxDocs = 200): Promise<ApprovalRequest[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'approvalRequests'), limit(maxDocs)));
-    return snap.docs
-      .map((d) => d.data() as ApprovalRequest)
-      .sort((a, b) => b.requestId.localeCompare(a.requestId));
+    const snap = await getDocs(
+      query(collection(db, 'approvalRequests'), orderBy('requestId', 'desc'), limit(maxDocs))
+    );
+    return snap.docs.map((d) => d.data() as ApprovalRequest);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'approvalRequests');
   }
@@ -283,10 +335,10 @@ export async function fetchAuditLogs(maxDocs = 150): Promise<AuditLog[]> {
 
 export async function fetchAllUsers(): Promise<UserProfile[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(200)));
-    return snap.docs
-      .map((d) => d.data() as UserProfile)
-      .sort((a, b) => a.email.localeCompare(b.email));
+    const snap = await getDocs(
+      query(collection(db, 'users'), orderBy('email', 'asc'), limit(200))
+    );
+    return snap.docs.map((d) => d.data() as UserProfile);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'users');
   }
@@ -439,6 +491,8 @@ export interface RegisterUnitInput {
   specificationSnapshot: string;
 }
 
+const MAX_TX_CHUNK = 6;
+
 export async function registerNewToolUnit(input: RegisterUnitInput): Promise<{ transactionId: string; status: ToolStatus }> {
   const user = auth.currentUser;
   if (!user) throw new Error('Pengguna belum login.');
@@ -484,6 +538,7 @@ export async function registerNewToolUnit(input: RegisterUnitInput): Promise<{ t
         storageArea: input.specMatches ? 'RAK_UTAMA' : 'KARANTINA_QC',
         lastActivity: 'PEMBELIAN BARU',
         lastEventDate: input.purchaseDate.slice(0, 20),
+        lastTransactionId: txId,
         source: 'NEW',
         notes: remarkText.slice(0, 240),
         updatedAt: serverTimestamp(),
@@ -554,9 +609,153 @@ export async function registerNewToolUnit(input: RegisterUnitInput): Promise<{ t
   }
 }
 
+export async function registerToolUnitsBatch(
+  inputs: RegisterUnitInput[]
+): Promise<{
+  created: Array<{ unitId: string; transactionId: string; status: ToolStatus }>;
+  failedError?: string;
+}> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Pengguna belum login.');
+  if (inputs.length === 0) return { created: [] };
+
+  const created: Array<{ unitId: string; transactionId: string; status: ToolStatus }> = [];
+
+  for (let i = 0; i < inputs.length; i += MAX_TX_CHUNK) {
+    const slice = inputs.slice(i, i + MAX_TX_CHUNK);
+    const prepared = slice.map((item) => {
+      const unitId = sanitizeId(item.unitId);
+      const toolCode = sanitizeId(item.toolCode);
+      if (!unitId || !toolCode) throw new Error('Unit_ID dan Kode Alat wajib diisi.');
+      const txId = makeId('TRX');
+      const finalStatus: ToolStatus = item.specMatches ? 'SIAP PAKAI' : 'PERLU CEK';
+      const remarkText = item.specMatches
+        ? (item.remark || 'Penerimaan barang baru, spesifikasi sesuai.').trim().slice(0, 300)
+        : `MISMATCH SPEK: ${(item.mismatchDetail || item.remark || 'Spesifikasi tidak sesuai master').trim()}`.slice(0, 300);
+      return { item, unitId, toolCode, txId, finalStatus, remarkText };
+    });
+
+    try {
+      await runTransaction(db, async (tx) => {
+        const existingSnaps = await Promise.all(
+          prepared.map((p) => tx.get(doc(db, 'toolUnits', p.unitId)))
+        );
+        for (let idx = 0; idx < existingSnaps.length; idx += 1) {
+          if (existingSnaps[idx].exists()) {
+            throw new Error(`Unit_ID ${prepared[idx].unitId} sudah terdaftar. Registrasi duplikat ditolak.`);
+          }
+        }
+
+        for (const p of prepared) {
+          const unitRef = doc(db, 'toolUnits', p.unitId);
+          const logRef = doc(db, 'movementLogs', p.txId);
+          tx.set(unitRef, {
+            unitId: p.unitId,
+            toolCode: p.toolCode,
+            identNr: (p.item.identNr || '').trim().slice(0, 60),
+            toolId: (p.item.toolId || '').trim().slice(0, 60),
+            purchaseDate: p.item.purchaseDate.slice(0, 20),
+            openingStatus: p.finalStatus,
+            openingRegrind: 0,
+            openingMachine: '',
+            openingDate: p.item.purchaseDate.slice(0, 20),
+            currentStatus: p.finalStatus,
+            currentLocation: 'GUDANG',
+            currentMachineId: '',
+            currentVendorId: '',
+            currentOrderId: '',
+            currentCycleId: '',
+            regrindCount: 0,
+            lifeNo: 1,
+            specMismatch: !p.item.specMatches,
+            storageArea: p.item.specMatches ? 'RAK_UTAMA' : 'KARANTINA_QC',
+            lastActivity: 'PEMBELIAN BARU',
+            lastEventDate: p.item.purchaseDate.slice(0, 20),
+            lastTransactionId: p.txId,
+            source: 'NEW',
+            notes: p.remarkText.slice(0, 240),
+            updatedAt: serverTimestamp(),
+          });
+
+          tx.set(logRef, {
+            transactionId: p.txId,
+            eventDate: p.item.purchaseDate.slice(0, 20),
+            dateSource: 'ACTUAL',
+            unitId: p.unitId,
+            toolCode: p.toolCode,
+            specificationSnapshot: (p.item.specificationSnapshot || '').slice(0, 160),
+            activity: 'PEMBELIAN BARU',
+            qty: 1,
+            fromStatus: '(BELUM ADA)',
+            toStatus: p.finalStatus,
+            fromLocation: '-',
+            toLocation: 'GUDANG',
+            machineId: '',
+            machineName: '',
+            vendorId: '',
+            orderId: '',
+            cycleId: '',
+            ticketId: '',
+            regrindCountAfter: 0,
+            counter: '',
+            pic: p.item.pic.trim().slice(0, 100),
+            actorUid: user.uid,
+            source: 'PWA',
+            remark: p.remarkText,
+            serverCreatedAt: serverTimestamp(),
+          });
+
+          if (!p.item.specMatches) {
+            const issueId = makeId('PRB');
+            tx.set(doc(db, 'problemActions', issueId), {
+              issueId,
+              unitId: p.unitId,
+              orderId: '',
+              category: 'MISMATCH_SPEC',
+              description: p.remarkText,
+              rootCause: 'Ketidaksesuaian spesifikasi saat penerimaan barang baru',
+              pic: p.item.pic.trim().slice(0, 100),
+              dueDate: p.item.purchaseDate.slice(0, 20),
+              actionPlan: 'Verifikasi ulang spesifikasi dengan Purchasing / Supplier & approval SPV',
+              status: 'OPEN',
+              resolution: '',
+              createdByUid: user.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      });
+
+      prepared.forEach((p) =>
+        created.push({ unitId: p.unitId, transactionId: p.txId, status: p.finalStatus })
+      );
+    } catch (error) {
+      const msg = extractErrorMessage(error);
+      return { created, failedError: msg };
+    }
+  }
+
+  if (created.length > 0) {
+    const first = created[0];
+    const last = created[created.length - 1];
+    await writeAudit({
+      action: 'REGISTER_UNIT',
+      targetCollection: 'toolUnits',
+      targetId: created.length === 1 ? first.unitId : `${first.unitId}..${last.unitId}`,
+      outcome: 'SUCCESS',
+      summary: `Registrasi batch ${created.length} unit (${first.unitId}${created.length > 1 ? `..${last.unitId}` : ''}) → ${first.status}`,
+      actorName: inputs[0]?.pic,
+    });
+  }
+
+  return { created };
+}
+
 // ---------- Atomic Movement Transaction Engine ----------
 export interface ExecuteMovementInput {
   transactionId?: string; // idempotency key
+  idempotentOnActorMatch?: boolean;
   unitId: string;
   activity: OfficialActivity;
   eventDate: string;
@@ -583,7 +782,7 @@ export interface ExecuteMovementInput {
 
 export async function executeMovementTransaction(
   input: ExecuteMovementInput
-): Promise<{ mode: 'COMMITTED' | 'PENDING_APPROVAL'; id: string; toStatus: ToolStatus; cycleId?: string }> {
+): Promise<{ mode: 'COMMITTED' | 'ALREADY_COMMITTED' | 'PENDING_APPROVAL'; id: string; toStatus: ToolStatus; cycleId?: string }> {
   const user = auth.currentUser;
   if (!user) throw new Error('Pengguna belum login.');
 
@@ -655,12 +854,22 @@ export async function executeMovementTransaction(
   let resultCycle = '';
 
   try {
-    await runTransaction(db, async (tx) => {
-      const logRef = doc(db, 'movementLogs', txId);
-      const existingLog = await tx.get(logRef);
-      if (existingLog.exists()) {
-        throw new Error(`Transaksi duplikat (${txId}) ditolak (idempotency check).`);
-      }
+    const alreadyCommitted = await runTransaction(
+      db,
+      async (tx): Promise<{ id: string; toStatus: ToolStatus; cycleId?: string } | null> => {
+        const logRef = doc(db, 'movementLogs', txId);
+        const existingLog = await tx.get(logRef);
+        if (existingLog.exists()) {
+          const existingData = existingLog.data() as MovementLog;
+          if (input.idempotentOnActorMatch && existingData.actorUid === user.uid) {
+            return {
+              id: txId,
+              toStatus: existingData.toStatus as ToolStatus,
+              cycleId: existingData.cycleId || '',
+            };
+          }
+          throw new Error(`Transaksi duplikat (${txId}) ditolak (idempotency check).`);
+        }
 
       const unitRef = doc(db, 'toolUnits', unitId);
       const unitSnap = await tx.get(unitRef);
@@ -799,6 +1008,7 @@ export async function executeMovementTransaction(
         storageArea: nextStorageArea,
         lastActivity: input.activity,
         lastEventDate: input.eventDate.slice(0, 20),
+        lastTransactionId: txId,
         notes: (input.remark || unit.notes || '').slice(0, 240),
         updatedAt: serverTimestamp(),
       });
@@ -874,6 +1084,25 @@ export async function executeMovementTransaction(
               throw new Error(`Order ${orderIdClean} sudah mencapai batas maksimum 100 unit.`);
             }
             sent.push(unitId);
+            if (!unit.currentOrderId) {
+              const discIssueId = makeId('PRB');
+              tx.set(doc(db, 'problemActions', discIssueId), {
+                issueId: discIssueId,
+                unitId,
+                orderId: orderIdClean,
+                category: 'DISCREPANCY',
+                description: `Penerimaan legacy unlinked: ${unitId} diterima pada ${orderIdClean} tanpa tautan kirim sebelumnya.`,
+                rootCause: 'Data kirim awal belum terhubung ke Order_ID',
+                pic: input.pic.trim().slice(0, 100),
+                dueDate: input.eventDate.slice(0, 20),
+                actionPlan: 'Verifikasi dokumen kirim vendor untuk memastikan kelengkapan order.',
+                status: 'OPEN',
+                resolution: '',
+                createdByUid: user.uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
           received.push(unitId);
           const allBack = received.length >= sent.length && sent.length > 0;
@@ -963,7 +1192,18 @@ export async function executeMovementTransaction(
           updatedAt: serverTimestamp(),
         });
       }
-    });
+        return null;
+      }
+    );
+
+    if (alreadyCommitted) {
+      return {
+        mode: 'ALREADY_COMMITTED',
+        id: alreadyCommitted.id,
+        toStatus: alreadyCommitted.toStatus,
+        cycleId: alreadyCommitted.cycleId,
+      };
+    }
 
     await writeAudit({
       action: 'MOVEMENT_COMMIT',
@@ -990,6 +1230,437 @@ export async function executeMovementTransaction(
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `movementLogs/${txId}`);
+  }
+}
+
+export async function batchSendRegrindUnits(params: {
+  orderId: string;
+  vendorId: string;
+  units: Array<{ unitId: string; specificationSnapshot: string }>;
+  eventDate: string;
+  pic: string;
+  noBc?: string;
+}): Promise<{ sentCount: number; failedError?: string }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Pengguna belum login.');
+  const orderIdClean = sanitizeId(params.orderId);
+  const vendorIdClean = sanitizeId(params.vendorId);
+  if (!orderIdClean || !vendorIdClean) throw new Error('Order_ID dan Vendor wajib dipilih.');
+
+  let sentCount = 0;
+
+  for (let i = 0; i < params.units.length; i += MAX_TX_CHUNK) {
+    const slice = params.units.slice(i, i + MAX_TX_CHUNK).map((u) => ({
+      unitId: sanitizeId(u.unitId),
+      spec: (u.specificationSnapshot || '').slice(0, 160),
+      txId: makeId('TRX'),
+    }));
+
+    try {
+      await runTransaction(db, async (tx) => {
+        const orderRef = doc(db, 'regrindOrders', orderIdClean);
+        const [orderSnap, ...unitSnaps] = await Promise.all([
+          tx.get(orderRef),
+          ...slice.map((s) => tx.get(doc(db, 'toolUnits', s.unitId))),
+        ]);
+
+        if (!orderSnap.exists()) throw new Error(`Order_ID ${orderIdClean} tidak ditemukan.`);
+        const order = orderSnap.data() as RegrindOrder;
+        if (order.status === 'SELESAI') {
+          throw new Error(`Order ${orderIdClean} sudah berstatus SELESAI dan tidak bisa ditambah unit baru.`);
+        }
+        if (order.vendorId !== vendorIdClean) {
+          throw new Error(`Order ${orderIdClean} milik vendor ${order.vendorId}, bukan ${vendorIdClean}.`);
+        }
+
+        const sent = Array.isArray(order.unitIdsSent) ? [...order.unitIdsSent] : [];
+        const received = Array.isArray(order.unitIdsReceived) ? [...order.unitIdsReceived] : [];
+        if (sent.length + slice.length > 100) {
+          throw new Error(`Order ${orderIdClean} akan melebihi batas maksimum 100 unit.`);
+        }
+
+        const remarkText = `Kirim batch order ${orderIdClean}${params.noBc ? ` · BC ${params.noBc}` : ''}`.slice(0, 300);
+
+        for (let idx = 0; idx < slice.length; idx += 1) {
+          const item = slice[idx];
+          const uSnap = unitSnaps[idx];
+          if (!uSnap.exists()) throw new Error(`Unit_ID ${item.unitId} tidak ditemukan.`);
+          const unit = uSnap.data() as ToolUnit;
+          if (!['MENUNGGU ASAH', 'PERLU CEK'].includes(unit.currentStatus)) {
+            throw new Error(`Transisi ditolak: ${item.unitId} berstatus ${unit.currentStatus}.`);
+          }
+          if (sent.includes(item.unitId)) {
+            throw new Error(`Unit ${item.unitId} sudah tercatat dikirim pada order ${orderIdClean}.`);
+          }
+
+          const nextRegrind = Number(unit.regrindCount) || 0;
+          const nextLife = Number(unit.lifeNo) || nextRegrind + 1;
+          const nextCycleId = unit.currentCycleId || makeCycleId(item.unitId, nextRegrind + 1);
+          sent.push(item.unitId);
+
+          tx.update(doc(db, 'toolUnits', item.unitId), {
+            currentStatus: 'DIASAH',
+            currentLocation: 'VENDOR',
+            currentMachineId: '',
+            currentVendorId: vendorIdClean,
+            currentOrderId: orderIdClean,
+            currentCycleId: nextCycleId,
+            regrindCount: nextRegrind,
+            lifeNo: nextLife,
+            specMismatch: Boolean(unit.specMismatch),
+            storageArea: 'VENDOR',
+            lastActivity: 'KIRIM KE VENDOR ASAH',
+            lastEventDate: params.eventDate.slice(0, 20),
+            lastTransactionId: item.txId,
+            notes: remarkText.slice(0, 240),
+            updatedAt: serverTimestamp(),
+          });
+
+          tx.set(doc(db, 'movementLogs', item.txId), {
+            transactionId: item.txId,
+            eventDate: params.eventDate.slice(0, 20),
+            dateSource: 'ACTUAL',
+            unitId: item.unitId,
+            toolCode: unit.toolCode,
+            specificationSnapshot: item.spec,
+            activity: 'KIRIM KE VENDOR ASAH',
+            qty: 1,
+            fromStatus: unit.currentStatus,
+            toStatus: 'DIASAH',
+            fromLocation: unit.currentLocation,
+            toLocation: 'VENDOR',
+            machineId: '',
+            machineName: '',
+            vendorId: vendorIdClean,
+            orderId: orderIdClean,
+            cycleId: nextCycleId,
+            ticketId: '',
+            regrindCountAfter: nextRegrind,
+            counter: '',
+            pic: params.pic.trim().slice(0, 100),
+            actorUid: user.uid,
+            source: 'PWA',
+            remark: remarkText,
+            serverCreatedAt: serverTimestamp(),
+          });
+        }
+
+        tx.update(orderRef, {
+          unitIdsSent: sent,
+          qtySent: sent.length,
+          tglKirim: order.tglKirim || params.eventDate.slice(0, 20),
+          status: received.length > 0 ? 'PARSIAL' : 'DI_VENDOR',
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      sentCount += slice.length;
+    } catch (error) {
+      return { sentCount, failedError: extractErrorMessage(error) };
+    }
+  }
+
+  if (sentCount > 0) {
+    await writeAudit({
+      action: 'MOVEMENT_COMMIT',
+      targetCollection: 'regrindOrders',
+      targetId: orderIdClean,
+      outcome: 'SUCCESS',
+      summary: `Kirim batch ${sentCount} unit pada order ${orderIdClean}`,
+      actorName: params.pic,
+    });
+  }
+
+  return { sentCount };
+}
+
+export async function batchReceiveRegrindUnits(params: {
+  orderId: string;
+  vendorId: string;
+  items: Array<{
+    unitId: string;
+    outcome: 'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP';
+    specificationSnapshot: string;
+  }>;
+  eventDate: string;
+  pic: string;
+  remark?: string;
+  requireSpvApproval?: boolean;
+  isSpv?: boolean;
+}): Promise<{ receivedCount: number; queuedApprovalCount: number; failedError?: string }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Pengguna belum login.');
+  const orderIdClean = sanitizeId(params.orderId);
+  const vendorIdClean = sanitizeId(params.vendorId);
+
+  const approvalItems = params.items.filter(
+    (it) => params.requireSpvApproval && it.outcome === 'SCRAP' && !params.isSpv
+  );
+  const commitItems = params.items.filter(
+    (it) => !(params.requireSpvApproval && it.outcome === 'SCRAP' && !params.isSpv)
+  );
+
+  let receivedCount = 0;
+  let queuedApprovalCount = 0;
+
+  for (let i = 0; i < commitItems.length; i += MAX_TX_CHUNK) {
+    const slice = commitItems.slice(i, i + MAX_TX_CHUNK).map((it) => ({
+      unitId: sanitizeId(it.unitId),
+      outcome: it.outcome,
+      spec: (it.specificationSnapshot || '').slice(0, 160),
+      txId: makeId('TRX'),
+    }));
+
+    try {
+      await runTransaction(db, async (tx) => {
+        const orderRef = doc(db, 'regrindOrders', orderIdClean);
+        const [orderSnap, ...unitSnaps] = await Promise.all([
+          tx.get(orderRef),
+          ...slice.map((s) => tx.get(doc(db, 'toolUnits', s.unitId))),
+        ]);
+        if (!orderSnap.exists()) throw new Error(`Order_ID ${orderIdClean} tidak ditemukan.`);
+        const order = orderSnap.data() as RegrindOrder;
+        const sent = Array.isArray(order.unitIdsSent) ? [...order.unitIdsSent] : [];
+        const received = Array.isArray(order.unitIdsReceived) ? [...order.unitIdsReceived] : [];
+
+        for (let idx = 0; idx < slice.length; idx += 1) {
+          const item = slice[idx];
+          const uSnap = unitSnaps[idx];
+          if (!uSnap.exists()) throw new Error(`Unit_ID ${item.unitId} tidak ditemukan.`);
+          const unit = uSnap.data() as ToolUnit;
+          if (unit.currentStatus !== 'DIASAH') {
+            throw new Error(`Transisi ditolak: ${item.unitId} berstatus ${unit.currentStatus}, bukan DIASAH.`);
+          }
+          if (unit.currentOrderId && sanitizeId(unit.currentOrderId) !== orderIdClean) {
+            throw new Error(
+              `Transisi ditolak: unit ${item.unitId} tercatat dikirim pada order ${unit.currentOrderId}, bukan ${orderIdClean}.`
+            );
+          }
+          if (received.includes(item.unitId)) {
+            throw new Error(`Unit ${item.unitId} sudah tercatat diterima pada order ${orderIdClean}.`);
+          }
+          if (!sent.includes(item.unitId)) {
+            if (sent.length >= 100) {
+              throw new Error(`Order ${orderIdClean} sudah mencapai batas maksimum 100 unit.`);
+            }
+            sent.push(item.unitId);
+            if (!unit.currentOrderId) {
+              const discId = makeId('PRB');
+              tx.set(doc(db, 'problemActions', discId), {
+                issueId: discId,
+                unitId: item.unitId,
+                orderId: orderIdClean,
+                category: 'DISCREPANCY',
+                description: `Penerimaan legacy unlinked: ${item.unitId} diterima pada ${orderIdClean} tanpa tautan kirim sebelumnya.`,
+                rootCause: 'Data kirim awal belum terhubung ke Order_ID',
+                pic: params.pic.trim().slice(0, 100),
+                dueDate: params.eventDate.slice(0, 20),
+                actionPlan: 'Verifikasi dokumen kirim vendor untuk memastikan kelengkapan order.',
+                status: 'OPEN',
+                resolution: '',
+                createdByUid: user.uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+          received.push(item.unitId);
+
+          let nextRegrind = Number(unit.regrindCount) || 0;
+          let nextLife = Number(unit.lifeNo) || nextRegrind + 1;
+          const toStatus: ToolStatus = item.outcome;
+          const toLocation: ToolLocation = item.outcome === 'SCRAP' ? 'SCRAP' : 'GUDANG';
+          let storageArea = 'RAK_UTAMA';
+          if (item.outcome === 'SIAP PAKAI') {
+            nextRegrind += 1;
+            nextLife = nextRegrind + 1;
+          } else if (item.outcome === 'PERLU CEK') {
+            storageArea = 'KARANTINA_QC';
+          } else {
+            storageArea = 'AREA_SCRAP';
+          }
+
+          const remarkText = (
+            params.remark?.trim() || `Terima dari order ${orderIdClean} (${item.outcome})`
+          ).slice(0, 300);
+
+          tx.update(doc(db, 'toolUnits', item.unitId), {
+            currentStatus: toStatus,
+            currentLocation: toLocation,
+            currentMachineId: '',
+            currentVendorId: '',
+            currentOrderId: '',
+            currentCycleId: '',
+            regrindCount: nextRegrind,
+            lifeNo: nextLife,
+            specMismatch: Boolean(unit.specMismatch),
+            storageArea,
+            lastActivity: 'SELESAI DIASAH',
+            lastEventDate: params.eventDate.slice(0, 20),
+            lastTransactionId: item.txId,
+            notes: remarkText.slice(0, 240),
+            updatedAt: serverTimestamp(),
+          });
+
+          tx.set(doc(db, 'movementLogs', item.txId), {
+            transactionId: item.txId,
+            eventDate: params.eventDate.slice(0, 20),
+            dateSource: 'ACTUAL',
+            unitId: item.unitId,
+            toolCode: unit.toolCode,
+            specificationSnapshot: item.spec,
+            activity: 'SELESAI DIASAH',
+            qty: 1,
+            fromStatus: unit.currentStatus,
+            toStatus,
+            fromLocation: unit.currentLocation,
+            toLocation,
+            machineId: '',
+            machineName: '',
+            vendorId: vendorIdClean,
+            orderId: orderIdClean,
+            cycleId: unit.currentCycleId || '',
+            ticketId: '',
+            regrindCountAfter: nextRegrind,
+            counter: '',
+            pic: params.pic.trim().slice(0, 100),
+            actorUid: user.uid,
+            source: 'PWA',
+            remark: remarkText,
+            serverCreatedAt: serverTimestamp(),
+          });
+
+          if (toStatus === 'PERLU CEK') {
+            const issueId = makeId('PRB');
+            tx.set(doc(db, 'problemActions', issueId), {
+              issueId,
+              unitId: item.unitId,
+              orderId: orderIdClean,
+              category: 'DISCREPANCY',
+              description: remarkText,
+              rootCause: '',
+              pic: params.pic.trim().slice(0, 100),
+              dueDate: params.eventDate.slice(0, 20),
+              actionPlan: 'Periksa kondisi fisik alat dan putuskan LOLOS CEK KARAT, DIALIHKAN KE ASAH, atau SCRAP.',
+              status: 'OPEN',
+              resolution: '',
+              createdByUid: user.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        const allBack = received.length >= sent.length && sent.length > 0;
+        const nextOrderStatus: OrderStatus = allBack ? 'SELESAI' : 'PARSIAL';
+        tx.update(orderRef, {
+          unitIdsSent: sent,
+          unitIdsReceived: received,
+          qtySent: sent.length,
+          qtyReceived: received.length,
+          tglTerima: allBack ? params.eventDate.slice(0, 20) : order.tglTerima || '',
+          status: nextOrderStatus,
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      receivedCount += slice.length;
+    } catch (error) {
+      return { receivedCount, queuedApprovalCount, failedError: extractErrorMessage(error) };
+    }
+  }
+
+  for (const appItem of approvalItems) {
+    try {
+      await executeMovementTransaction({
+        unitId: appItem.unitId,
+        activity: 'SELESAI DIASAH',
+        eventDate: params.eventDate,
+        vendorId: vendorIdClean,
+        orderId: orderIdClean,
+        receiptOutcome: 'SCRAP',
+        pic: params.pic,
+        specificationSnapshot: appItem.specificationSnapshot,
+        remark: params.remark?.trim() || `Terima dari order ${orderIdClean} (SCRAP)`,
+        requireSpvApproval: params.requireSpvApproval,
+        isSpv: params.isSpv,
+      });
+      queuedApprovalCount += 1;
+    } catch (error) {
+      return { receivedCount, queuedApprovalCount, failedError: extractErrorMessage(error) };
+    }
+  }
+
+  if (receivedCount > 0) {
+    await writeAudit({
+      action: 'MOVEMENT_COMMIT',
+      targetCollection: 'regrindOrders',
+      targetId: orderIdClean,
+      outcome: 'SUCCESS',
+      summary: `Terima batch ${receivedCount} unit pada order ${orderIdClean}`,
+      actorName: params.pic,
+    });
+  }
+
+  return { receivedCount, queuedApprovalCount };
+}
+
+export async function markOrderDiscrepancy(params: {
+  orderId: string;
+  missingUnitIds: string[];
+  sentCount: number;
+  receivedCount: number;
+  note: string;
+  pic: string;
+}): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Pengguna belum login.');
+  const orderIdClean = sanitizeId(params.orderId);
+  if (!orderIdClean) throw new Error('Order_ID tidak valid.');
+  const issueId = makeId('PRB');
+  const desc = `Selisih Qty Order ${orderIdClean}: kirim ${params.sentCount}, terima ${params.receivedCount}. Belum kembali: ${params.missingUnitIds.join(', ') || '-'}${params.note.trim() ? ` · Catatan: ${params.note.trim()}` : ''}`.slice(0, 300);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const orderRef = doc(db, 'regrindOrders', orderIdClean);
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) throw new Error(`Order ${orderIdClean} tidak ditemukan.`);
+
+      tx.update(orderRef, {
+        status: 'DISCREPANCY',
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(doc(db, 'problemActions', issueId), {
+        issueId,
+        orderId: orderIdClean,
+        unitId: params.missingUnitIds[0] ? sanitizeId(params.missingUnitIds[0]) : '',
+        category: 'DISCREPANCY',
+        description: desc,
+        rootCause: '',
+        pic: params.pic.trim().slice(0, 100),
+        dueDate: todayISO(),
+        actionPlan: 'Konfirmasi ke vendor dan telusuri unit yang belum diterima.',
+        status: 'OPEN',
+        resolution: '',
+        createdByUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await writeAudit({
+      action: 'MARK_ORDER_DISCREPANCY',
+      targetCollection: 'regrindOrders',
+      targetId: orderIdClean,
+      outcome: 'SUCCESS',
+      summary: `Order ${orderIdClean} → DISCREPANCY (${issueId})`,
+      actorName: params.pic,
+    });
+    return issueId;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('tidak ditemukan')) throw error;
+    handleFirestoreError(error, OperationType.WRITE, `regrindOrders/${orderIdClean}`);
   }
 }
 
@@ -1216,7 +1887,9 @@ export interface IdentifierCorrection {
 
 export async function fetchIdentifierCorrections(maxDocs = 200): Promise<IdentifierCorrection[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'identifierCorrections'), limit(maxDocs)));
+    const snap = await getDocs(
+      query(collection(db, 'identifierCorrections'), orderBy('oldId', 'asc'), limit(maxDocs))
+    );
     return snap.docs
       .map((d) => d.data() as IdentifierCorrection)
       .sort((a, b) => (b.correctedDate || '').localeCompare(a.correctedDate || ''));
@@ -1363,7 +2036,7 @@ export async function deleteUserAccount(
 // ---------- SPV Approval Decision ----------
 export async function reviewApprovalRequest(
   req: ApprovalRequest,
-  decision: 'APPROVED' | 'REJECTED',
+  decision: 'APPROVED' | 'REJECTED' | 'CONFLICT',
   reviewNote: string,
   reviewerName: string
 ): Promise<void> {
@@ -1407,15 +2080,26 @@ export async function reviewApprovalRequest(
   }
 
   try {
-    await updateDoc(doc(db, 'approvalRequests', req.requestId), {
-      status: decision,
-      reviewedByUid: user.uid,
-      reviewedByName: reviewerName.slice(0, 100),
-      reviewNote: reviewNote.trim().slice(0, 240),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const aprRef = doc(db, 'approvalRequests', sanitizeId(req.requestId));
+      const snap = await tx.get(aprRef);
+      if (!snap.exists()) {
+        throw new Error('Dokumen pengajuan approval tidak ditemukan.');
+      }
+      const existing = snap.data() as ApprovalRequest;
+      if (existing.status !== 'PENDING') {
+        throw new Error(`Pengajuan approval sudah berstatus ${existing.status}.`);
+      }
+      tx.update(aprRef, {
+        status: decision,
+        reviewedByUid: user.uid,
+        reviewedByName: reviewerName.slice(0, 100),
+        reviewNote: reviewNote.trim().slice(0, 240),
+        updatedAt: serverTimestamp(),
+      });
     });
     await writeAudit({
-      action: decision === 'APPROVED' ? 'APPROVE_REQUEST' : 'REJECT_REQUEST',
+      action: decision === 'CONFLICT' ? 'CONFLICT_REQUEST' : 'REJECT_REQUEST',
       targetCollection: 'approvalRequests',
       targetId: req.requestId,
       outcome: 'SUCCESS',
@@ -1423,6 +2107,9 @@ export async function reviewApprovalRequest(
       actorName: reviewerName,
     });
   } catch (error) {
+    if (error instanceof Error && (error.message.includes('sudah berstatus') || error.message.includes('tidak ditemukan'))) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, `approvalRequests/${req.requestId}`);
   }
 }
@@ -1646,13 +2333,29 @@ export async function importFullMigrationBatched(
     throw new Error(`Paket migrasi memiliki ${payload.verifierErrors} error verifikasi.`);
   }
 
-  // Because movementLogs is strictly append-only in firestore.rules, check existing IDs if any exist so retries resume safely.
+  // Because movementLogs is strictly append-only in firestore.rules, check target IDs in bounded chunks of 30 via documentId().
   const existingLogIds = new Set<string>();
   const movCountSnap = await getCountFromServer(collection(db, 'movementLogs'));
-  if (movCountSnap.data().count > 0) {
+  if (movCountSnap.data().count > 0 && payload.movementLogs.length > 0) {
     onProgress(0, 1, 'Memeriksa movementLogs yang sudah ada (append-only)...');
-    const existingSnap = await getDocs(collection(db, 'movementLogs'));
-    existingSnap.docs.forEach((d) => existingLogIds.add(d.id));
+    const targetIds = Array.from(
+      new Set(payload.movementLogs.map((l) => sanitizeId(l.transactionId)).filter(Boolean))
+    );
+    const IN_LIMIT = 30;
+    const PARALLEL = 6;
+    const slices: string[][] = [];
+    for (let i = 0; i < targetIds.length; i += IN_LIMIT) {
+      slices.push(targetIds.slice(i, i + IN_LIMIT));
+    }
+    for (let i = 0; i < slices.length; i += PARALLEL) {
+      const batchSlices = slices.slice(i, i + PARALLEL);
+      const snaps = await Promise.all(
+        batchSlices.map((ids) =>
+          getDocs(query(collection(db, 'movementLogs'), where(documentId(), 'in', ids)))
+        )
+      );
+      snaps.forEach((snap) => snap.docs.forEach((d) => existingLogIds.add(d.id)));
+    }
   }
 
   const logsToWrite = payload.movementLogs.filter((l) => !existingLogIds.has(sanitizeId(l.transactionId)));

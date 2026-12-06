@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Printer, Search, Sparkles, X } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { useEscapeKey } from '../hooks/useEscapeKey';
+import { exportAoaSheetToXlsx } from '../lib/excel';
 import { sanitizeExcelCell } from '../lib/security';
 import { todayISO, type RegrindOrder, type ToolType, type ToolUnit } from '../types/domain';
 
@@ -171,7 +171,7 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
     setPurposes(nextPurposes);
   };
 
-  const exportPrXlsx = () => {
+  const exportPrXlsx = async () => {
     const s = (v: unknown) => sanitizeExcelCell(v);
     const aoa: unknown[][] = [
       ['Rayard', '', 'PURCHASE REQUISITION / 请购单', '', '', '', '', '', '', '', '', '', '', ''],
@@ -311,12 +311,11 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
       ...FOOTER_REMARKS.map((line) => [line]),
     ];
 
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
     const totalRowIdx = 5 + rows.length;
     const sigStart = totalRowIdx + 2;
     const noteStart = sigStart + 5;
 
-    ws['!merges'] = [
+    const merges = [
       { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
       { s: { r: 0, c: 2 }, e: { r: 0, c: 13 } },
       { s: { r: 2, c: 1 }, e: { r: 2, c: 9 } },
@@ -346,27 +345,15 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
       })),
     ];
 
-    ws['!cols'] = [
-      { wch: 5 },
-      { wch: 34 },
-      { wch: 13 },
-      { wch: 12 },
-      { wch: 13 },
-      { wch: 16 },
-      { wch: 14 },
-      { wch: 11 },
-      { wch: 24 },
-      { wch: 8 },
-      { wch: 8 },
-      { wch: 13 },
-      { wch: 22 },
-      { wch: 24 },
-    ];
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Purchase Requisition');
+    const colWidths = [5, 34, 13, 12, 13, 16, 14, 11, 24, 8, 8, 13, 22, 24];
     const suffix = order ? `${order.orderId}_${requestDate}` : requestDate;
-    XLSX.writeFile(wb, `PR_Asah_${suffix}.xlsx`);
+    await exportAoaSheetToXlsx({
+      sheetName: 'Purchase Requisition',
+      fileName: `PR_Asah_${suffix}.xlsx`,
+      aoa,
+      merges,
+      colWidths,
+    });
   };
 
   return (

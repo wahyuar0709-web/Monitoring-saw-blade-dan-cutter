@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
-import { Check, RefreshCw, ShieldCheck, Trash2, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, Check, RefreshCw, ShieldCheck, Trash2, WifiOff, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { removeOfflineDraft, saveOfflineDraft, type OfflineMovementDraft } from '../lib/offlineQueue';
+import { formatUserError } from '../lib/errors';
+import {
+  buildOfflineMovementSyncPayload,
+  removeOfflineDraft,
+  resolveOfflineDraftSnapshot,
+  saveOfflineDraft,
+  type OfflineMovementDraft,
+} from '../lib/offlineQueue';
 import { executeMovementTransaction, reviewApprovalRequest } from '../services/firestoreService';
 import { canApprove, canEditMaster } from '../types/domain';
 
@@ -21,6 +28,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
     approvalRequests,
     offlineDrafts,
     refreshAll,
+    refreshApprovals,
     refreshOfflineDrafts,
     notify,
   } = useApp();
@@ -30,6 +38,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
+  const [conflictMap, setConflictMap] = useState<Record<string, string>>({});
 
   const syncSingleDraft = async (draft: OfflineMovementDraft, silent = false): Promise<boolean> => {
     if (!isOnline) {
@@ -40,34 +49,30 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
     try {
       await saveOfflineDraft({ ...draft, status: 'SYNCING' });
       await refreshOfflineDrafts();
-      const unit = toolUnits.find((u) => u.unitId === draft.unitId);
-      await executeMovementTransaction({
-        transactionId: draft.id, // idempotency key prevents duplicate replay
-        unitId: draft.unitId,
-        activity: draft.activity,
-        eventDate: draft.eventDate,
-        machineId: draft.machineId,
-        machineName: draft.machineId ? machineMap[draft.machineId]?.machineName : undefined,
-        vendorId: draft.vendorId,
-        orderId: draft.orderId,
-        ticketId: draft.ticketId,
-        counter: draft.counter,
-        remark: draft.remark,
-        pic: draft.createdByName,
-        specificationSnapshot: unit ? toolTypeMap[unit.toolCode]?.specification || '' : '',
-        receiptOutcome: draft.receiptOutcome,
-        createIssueCategory: draft.createIssueCategory,
+      const payload = buildOfflineMovementSyncPayload(draft, {
+        toolUnits,
+        toolTypeMap,
+        machineMap,
         requireSpvApproval: settings.requireSpvApproval,
         isSpv,
       });
+      const res = await executeMovementTransaction({
+        ...payload,
+        idempotentOnActorMatch: true,
+      });
       await saveOfflineDraft({ ...draft, status: 'ACCEPTED', errorMessage: '' });
       if (!silent) {
-        notify(`Draft ${draft.id} diterima server.`, 'success');
+        notify(
+          res.mode === 'ALREADY_COMMITTED'
+            ? `Draft ${draft.id} sudah tercatat sebelumnya di server.`
+            : `Draft ${draft.id} diterima server.`,
+          'success'
+        );
         await refreshAll();
       }
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatUserError(err, 'Gagal menyinkronkan draft.');
       await saveOfflineDraft({ ...draft, status: 'NEEDS_REVIEW', errorMessage: msg });
       await refreshOfflineDrafts();
       if (!silent) notify(`Draft ${draft.id} ditolak server: ${msg}`, 'error');
@@ -168,62 +173,107 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                 </div>
 
                 {r.status === 'PENDING' && isSpv ? (
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <input
-                      type="text"
-                      placeholder="Catatan SPV..."
-                      value={noteMap[r.requestId] || ''}
-                      onChange={(e) => setNoteMap((p) => ({ ...p, [r.requestId]: e.target.value }))}
-                      className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyId === r.requestId}
-                      onClick={async () => {
-                        setBusyId(r.requestId);
-                        try {
-                          await reviewApprovalRequest(
-                            r,
-                            'APPROVED',
-                            noteMap[r.requestId] || '',
-                            profile?.displayName || 'SPV'
-                          );
-                          notify(`Pengajuan ${r.requestId} disetujui & transaksi dicatat.`, 'success');
-                          await refreshAll();
-                        } catch (err) {
-                          notify(err instanceof Error ? err.message : 'Gagal menyetujui.', 'error');
-                        } finally {
-                          setBusyId(null);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500 cursor-pointer"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      Setujui
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === r.requestId}
-                      onClick={async () => {
-                        setBusyId(r.requestId);
-                        try {
-                          await reviewApprovalRequest(
-                            r,
-                            'REJECTED',
-                            noteMap[r.requestId] || 'Ditolak',
-                            profile?.displayName || 'SPV'
-                          );
-                          notify(`Pengajuan ${r.requestId} ditolak.`, 'info');
-                          await refreshAll();
-                        } finally {
-                          setBusyId(null);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded border border-red-500/40 px-3 py-1.5 text-red-500 hover:bg-red-500/10 cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      Tolak
-                    </button>
+                  <div className="flex flex-col items-end gap-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <input
+                        type="text"
+                        placeholder="Catatan SPV..."
+                        value={noteMap[r.requestId] || ''}
+                        onChange={(e) => setNoteMap((p) => ({ ...p, [r.requestId]: e.target.value }))}
+                        className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyId === r.requestId}
+                        onClick={async () => {
+                          setBusyId(r.requestId);
+                          try {
+                            await reviewApprovalRequest(
+                              r,
+                              'APPROVED',
+                              noteMap[r.requestId] || '',
+                              profile?.displayName || 'SPV'
+                            );
+                            setConflictMap((prev) => {
+                              const next = { ...prev };
+                              delete next[r.requestId];
+                              return next;
+                            });
+                            notify(`Pengajuan ${r.requestId} disetujui & transaksi dicatat.`, 'success');
+                            await refreshAll();
+                          } catch (err) {
+                            const msg = formatUserError(err, 'Gagal menyetujui.');
+                            if (/transisi ditolak|sudah berstatus|order|tidak ditemukan|duplikat/i.test(msg)) {
+                              setConflictMap((prev) => ({ ...prev, [r.requestId]: msg }));
+                            }
+                            notify(msg, 'error');
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Setujui
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === r.requestId}
+                        onClick={async () => {
+                          setBusyId(r.requestId);
+                          try {
+                            await reviewApprovalRequest(
+                              r,
+                              'REJECTED',
+                              noteMap[r.requestId] || 'Ditolak',
+                              profile?.displayName || 'SPV'
+                            );
+                            notify(`Pengajuan ${r.requestId} ditolak.`, 'info');
+                            await refreshApprovals();
+                          } catch (err) {
+                            notify(formatUserError(err, 'Gagal menolak pengajuan.'), 'error');
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-red-500/40 px-3 py-1.5 text-red-500 hover:bg-red-500/10 disabled:opacity-50 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Tolak
+                      </button>
+                      {conflictMap[r.requestId] && (
+                        <button
+                          type="button"
+                          disabled={busyId === r.requestId}
+                          onClick={async () => {
+                            setBusyId(r.requestId);
+                            try {
+                              await reviewApprovalRequest(
+                                r,
+                                'CONFLICT',
+                                noteMap[r.requestId] || `Konflik status unit: ${conflictMap[r.requestId]}`.slice(0, 240),
+                                profile?.displayName || 'SPV'
+                              );
+                              notify(`Pengajuan ${r.requestId} ditandai CONFLICT.`, 'warning');
+                              await refreshApprovals();
+                            } catch (err) {
+                              notify(formatUserError(err, 'Gagal menandai konflik.'), 'error');
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer"
+                        >
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          Tandai Konflik
+                        </button>
+                      )}
+                    </div>
+                    {conflictMap[r.requestId] && (
+                      <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                        Bentrok status terkini: {conflictMap[r.requestId]}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <span
@@ -232,6 +282,8 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                         ? 'text-emerald-500'
                         : r.status === 'REJECTED'
                         ? 'text-red-500'
+                        : r.status === 'CONFLICT'
+                        ? 'text-orange-500'
                         : 'text-amber-500'
                     }`}
                   >
@@ -302,8 +354,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
       ) : (
         <div className="space-y-2.5">
           {offlineDrafts.map((d) => {
-            const matched = toolUnits.find((u) => u.unitId === d.unitId);
-            const unitSpec = matched ? toolTypeMap[matched.toolCode]?.specification : '';
+            const snapshot = resolveOfflineDraftSnapshot(d, toolUnits, toolTypeMap);
             return (
             <div
               key={d.id}
@@ -312,8 +363,19 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
               <div>
                 <div className="font-mono font-semibold">
                   {d.id} · {d.unitId}
-                  {unitSpec ? <span className="text-slate-500 dark:text-slate-300 font-normal"> ({unitSpec})</span> : ''} ·{' '}
-                  <span className="text-blue-700 dark:text-cyan-300">{d.activity}</span>
+                  {snapshot.specificationSnapshot ? (
+                    <span className="text-slate-500 dark:text-slate-300 font-normal">
+                      {' '}
+                      ({snapshot.toolCode ? `${snapshot.toolCode} · ` : ''}
+                      {snapshot.specificationSnapshot})
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500 font-normal">
+                      {' '}
+                      ({snapshot.toolCode ? `${snapshot.toolCode} · ` : ''}spesifikasi belum tersedia)
+                    </span>
+                  )}{' '}
+                  · <span className="text-blue-700 dark:text-cyan-300">{d.activity}</span>
                 </div>
                 <div className="text-slate-500 mt-0.5 font-mono text-[11px]">
                   {d.eventDate} · {d.createdByName} · {d.status}

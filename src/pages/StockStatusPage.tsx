@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { useApp } from '../context/AppContext';
-import { sanitizeExcelRows } from '../lib/security';
+import { formatUserError } from '../lib/errors';
+import { exportRowsToXlsx } from '../lib/excel';
 import { classifyStockLevel, computeSafetyStock, type StockLevel } from '../types/domain';
 
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
 }
 
 export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
-  const { loadingData, settings, toolTypes, toolUnits } = useApp();
+  const { loadingData, settings, toolTypes, toolUnits, notify } = useApp();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
   const [level, setLevel] = useState<'ALL' | StockLevel>(initialLevelFilter ?? 'ALL');
@@ -70,7 +70,7 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
       });
   }, [toolTypes, toolUnits, settings.minSafetyStock, search, category, level]);
 
-  const exportXlsx = () => {
+  const exportXlsx = async () => {
     const data = rows.map((r) => ({
       Kode_Alat: r.toolCode,
       Nama: r.toolName,
@@ -87,10 +87,11 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
       Min_Safety_Stock: r.safetyStock,
       Status_Stok: r.stockLevel,
     }));
-    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(data));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Stock Status');
-    XLSX.writeFile(wb, `Stock_Status_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    try {
+      await exportRowsToXlsx(data, 'Stock Status', `Stock_Status_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal mengekspor Excel.'), 'error');
+    }
   };
 
   return (

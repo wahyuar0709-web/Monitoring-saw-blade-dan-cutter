@@ -3,11 +3,11 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   auth,
-  BOOTSTRAP_ADMIN_EMAIL,
   db,
   googleProvider,
   testFirestoreConnection,
 } from '../lib/firebase';
+import { formatUserError } from '../lib/errors';
 import {
   clearOfflineDraftsForUser,
   listOfflineDrafts,
@@ -17,13 +17,13 @@ import {
   fetchAllMachines,
   fetchAllToolMachines,
   fetchAllToolTypes,
+  fetchAllToolUnitsPaged,
   fetchAllVendors,
   fetchApprovalRequests,
   fetchProblemActions,
   fetchRegrindOrders,
   fetchRegrindRequests,
   fetchSystemSettings,
-  fetchToolUnits,
   updateOwnDisplayName,
 } from '../services/firestoreService';
 import {
@@ -76,6 +76,13 @@ interface AppContextValue {
   approvalRequests: ApprovalRequest[];
   offlineDrafts: OfflineMovementDraft[];
   refreshAll: () => Promise<void>;
+  refreshUnits: () => Promise<void>;
+  refreshOrders: () => Promise<void>;
+  refreshTickets: () => Promise<void>;
+  refreshApprovals: () => Promise<void>;
+  refreshProblems: () => Promise<void>;
+  refreshMaster: () => Promise<void>;
+  refreshSettings: () => Promise<void>;
   refreshOfflineDrafts: () => Promise<void>;
   // Toast
   toasts: ToastItem[];
@@ -162,6 +169,94 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const stampSync = () =>
+    setLastSyncedAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+
+  const refreshUnits = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const tu = await fetchAllToolUnitsPaged(500, 10);
+      setToolUnits(tu);
+      stampSync();
+    } catch (err) {
+      notify(`Gagal memuat unit: ${formatUserError(err)}`, 'error');
+    }
+  }, [notify]);
+
+  const refreshOrders = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const ro = await fetchRegrindOrders(1000);
+      setRegrindOrders(ro);
+      stampSync();
+    } catch (err) {
+      notify(`Gagal memuat order asah: ${formatUserError(err)}`, 'error');
+    }
+  }, [notify]);
+
+  const refreshTickets = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const rr = await fetchRegrindRequests(300);
+      setRegrindRequests(rr);
+      stampSync();
+    } catch (err) {
+      notify(`Gagal memuat tiket tumpul: ${formatUserError(err)}`, 'error');
+    }
+  }, [notify]);
+
+  const refreshApprovals = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const ap = await fetchApprovalRequests(200);
+      setApprovalRequests(ap);
+      stampSync();
+    } catch (err) {
+      notify(`Gagal memuat antrean approval: ${formatUserError(err)}`, 'error');
+    }
+  }, [notify]);
+
+  const refreshProblems = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const pa = await fetchProblemActions(300);
+      setProblemActions(pa);
+      stampSync();
+    } catch (err) {
+      notify(`Gagal memuat problem & action: ${formatUserError(err)}`, 'error');
+    }
+  }, [notify]);
+
+  const refreshMaster = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const [tt, mc, tm, vn] = await Promise.all([
+        fetchAllToolTypes(),
+        fetchAllMachines(),
+        fetchAllToolMachines(),
+        fetchAllVendors(),
+      ]);
+      setToolTypes(tt);
+      setMachines(mc);
+      setToolMachines(tm);
+      setVendors(vn);
+      stampSync();
+    } catch (err) {
+      notify(`Gagal memuat master data: ${formatUserError(err)}`, 'error');
+    }
+  }, [notify]);
+
+  const refreshSettings = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const st = await fetchSystemSettings();
+      setSettings(st);
+      stampSync();
+    } catch (err) {
+      notify(`Gagal memuat pengaturan: ${formatUserError(err)}`, 'error');
+    }
+  }, [notify]);
+
   const refreshAll = useCallback(async () => {
     if (!auth.currentUser) return;
     setLoadingData(true);
@@ -169,7 +264,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const [st, tt, tu, mc, tm, vn, rr, ro, pa, ap] = await Promise.all([
         fetchSystemSettings(),
         fetchAllToolTypes(),
-        fetchToolUnits(2000),
+        fetchAllToolUnitsPaged(500, 10),
         fetchAllMachines(),
         fetchAllToolMachines(),
         fetchAllVendors(),
@@ -188,18 +283,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRegrindOrders(ro);
       setProblemActions(pa);
       setApprovalRequests(ap);
-      setLastSyncedAt(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+      stampSync();
       await refreshOfflineDrafts();
     } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err);
-      let friendly = raw;
-      try {
-        const p = JSON.parse(raw);
-        if (p?.error) friendly = p.error;
-      } catch {
-        // ignore
-      }
-      notify(`Gagal memuat data: ${friendly}`, 'error');
+      notify(`Gagal memuat data: ${formatUserError(err)}`, 'error');
     } finally {
       setLoadingData(false);
     }
@@ -227,44 +314,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const userRef = doc(db, 'users', user.uid);
         const snap = await getDoc(userRef);
-        const isBoot =
-          user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
-          user.emailVerified;
 
         if (!snap.exists()) {
           const newProfile: UserProfile = {
             uid: user.uid,
             email: user.email || '',
             displayName: (user.displayName || user.email?.split('@')[0] || 'User').slice(0, 120),
-            role: isBoot ? 'ADMIN' : 'PENDING',
+            role: 'PENDING',
             plant: 'RDJ-01',
-            active: isBoot,
+            active: false,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
           await setDoc(userRef, newProfile);
           setProfile(newProfile);
         } else {
-          const data = snap.data() as UserProfile;
-          if (isBoot && (data.role !== 'ADMIN' || !data.active)) {
-            const fixed = { ...data, role: 'ADMIN' as const, active: true };
-            setProfile(fixed);
-          } else {
-            setProfile(data);
-          }
+          setProfile(snap.data() as UserProfile);
         }
       } catch (err) {
         console.error('Failed loading user profile:', err);
-        const isBoot =
-          user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
-          user.emailVerified;
         setProfile({
           uid: user.uid,
           email: user.email || '',
           displayName: user.displayName || user.email || 'User',
-          role: isBoot ? 'ADMIN' : 'PENDING',
+          role: 'PENDING',
           plant: 'RDJ-01',
-          active: isBoot,
+          active: false,
         });
       } finally {
         setAuthReady(true);
@@ -377,6 +452,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     approvalRequests,
     offlineDrafts,
     refreshAll,
+    refreshUnits,
+    refreshOrders,
+    refreshTickets,
+    refreshApprovals,
+    refreshProblems,
+    refreshMaster,
+    refreshSettings,
     refreshOfflineDrafts,
     toasts,
     notify,

@@ -1,18 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Lock, RefreshCw, Search } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { useApp } from '../context/AppContext';
-import { sanitizeExcelRows } from '../lib/security';
-import { fetchMigrationLiveCounts, fetchMovementLogs } from '../services/firestoreService';
+import { formatUserError } from '../lib/errors';
+import { exportRowsToXlsx } from '../lib/excel';
+import { fetchMigrationLiveCounts, fetchMovementLogsPage } from '../services/firestoreService';
 import { OFFICIAL_ACTIVITIES, type MovementLog, type OfficialActivity } from '../types/domain';
 
 const PAGE_SIZE = 30;
+const FETCH_BATCH_SIZE = 300;
 
 export const MovementLogPage: React.FC = () => {
   const { notify } = useApp();
   const [logs, setLogs] = useState<MovementLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [limitCount, setLimitCount] = useState(300);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [cursor, setCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [totalServerCount, setTotalServerCount] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [actFilter, setActFilter] = useState<'ALL' | OfficialActivity>('ALL');
@@ -20,25 +24,45 @@ export const MovementLogPage: React.FC = () => {
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
 
-  const load = async (nextLimit = limitCount) => {
+  const loadInitial = async () => {
     setLoading(true);
     try {
-      const [data, liveCounts] = await Promise.all([
-        fetchMovementLogs(nextLimit),
+      const [pageRes, liveCounts] = await Promise.all([
+        fetchMovementLogsPage({ pageSize: FETCH_BATCH_SIZE }),
         fetchMigrationLiveCounts().catch(() => null),
       ]);
-      setLogs(data);
-      setLimitCount(nextLimit);
+      setLogs(pageRes.items);
+      setCursor(pageRes.lastDoc);
+      setHasMore(pageRes.hasMore);
       if (liveCounts) setTotalServerCount(liveCounts.movementLogs);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memuat Movement Log.', 'error');
+      notify(formatUserError(err, 'Gagal memuat Movement Log.'), 'error');
     } finally {
       setLoading(false);
     }
   };
 
+  const loadMore = async () => {
+    if (!hasMore || !cursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const pageRes = await fetchMovementLogsPage({ pageSize: FETCH_BATCH_SIZE, cursor });
+      setLogs((prev) => {
+        const seen = new Set(prev.map((x) => x.transactionId));
+        const appended = pageRes.items.filter((x) => !seen.has(x.transactionId));
+        return [...prev, ...appended];
+      });
+      setCursor(pageRes.lastDoc);
+      setHasMore(pageRes.hasMore);
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal memuat halaman log berikutnya.'), 'error');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   useEffect(() => {
-    load(300);
+    loadInitial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -71,7 +95,7 @@ export const MovementLogPage: React.FC = () => {
   const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   // Export retaining exact 13 official business columns (A-M)
-  const exportXlsx = () => {
+  const exportXlsx = async () => {
     const rows = filtered.map((l) => ({
       Tanggal: l.eventDate,
       'Kode Alat': l.toolCode,
@@ -89,14 +113,15 @@ export const MovementLogPage: React.FC = () => {
       Order_ID: l.orderId || '',
       Vendor_ID: l.vendorId || '',
     }));
-    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Movement Log');
     const suffix =
       dateFrom || dateTo
         ? `${dateFrom || 'awal'}_sd_${dateTo || 'akhir'}`
         : new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `Movement_Log_${suffix}.xlsx`);
+    try {
+      await exportRowsToXlsx(rows, 'Movement Log', `Movement_Log_${suffix}.xlsx`);
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal mengekspor Movement Log.'), 'error');
+    }
   };
 
   return (
@@ -121,7 +146,7 @@ export const MovementLogPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => load(limitCount)}
+            onClick={loadInitial}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 text-xs font-medium cursor-pointer"
           >
@@ -284,27 +309,20 @@ export const MovementLogPage: React.FC = () => {
         </div>
       )}
 
-      {totalServerCount !== null && logs.length < totalServerCount && (
+      {hasMore && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-4 py-3 text-xs">
           <span className="text-slate-600 dark:text-slate-300 font-mono">
-            Dimuat {logs.length.toLocaleString('id-ID')} dari {totalServerCount.toLocaleString('id-ID')} transaksi di server.
+            Dimuat {logs.length.toLocaleString('id-ID')}
+            {totalServerCount !== null ? ` dari ${totalServerCount.toLocaleString('id-ID')}` : ''} transaksi server.
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => load(Math.min(totalServerCount, limitCount + 500))}
-              disabled={loading}
-              className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] hover:border-blue-500 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
-            >
-              Muat +500
-            </button>
-            <button
-              type="button"
-              onClick={() => load(totalServerCount)}
-              disabled={loading}
+              onClick={loadMore}
+              disabled={loading || loadingMore}
               className="rounded-xl exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
-              Muat Semua ({totalServerCount.toLocaleString('id-ID')})
+              {loadingMore ? 'Memuat...' : `Muat +${FETCH_BATCH_SIZE} Berikutnya`}
             </button>
           </div>
         </div>

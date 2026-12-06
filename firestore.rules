@@ -23,34 +23,29 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isBootstrapAdmin() {
-      return isSignedIn() && request.auth.token.email == 'elsafitriani757@gmail.com';
-    }
-
     function userDocExists() {
       return exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
+    function activeRoleFromDoc(data) {
+      return data.active == true ? data.role : 'NONE';
+    }
+
     function userRole() {
-      return isBootstrapAdmin()
-        ? 'ADMIN'
-        : (userDocExists() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
-            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
-            : 'NONE');
+      return userDocExists()
+        ? activeRoleFromDoc(get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        : 'NONE';
     }
 
     function isActiveMember() {
-      return isBootstrapAdmin() || (
-        isSignedIn() &&
-        userRole() in [
-          'ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR',
-          'PRODUCTION_LEADER', 'PRODUCTION_MANAGER', 'PURCHASING', 'EXIM', 'AUDITOR'
-        ]
-      );
+      return isSignedIn() && userRole() in [
+        'ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR',
+        'PRODUCTION_LEADER', 'PRODUCTION_MANAGER', 'PURCHASING', 'EXIM', 'AUDITOR'
+      ];
     }
 
     function isAdmin() {
-      return isBootstrapAdmin() || (isSignedIn() && userRole() == 'ADMIN');
+      return isSignedIn() && userRole() == 'ADMIN';
     }
 
     function isMasterEditor() {
@@ -58,7 +53,13 @@ service cloud.firestore {
     }
 
     function isOperator() {
-      return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR', 'PRODUCTION_LEADER'];
+      return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR'];
+    }
+
+    function canCreateTicket() {
+      return isSignedIn() && userRole() in [
+        'ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR', 'PRODUCTION_LEADER'
+      ];
     }
 
     function isSpv() {
@@ -67,6 +68,16 @@ service cloud.firestore {
 
     function isDocEditor() {
       return isSignedIn() && userRole() in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'EXIM', 'PURCHASING'];
+    }
+
+    function spvApprovalRequired() {
+      return exists(/databases/$(database)/documents/systemSettings/global)
+        && get(/databases/$(database)/documents/systemSettings/global).data.requireSpvApproval == true;
+    }
+
+    function isSpvGatedActivity(activity, toStatus) {
+      return activity in ['LOLOS CEK KARAT', 'DIALIHKAN KE ASAH', 'SCRAP / RUSAK']
+        || (activity == 'SELESAI DIASAH' && toStatus == 'SCRAP');
     }
 
     function optStr(data, key, maxLen) {
@@ -127,7 +138,7 @@ service cloud.firestore {
           'currentStatus', 'currentLocation', 'currentMachineId', 'currentVendorId',
           'currentOrderId', 'currentCycleId', 'regrindCount', 'lifeNo',
           'specMismatch', 'storageArea', 'lastActivity', 'lastEventDate',
-          'source', 'notes', 'updatedAt'
+          'lastTransactionId', 'source', 'notes', 'updatedAt'
         ])
         && data.unitId == id
         && isValidId(data.toolCode) && data.toolCode.size() <= 40
@@ -150,8 +161,87 @@ service cloud.firestore {
         && optStr(data, 'storageArea', 40)
         && optStr(data, 'lastActivity', 40)
         && optStr(data, 'lastEventDate', 20)
+        && optStr(data, 'lastTransactionId', 64)
         && optStr(data, 'source', 30)
         && optStr(data, 'notes', 240);
+    }
+
+    function logMatchesUnit(logData, unitId, incomingUnit, prevStatus) {
+      return logData.unitId == unitId
+        && logData.toStatus == incomingUnit.currentStatus
+        && logData.toLocation == incomingUnit.currentLocation
+        && logData.activity == incomingUnit.lastActivity
+        && logData.fromStatus == prevStatus
+        && logData.regrindCountAfter == incomingUnit.regrindCount;
+    }
+
+    function isPairedLogValidForUnit(unitId, incomingUnit, prevStatus, prevRegrind, spvAllowed) {
+      return 'lastTransactionId' in incomingUnit
+        && isValidId(incomingUnit.lastTransactionId)
+        && existsAfter(/databases/$(database)/documents/movementLogs/$(incomingUnit.lastTransactionId))
+        && logMatchesUnit(
+          getAfter(/databases/$(database)/documents/movementLogs/$(incomingUnit.lastTransactionId)).data,
+          unitId,
+          incomingUnit,
+          prevStatus
+        )
+        && incomingUnit.regrindCount >= prevRegrind
+        && incomingUnit.regrindCount <= prevRegrind + 1
+        && (!spvApprovalRequired() || !isSpvGatedActivity(incomingUnit.lastActivity, incomingUnit.currentStatus) || spvAllowed);
+    }
+
+    function allowToolUnitCreate(unitId) {
+      let role = userRole();
+      let isAdminRole = role == 'ADMIN';
+      let isMasterRole = role in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV'];
+      return isSignedIn() && isMasterRole && isValidId(unitId) && isValidToolUnit(incoming(), unitId) && (
+        (isAdminRole && incoming().source in ['OPENING_BALANCE', 'FULL_CLEAN_MIGRATION']) ||
+        (incoming().regrindCount == 0
+          && incoming().lastActivity == 'PEMBELIAN BARU'
+          && isPairedLogValidForUnit(unitId, incoming(), '(BELUM ADA)', 0, role in ['ADMIN', 'WAREHOUSE_SPV']))
+      );
+    }
+
+    function allowToolUnitUpdate(unitId) {
+      let role = userRole();
+      let isAdminRole = role == 'ADMIN';
+      let isMasterRole = role in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV'];
+      let isOpRole = role in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR'];
+      return isSignedIn() && isValidId(unitId) && isValidToolUnit(incoming(), unitId) && (
+        (isAdminRole && incoming().source in ['OPENING_BALANCE', 'FULL_CLEAN_MIGRATION']) ||
+        (isMasterRole && incoming().diff(existing()).affectedKeys().hasOnly([
+          'identNr', 'storageArea', 'notes', 'updatedAt'
+        ])) ||
+        (isOpRole
+          && existing().currentStatus != 'SCRAP'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentStatus', 'currentLocation', 'currentMachineId', 'currentVendorId',
+            'currentOrderId', 'currentCycleId', 'regrindCount', 'lifeNo',
+            'specMismatch', 'storageArea', 'lastActivity', 'lastEventDate',
+            'lastTransactionId', 'notes', 'updatedAt'
+          ])
+          && incoming().lifeNo >= existing().lifeNo
+          && isPairedLogValidForUnit(
+            unitId,
+            incoming(),
+            existing().currentStatus,
+            existing().regrindCount,
+            role in ['ADMIN', 'WAREHOUSE_SPV']
+          ))
+      );
+    }
+
+    function allowMovementLogCreate(transactionId) {
+      let role = userRole();
+      let isOpRole = role in ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV', 'WAREHOUSE_OPERATOR'];
+      let isAdminRole = role == 'ADMIN';
+      let isSpvRole = role in ['ADMIN', 'WAREHOUSE_SPV'];
+      return isSignedIn() && isOpRole && isValidId(transactionId) && isValidMovementLog(incoming(), transactionId) && (
+        (isAdminRole && incoming().source in ['MIGRASI_ASLI', 'MIGRASI_DILENGKAPI', 'MIGRASI_REKONSTRUKSI']) ||
+        (existsAfter(/databases/$(database)/documents/toolUnits/$(incoming().unitId))
+          && getAfter(/databases/$(database)/documents/toolUnits/$(incoming().unitId)).data.lastTransactionId == transactionId
+          && (!spvApprovalRequired() || !isSpvGatedActivity(incoming().activity, incoming().toStatus) || isSpvRole))
+      );
     }
 
     function isValidMachine(data, id) {
@@ -282,6 +372,12 @@ service cloud.firestore {
         && data.createdByUid is string && data.createdByUid.size() <= 128;
     }
 
+    function isValidOrderInvariants(data) {
+      return (!('unitIdsSent' in data) || data.qtySent == data.unitIdsSent.size())
+        && (!('unitIdsReceived' in data) || data.qtyReceived == data.unitIdsReceived.size())
+        && data.qtyReceived <= data.qtySent;
+    }
+
     function isValidProblemAction(data, id) {
       return data.keys().hasAll(['issueId', 'category', 'description', 'pic', 'status', 'createdByUid'])
         && data.keys().hasOnly([
@@ -318,10 +414,14 @@ service cloud.firestore {
         && data.unitId is string && data.unitId.size() <= 50
         && data.activity is string && data.activity.size() <= 40
         && optStr(data, 'reason', 300)
-        && (!('payload' in data) || data.payload is map)
+        && (!('payload' in data) || (
+          data.payload is map
+          && (!('unitId' in data.payload) || data.payload.unitId == data.unitId)
+          && (!('activity' in data.payload) || data.payload.activity == data.activity)
+        ))
         && data.requestedByUid is string && data.requestedByUid.size() <= 128
         && data.requestedByName is string && data.requestedByName.size() <= 100
-        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED', 'CONFLICT']
         && optStr(data, 'reviewedByUid', 128)
         && optStr(data, 'reviewedByName', 100)
         && optStr(data, 'reviewNote', 240);
@@ -381,12 +481,11 @@ service cloud.firestore {
       allow get: if isSignedIn();
     }
 
-    // Users (PII isolated to owner or ADMIN)
+    // Users (PII isolated to owner or active ADMIN)
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
       allow create: if isSignedIn() && isValidId(uid) && isValidUser(incoming(), uid) && (
-        (isBootstrapAdmin() && request.auth.uid == uid && incoming().role == 'ADMIN' && incoming().active == true) ||
         (request.auth.uid == uid && incoming().role == 'PENDING' && incoming().active == false) ||
         isAdmin()
       );
@@ -409,19 +508,12 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(toolCode);
     }
 
-    // Master Tool Units (current-state projection updated via transaction)
+    // Master Tool Units (current-state projection paired with movementLogs or metadata-only edit)
     match /toolUnits/{unitId} {
       allow get: if isActiveMember() && isValidId(unitId);
       allow list: if isActiveMember();
-      allow create: if isMasterEditor() && isValidId(unitId) && isValidToolUnit(incoming(), unitId);
-      allow update: if isSignedIn() && isValidId(unitId) && isValidToolUnit(incoming(), unitId) && (
-        isMasterEditor() ||
-        (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly([
-          'currentStatus', 'currentLocation', 'currentMachineId', 'currentVendorId',
-          'currentOrderId', 'currentCycleId', 'regrindCount', 'lifeNo',
-          'specMismatch', 'storageArea', 'lastActivity', 'lastEventDate', 'notes', 'updatedAt'
-        ]))
-      );
+      allow create: if allowToolUnitCreate(unitId);
+      allow update: if allowToolUnitUpdate(unitId);
       allow delete: if isAdmin() && isValidId(unitId);
     }
 
@@ -449,20 +541,22 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(vendorId);
     }
 
-    // Movement Logs (STRICT APPEND-ONLY: no update, no delete)
+    // Movement Logs (STRICT APPEND-ONLY + paired with toolUnits unless admin clean migration)
     match /movementLogs/{transactionId} {
       allow get: if isActiveMember() && isValidId(transactionId);
       allow list: if isActiveMember();
-      allow create: if isOperator() && isValidId(transactionId) && isValidMovementLog(incoming(), transactionId);
+      allow create: if allowMovementLogCreate(transactionId);
       allow update, delete: if false;
     }
 
-    // Regrind Requests (Operator Tickets)
+    // Regrind Requests (PRODUCTION_LEADER can create; warehouse operators verify/update)
     match /regrindRequests/{ticketId} {
       allow get: if isActiveMember() && isValidId(ticketId);
       allow list: if isActiveMember();
-      allow create: if isOperator() && isValidId(ticketId) && isValidRegrindRequest(incoming(), ticketId)
-        && incoming().actorUid == request.auth.uid;
+      allow create: if canCreateTicket() && isValidId(ticketId) && isValidRegrindRequest(incoming(), ticketId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().verificationStatus == 'MENUNGGU'
+        && incoming().processStatus == 'BELUM_DICATAT';
       allow update: if isOperator() && isValidId(ticketId) && isValidRegrindRequest(incoming(), ticketId)
         && incoming().actorUid == existing().actorUid
         && (existing().processStatus == 'BELUM_DICATAT' || isSpv())
@@ -472,18 +566,27 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(ticketId);
     }
 
-    // Regrind Orders (Vendor Sharpening Control)
+    // Regrind Orders (Vendor Sharpening Control with strict field & qty invariants)
     match /regrindOrders/{orderId} {
       allow get: if isActiveMember() && isValidId(orderId);
       allow list: if isActiveMember();
       allow create: if isOperator() && isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
-        && incoming().createdByUid == request.auth.uid;
+        && incoming().createdByUid == request.auth.uid
+        && isValidOrderInvariants(incoming())
+        && (isAdmin() || (incoming().status == 'DRAFT' && incoming().qtySent == 0 && incoming().qtyReceived == 0));
       allow update: if isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
         && incoming().createdByUid == existing().createdByUid
         && incoming().vendorId == existing().vendorId
+        && isValidOrderInvariants(incoming())
         && (existing().status != 'SELESAI' || isSpv())
+        && (incoming().status != 'SELESAI' || isSpv() || (incoming().qtySent > 0 && incoming().qtyReceived >= incoming().qtySent))
         && (
-          isOperator() ||
+          isAdmin() ||
+          (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tglPr', 'tglBc', 'noBc', 'bcType', 'noSj', 'totalCost', 'notes',
+            'tglKirim', 'tglTerima', 'unitIdsSent', 'unitIdsReceived',
+            'qtySent', 'qtyReceived', 'status', 'updatedAt'
+          ])) ||
           (isDocEditor() && incoming().diff(existing()).affectedKeys().hasOnly([
             'tglPr', 'tglBc', 'noBc', 'bcType', 'noSj', 'totalCost', 'notes', 'updatedAt'
           ]))
@@ -491,7 +594,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(orderId);
     }
 
-    // Problem & Action Tracker
+    // Problem & Action Tracker (core complaint fields locked after creation)
     match /problemActions/{issueId} {
       allow get: if isActiveMember() && isValidId(issueId);
       allow list: if isActiveMember();
@@ -499,17 +602,25 @@ service cloud.firestore {
         && incoming().createdByUid == request.auth.uid;
       allow update: if isOperator() && isValidId(issueId) && isValidProblemAction(incoming(), issueId)
         && incoming().createdByUid == existing().createdByUid
-        && (existing().status != 'CLOSED' || isSpv());
+        && (existing().status != 'CLOSED' || isSpv())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'rootCause', 'actionPlan', 'resolution', 'pic', 'dueDate', 'updatedAt'
+        ]);
       allow delete: if isAdmin() && isValidId(issueId);
     }
 
-    // SPV Approval Requests (Flag-controlled)
+    // SPV Approval Requests (Payload pinned to top-level unitId & activity)
     match /approvalRequests/{requestId} {
       allow get: if isActiveMember() && isValidId(requestId);
       allow list: if isActiveMember();
       allow create: if isOperator() && isValidId(requestId) && isValidApprovalRequest(incoming(), requestId)
         && incoming().requestedByUid == request.auth.uid
-        && incoming().status == 'PENDING';
+        && incoming().status == 'PENDING'
+        && (!('payload' in incoming()) || (
+          incoming().payload is map
+          && incoming().payload.unitId == incoming().unitId
+          && incoming().payload.activity == incoming().activity
+        ));
       allow update: if isSpv() && isValidId(requestId) && isValidApprovalRequest(incoming(), requestId)
         && existing().status == 'PENDING'
         && incoming().requestedByUid == existing().requestedByUid
@@ -520,19 +631,19 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(requestId);
     }
 
-    // Audit Logs (STRICT APPEND-ONLY)
+    // Audit Logs (Read restricted to ADMIN / WAREHOUSE_SPV / AUDITOR; write restricted to operational/doc roles)
     match /auditLogs/{auditId} {
-      allow get: if isActiveMember() && isValidId(auditId);
-      allow list: if isActiveMember();
-      allow create: if isActiveMember() && isValidId(auditId) && isValidAuditLog(incoming(), auditId);
+      allow get: if (isSpv() || (isSignedIn() && userRole() == 'AUDITOR')) && isValidId(auditId);
+      allow list: if isSpv() || (isSignedIn() && userRole() == 'AUDITOR');
+      allow create: if (isOperator() || isDocEditor()) && isValidId(auditId) && isValidAuditLog(incoming(), auditId);
       allow update, delete: if false;
     }
 
-    // System Settings
+    // System Settings (SPV/Admin governance only)
     match /systemSettings/{docId} {
       allow get: if isActiveMember() && isValidId(docId);
       allow list: if isActiveMember();
-      allow create, update: if isMasterEditor() && isValidId(docId) && isValidSettings(incoming());
+      allow create, update: if isSpv() && isValidId(docId) && isValidSettings(incoming());
       allow delete: if false;
     }
 

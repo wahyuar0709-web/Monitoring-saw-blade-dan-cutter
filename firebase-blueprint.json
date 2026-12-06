@@ -85,6 +85,7 @@
         "storageArea": { "type": "string", "maxLength": 40 },
         "lastActivity": { "type": "string", "maxLength": 40 },
         "lastEventDate": { "type": "string", "maxLength": 20 },
+        "lastTransactionId": { "type": "string", "maxLength": 64 },
         "source": { "type": "string", "maxLength": 30 },
         "notes": { "type": "string", "maxLength": 240 },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -266,7 +267,7 @@
         "payload": { "type": "object" },
         "requestedByUid": { "type": "string", "maxLength": 128 },
         "requestedByName": { "type": "string", "maxLength": 100 },
-        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "CONFLICT"] },
         "reviewedByUid": { "type": "string", "maxLength": 128 },
         "reviewedByName": { "type": "string", "maxLength": 100 },
         "reviewNote": { "type": "string", "maxLength": 240 },

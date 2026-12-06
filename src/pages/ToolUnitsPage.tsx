@@ -9,14 +9,15 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { QrLabelModal } from '../components/QrLabelModal';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
-import { sanitizeExcelRows } from '../lib/security';
+import { formatUserError } from '../lib/errors';
+import { exportRowsToXlsx } from '../lib/excel';
+import { buildRegisterUnitInputs } from '../lib/toolRegistration';
 import {
   fetchMovementLogs,
-  registerNewToolUnit,
+  registerToolUnitsBatch,
   updateToolUnitMeta,
 } from '../services/firestoreService';
 import {
@@ -52,6 +53,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
     toolUnits,
     vendorMap,
     refreshAll,
+    refreshUnits,
     notify,
   } = useApp();
   const [search, setSearch] = useState('');
@@ -157,8 +159,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
       setEditingMeta(false);
       const logs = await fetchMovementLogs(50, u.unitId);
       setDetailLogs(logs);
-    } catch {
+    } catch (err) {
       setDetailLogs([]);
+      notify(formatUserError(err, 'Gagal memuat histori unit.'), 'error');
     } finally {
       setLoadingLogs(false);
     }
@@ -193,9 +196,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
       });
       setEditingMeta(false);
       notify(`Metadata unit ${detailUnit.unitId} berhasil diperbarui.`, 'success');
-      await refreshAll();
+      await refreshUnits();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memperbarui metadata unit.', 'error');
+      notify(formatUserError(err, 'Gagal memperbarui metadata unit.'), 'error');
     } finally {
       setSavingMeta(false);
     }
@@ -246,39 +249,40 @@ export const ToolUnitsPage: React.FC<Props> = ({
     return batchPreviewIds.filter((id) => existing.has(id.toUpperCase()));
   }, [batchPreviewIds, toolUnits]);
 
-  const exportXlsx = () => {
-    const rows = filtered.map((u) => {
-      const tt = toolTypeMap[u.toolCode];
-      return {
-        Unit_ID: u.unitId,
-        Kode_Alat: u.toolCode,
-        Nama_Alat: tt?.toolName || '',
-        Brand: tt?.brand || '',
-        Kategori: tt?.toolType || '',
-        Material: tt?.material || '',
-        Spesifikasi: tt?.specification || '',
-        Ident_Nr: u.identNr || '',
-        Tool_ID: u.toolId || '',
-        Status: u.currentStatus,
-        Lokasi: u.currentLocation,
-        Rak_Area: u.storageArea || tt?.defaultRack || '',
-        Mesin: u.currentMachineId || '',
-        Vendor: u.currentVendorId || '',
-        Order_Aktif: u.currentOrderId || '',
-        Cycle_ID: u.currentCycleId || '',
-        Regrind_Count: u.regrindCount,
-        Max_Regrind: tt?.maxRegrind ?? 4,
-        Life_No: u.lifeNo,
-        Tgl_Masuk: u.purchaseDate || '',
-        Aktivitas_Terakhir: u.lastActivity || '',
-        Tgl_Terakhir: u.lastEventDate || '',
-        Catatan: u.notes || '',
-      };
-    });
-    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Tool Units');
-    XLSX.writeFile(wb, `Tool_Units_${todayISO()}.xlsx`);
+  const exportXlsx = async () => {
+    try {
+      const rows = filtered.map((u) => {
+        const tt = toolTypeMap[u.toolCode];
+        return {
+          Unit_ID: u.unitId,
+          Kode_Alat: u.toolCode,
+          Nama_Alat: tt?.toolName || '',
+          Brand: tt?.brand || '',
+          Kategori: tt?.toolType || '',
+          Material: tt?.material || '',
+          Spesifikasi: tt?.specification || '',
+          Ident_Nr: u.identNr || '',
+          Tool_ID: u.toolId || '',
+          Status: u.currentStatus,
+          Lokasi: u.currentLocation,
+          Rak_Area: u.storageArea || tt?.defaultRack || '',
+          Mesin: u.currentMachineId || '',
+          Vendor: u.currentVendorId || '',
+          Order_Aktif: u.currentOrderId || '',
+          Cycle_ID: u.currentCycleId || '',
+          Regrind_Count: u.regrindCount,
+          Max_Regrind: tt?.maxRegrind ?? 4,
+          Life_No: u.lifeNo,
+          Tgl_Masuk: u.purchaseDate || '',
+          Aktivitas_Terakhir: u.lastActivity || '',
+          Tgl_Terakhir: u.lastEventDate || '',
+          Catatan: u.notes || '',
+        };
+      });
+      await exportRowsToXlsx(rows, 'Tool Units', `Tool_Units_${todayISO()}.xlsx`);
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal mengekspor data unit.'), 'error');
+    }
   };
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -298,46 +302,57 @@ export const ToolUnitsPage: React.FC<Props> = ({
     setSavingNew(true);
     try {
       const tt = toolTypeMap[newToolCode];
-      const createdIds: string[] = [];
-      let lastStatus = '';
-      let lastTrx = '';
-      for (const uid of batchPreviewIds) {
-        const res = await registerNewToolUnit({
-          unitId: uid,
-          toolCode: newToolCode,
-          identNr: batchPreviewIds.length === 1 ? newIdentNr.trim() : newIdentNr.trim(),
-          purchaseDate: newPurchaseDate,
-          specMatches,
-          mismatchDetail: mismatchDetail.trim(),
-          remark: newRemark.trim(),
-          pic: profile?.displayName || profile?.email || 'Admin',
-          specificationSnapshot: tt?.specification || '',
-        });
-        createdIds.push(uid);
-        lastStatus = res.status;
-        lastTrx = res.transactionId;
-      }
-      notify(
-        createdIds.length === 1
-          ? `Unit ${createdIds[0]} terdaftar → ${lastStatus} (${lastTrx})`
-          : `${createdIds.length} unit (${createdIds[0]} s/d ${createdIds[createdIds.length - 1]}) terdaftar → ${lastStatus}`,
-        lastStatus === 'PERLU CEK' ? 'warning' : 'success'
-      );
-      setRegisterOpen(false);
-      await refreshAll();
-      if (autoPrintQr && createdIds.length > 0) {
-        setQrItems(
-          createdIds.map((uid) => ({
-            unitId: uid,
-            toolCode: newToolCode,
-            toolName: tt?.toolName,
-            specification: tt?.specification,
-            rack: tt?.defaultRack,
-          }))
-        );
+      const registrationInputs = buildRegisterUnitInputs({
+        unitIds: batchPreviewIds,
+        toolCode: newToolCode,
+        identNr: newIdentNr,
+        purchaseDate: newPurchaseDate,
+        specMatches,
+        mismatchDetail: mismatchDetail.trim(),
+        remark: newRemark.trim(),
+        pic: profile?.displayName || profile?.email || 'Admin',
+        specificationSnapshot: tt?.specification || '',
+      });
+      const res = await registerToolUnitsBatch(registrationInputs);
+      const createdIds = res.created.map((c) => c.unitId);
+      const lastItem = res.created[res.created.length - 1];
+
+      if (createdIds.length > 0) {
+        if (res.failedError) {
+          notify(
+            `Sebagian berhasil (${createdIds.length}/${registrationInputs.length} unit). Gagal berikutnya: ${res.failedError}`,
+            'warning'
+          );
+        } else {
+          notify(
+            createdIds.length === 1
+              ? `Unit ${createdIds[0]} terdaftar → ${lastItem.status} (${lastItem.transactionId})`
+              : `${createdIds.length} unit (${createdIds[0]} s/d ${createdIds[createdIds.length - 1]}) terdaftar → ${lastItem.status}`,
+            lastItem.status === 'PERLU CEK' ? 'warning' : 'success'
+          );
+          setRegisterOpen(false);
+        }
+        if (specMatches) {
+          await refreshUnits();
+        } else {
+          await refreshAll();
+        }
+        if (autoPrintQr) {
+          setQrItems(
+            createdIds.map((uid) => ({
+              unitId: uid,
+              toolCode: newToolCode,
+              toolName: tt?.toolName,
+              specification: tt?.specification,
+              rack: tt?.defaultRack,
+            }))
+          );
+        }
+      } else if (res.failedError) {
+        notify(res.failedError, 'error');
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mendaftarkan unit.', 'error');
+      notify(formatUserError(err, 'Gagal mendaftarkan unit.'), 'error');
     } finally {
       setSavingNew(false);
     }
@@ -951,10 +966,21 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 <label className="block text-xs text-slate-500 mb-1">Ident Nr / Serial (opsional)</label>
                 <input
                   type="text"
-                  value={newIdentNr}
+                  disabled={batchPreviewIds.length > 1}
+                  value={batchPreviewIds.length > 1 ? '' : newIdentNr}
                   onChange={(e) => setNewIdentNr(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
+                  placeholder={
+                    batchPreviewIds.length > 1
+                      ? 'Dikosongkan otomatis untuk batch (>1 unit)'
+                      : 'Opsional, khusus unit tunggal'
+                  }
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs disabled:opacity-60"
                 />
+                {batchPreviewIds.length > 1 && (
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    Registrasi batch tidak menyalin satu Ident Nr ke banyak unit (isi per unit via Edit Info).
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Tanggal Terima *</label>

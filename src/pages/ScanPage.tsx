@@ -20,6 +20,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useOnlineStatus } from '../hooks/usePWA';
+import { formatUserError } from '../lib/errors';
 import { saveOfflineDraft } from '../lib/offlineQueue';
 import {
   executeMovementTransaction,
@@ -56,6 +57,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     vendors,
     regrindOrders,
     refreshAll,
+    refreshApprovals,
     refreshOfflineDrafts,
     notify,
   } = useApp();
@@ -101,6 +103,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   const [isMissingScrap, setIsMissingScrap] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [intentTxId, setIntentTxId] = useState<string>(() => makeId('TRX'));
   useEscapeKey(confirmOpen && !submitting, () => setConfirmOpen(false));
   const [lastResult, setLastResult] = useState<{
     mode: 'COMMITTED' | 'PENDING_APPROVAL' | 'OFFLINE_QUEUED';
@@ -148,6 +151,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         if (localMatch) {
           setUnit(localMatch);
           setSearchInput(localMatch.unitId);
+          setIntentTxId(makeId('TRX'));
         } else {
           setUnit(null);
           setLookupError(`Unit "${cleaned}" tidak ditemukan di cache lokal.`);
@@ -166,6 +170,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         setCounter('');
         setReceiptOutcome('SIAP PAKAI');
         setIsMissingScrap(false);
+        setIntentTxId(makeId('TRX'));
       };
 
       const fresh = await fetchUnitById(localMatch ? localMatch.unitId : cleaned);
@@ -201,7 +206,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         setLookupError(`Unit_ID "${cleaned}" tidak terdaftar di database.`);
       }
     } catch (err) {
-      setLookupError(err instanceof Error ? err.message : 'Gagal membaca unit.');
+      setLookupError(formatUserError(err, 'Gagal membaca unit.'));
     } finally {
       setSearching(false);
     }
@@ -461,6 +466,9 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         await saveOfflineDraft({
           id: draftId,
           unitId: unit.unitId,
+          toolCode: unit.toolCode,
+          specificationSnapshot: spec?.specification || '',
+          snapshotCaptured: true,
           activity,
           eventDate,
           machineId: machineId || undefined,
@@ -489,6 +497,8 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
       }
 
       const res = await executeMovementTransaction({
+        transactionId: intentTxId,
+        idempotentOnActorMatch: true,
         unitId: unit.unitId,
         activity,
         eventDate,
@@ -506,8 +516,9 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         isSpv: userIsSpv,
       });
 
+      const normalizedMode = res.mode === 'ALREADY_COMMITTED' ? 'COMMITTED' : res.mode;
       setLastResult({
-        mode: res.mode,
+        mode: normalizedMode,
         id: res.id,
         unitId: unit.unitId,
         activity,
@@ -518,18 +529,22 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
       setActivity('');
       setRemark('');
       setCounter('');
+      setIntentTxId(makeId('TRX'));
       notify(
         res.mode === 'PENDING_APPROVAL'
           ? `Pengajuan approval SPV dibuat (${res.id}).`
           : `Transaksi berhasil (${res.id}) → ${res.toStatus}`,
         'success'
       );
-      await refreshAll();
+      if (res.mode === 'PENDING_APPROVAL') {
+        await refreshApprovals();
+      } else {
+        await refreshAll();
+      }
       const updated = await fetchUnitById(unit.unitId);
       if (updated) setUnit(updated);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Transaksi gagal.';
-      notify(msg, 'error');
+      notify(formatUserError(err, 'Transaksi gagal.'), 'error');
       setConfirmOpen(false);
     } finally {
       setSubmitting(false);
@@ -893,7 +908,10 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           <button
                             key={act}
                             type="button"
-                            onClick={() => setActivity(act)}
+                            onClick={() => {
+                              setActivity(act);
+                              setIntentTxId(makeId('TRX'));
+                            }}
                             className={`rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                               selected
                                 ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-blue-700 dark:text-cyan-300'

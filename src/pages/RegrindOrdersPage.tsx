@@ -14,16 +14,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { PurchaseRequisitionModal } from '../components/PurchaseRequisitionModal';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
-import { sanitizeExcelRows } from '../lib/security';
+import { formatUserError } from '../lib/errors';
+import { exportRowsToXlsx } from '../lib/excel';
 import {
-  createProblemAction,
+  batchReceiveRegrindUnits,
+  batchSendRegrindUnits,
   createRegrindOrder,
   deleteDraftRegrindOrder,
-  executeMovementTransaction,
+  markOrderDiscrepancy,
   updateRegrindOrderMeta,
 } from '../services/firestoreService';
 import {
@@ -55,6 +56,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
     toolTypeMap,
     regrindOrders,
     refreshAll,
+    refreshOrders,
+    refreshUnits,
+    refreshProblems,
     notify,
   } = useApp();
 
@@ -228,9 +232,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       await deleteDraftRegrindOrder(deleteDraftTarget.orderId, profile?.displayName);
       notify(`Order draft ${deleteDraftTarget.orderId} dihapus.`, 'info');
       setDeleteDraftTarget(null);
-      await refreshAll();
+      await refreshOrders();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menghapus draft order.', 'error');
+      notify(formatUserError(err, 'Gagal menghapus draft order.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -267,9 +271,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       });
       notify(`Dokumen order ${editOrder.orderId} diperbarui.`, 'success');
       setEditOrder(null);
-      await refreshAll();
+      await refreshOrders();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memperbarui dokumen order.', 'error');
+      notify(formatUserError(err, 'Gagal memperbarui dokumen order.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -304,9 +308,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       setNoSj('');
       setTotalCost('0');
       setNotes('');
-      await refreshAll();
+      await refreshOrders();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal membuat order.', 'error');
+      notify(formatUserError(err, 'Gagal membuat order.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -315,30 +319,39 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const handleBatchSend = async () => {
     if (!sendOrder || selectedToSend.length === 0 || busy) return;
     setBusy(true);
-    let ok = 0;
     try {
-      for (const uid of selectedToSend) {
+      const unitsPayload = selectedToSend.map((uid) => {
         const u = toolUnits.find((x) => x.unitId === uid);
-        await executeMovementTransaction({
+        return {
           unitId: uid,
-          activity: 'KIRIM KE VENDOR ASAH',
-          eventDate: sendDate,
-          vendorId: sendOrder.vendorId,
-          orderId: sendOrder.orderId,
-          pic: profile?.displayName || 'Warehouse',
           specificationSnapshot: u ? toolTypeMap[u.toolCode]?.specification || '' : '',
-          remark: `Kirim batch order ${sendOrder.orderId}${sendOrder.noBc ? ` · BC ${sendOrder.noBc}` : ''}`,
-        });
-        ok += 1;
+        };
+      });
+      const res = await batchSendRegrindUnits({
+        orderId: sendOrder.orderId,
+        vendorId: sendOrder.vendorId,
+        units: unitsPayload,
+        eventDate: sendDate,
+        pic: profile?.displayName || 'Warehouse',
+        noBc: sendOrder.noBc,
+      });
+      if (res.failedError) {
+        notify(
+          res.sentCount > 0
+            ? `Berhasil kirim ${res.sentCount} unit. Error: ${res.failedError}`
+            : res.failedError,
+          'error'
+        );
+      } else {
+        notify(`${res.sentCount} unit dikirim pada order ${sendOrder.orderId}.`, 'success');
+        setSendOrder(null);
+        setSelectedToSend([]);
+        setSendSearch('');
       }
-      notify(`${ok} unit dikirim pada order ${sendOrder.orderId}.`, 'success');
-      setSendOrder(null);
-      setSelectedToSend([]);
-      setSendSearch('');
-      await refreshAll();
+      await Promise.all([refreshOrders(), refreshUnits()]);
     } catch (err) {
-      notify(`Berhasil ${ok} unit. Error: ${err instanceof Error ? err.message : err}`, 'error');
-      await refreshAll();
+      notify(formatUserError(err, 'Gagal mengirim unit ke vendor.'), 'error');
+      await Promise.all([refreshOrders(), refreshUnits()]);
     } finally {
       setBusy(false);
     }
@@ -347,38 +360,46 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const handlePartialReceive = async () => {
     if (!recvOrder || selectedToRecv.length === 0 || busy) return;
     setBusy(true);
-    let ok = 0;
-    let queuedSpv = 0;
     try {
-      for (const uid of selectedToRecv) {
+      const itemsPayload = selectedToRecv.map((uid) => {
         const u = toolUnits.find((x) => x.unitId === uid);
-        const outcome = recvOutcomes[uid] || 'SIAP PAKAI';
-        const res = await executeMovementTransaction({
+        return {
           unitId: uid,
-          activity: 'SELESAI DIASAH',
-          eventDate: recvDate,
-          vendorId: recvOrder.vendorId,
-          orderId: recvOrder.orderId,
-          receiptOutcome: outcome,
-          pic: profile?.displayName || 'Warehouse',
+          outcome: recvOutcomes[uid] || 'SIAP PAKAI',
           specificationSnapshot: u ? toolTypeMap[u.toolCode]?.specification || '' : '',
-          remark: recvRemark.trim() || `Terima dari order ${recvOrder.orderId} (${outcome})`,
-          requireSpvApproval: settings.requireSpvApproval,
-          isSpv: userIsSpv,
-        });
-        if (res.mode === 'PENDING_APPROVAL') queuedSpv += 1;
-        else ok += 1;
-      }
+        };
+      });
+      const res = await batchReceiveRegrindUnits({
+        orderId: recvOrder.orderId,
+        vendorId: recvOrder.vendorId,
+        items: itemsPayload,
+        eventDate: recvDate,
+        pic: profile?.displayName || 'Warehouse',
+        remark: recvRemark.trim() || undefined,
+        requireSpvApproval: settings.requireSpvApproval,
+        isSpv: userIsSpv,
+      });
       const msgParts: string[] = [];
-      if (ok > 0) msgParts.push(`${ok} unit diterima`);
-      if (queuedSpv > 0) msgParts.push(`${queuedSpv} unit SCRAP menunggu approval SPV`);
-      notify(`${msgParts.join(' · ')} pada order ${recvOrder.orderId}.`, queuedSpv > 0 && ok === 0 ? 'warning' : 'success');
-      setRecvOrder(null);
-      setSelectedToRecv([]);
-      setRecvRemark('');
+      if (res.receivedCount > 0) msgParts.push(`${res.receivedCount} unit diterima`);
+      if (res.queuedApprovalCount > 0) msgParts.push(`${res.queuedApprovalCount} unit SCRAP menunggu approval SPV`);
+
+      if (res.failedError) {
+        notify(
+          `${msgParts.length ? `${msgParts.join(' · ')}. ` : ''}Error: ${res.failedError}`,
+          'error'
+        );
+      } else {
+        notify(
+          `${msgParts.join(' · ')} pada order ${recvOrder.orderId}.`,
+          res.queuedApprovalCount > 0 && res.receivedCount === 0 ? 'warning' : 'success'
+        );
+        setRecvOrder(null);
+        setSelectedToRecv([]);
+        setRecvRemark('');
+      }
       await refreshAll();
     } catch (err) {
-      notify(`Berhasil ${ok} unit. Error: ${err instanceof Error ? err.message : err}`, 'error');
+      notify(formatUserError(err, 'Gagal memproses penerimaan unit.'), 'error');
       await refreshAll();
     } finally {
       setBusy(false);
@@ -393,50 +414,49 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       const missing = (discOrder.unitIdsSent || []).filter(
         (u) => !(discOrder.unitIdsReceived || []).includes(u)
       );
-      await updateRegrindOrderMeta(discOrder.orderId, { status: 'DISCREPANCY' });
-      await createProblemAction({
+      await markOrderDiscrepancy({
         orderId: discOrder.orderId,
-        unitId: missing[0] || '',
-        category: 'DISCREPANCY',
-        description: `Selisih Qty Order ${discOrder.orderId}: kirim ${discOrder.qtySent}, terima ${discOrder.qtyReceived}. Belum kembali: ${missing.join(', ') || '-'}${discNote.trim() ? ` · Catatan: ${discNote.trim()}` : ''}`,
+        missingUnitIds: missing,
+        sentCount: discOrder.qtySent,
+        receivedCount: discOrder.qtyReceived,
+        note: discNote,
         pic: profile?.displayName || 'Warehouse',
-        dueDate: todayISO(),
-        actionPlan: 'Konfirmasi ke vendor dan telusuri unit yang belum diterima.',
       });
       notify(`Order ${discOrder.orderId} ditandai DISCREPANCY & dicatat di Problem & Action.`, 'warning');
       setDiscOrder(null);
       setDiscNote('');
-      await refreshAll();
+      await Promise.all([refreshOrders(), refreshProblems()]);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menandai discrepancy.', 'error');
+      notify(formatUserError(err, 'Gagal menandai discrepancy.'), 'error');
     } finally {
       setBusy(false);
     }
   };
 
-  const exportXlsx = () => {
-    const rows = filteredOrders.map((o) => ({
-      Order_ID: o.orderId,
-      Vendor_ID: o.vendorId,
-      Vendor: o.vendorName,
-      Tgl_PR: o.tglPr,
-      Tipe_BC: o.bcType,
-      No_BC: o.noBc,
-      Tgl_BC: o.tglBc,
-      No_SJ: o.noSj,
-      Tgl_Kirim: o.tglKirim,
-      Tgl_Terima: o.tglTerima,
-      Qty_Kirim: o.qtySent,
-      Qty_Terima: o.qtyReceived,
-      Lead_Time_Hari: o.tglKirim ? daysBetween(o.tglKirim, o.tglTerima || undefined) ?? '' : '',
-      Status: o.status,
-      Biaya_Total: o.totalCost,
-      Catatan: o.notes,
-    }));
-    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Regrind Orders');
-    XLSX.writeFile(wb, `Kontrol_Asah_${todayISO()}.xlsx`);
+  const exportXlsx = async () => {
+    try {
+      const rows = filteredOrders.map((o) => ({
+        Order_ID: o.orderId,
+        Vendor_ID: o.vendorId,
+        Vendor: o.vendorName,
+        Tgl_PR: o.tglPr,
+        Tipe_BC: o.bcType,
+        No_BC: o.noBc,
+        Tgl_BC: o.tglBc,
+        No_SJ: o.noSj,
+        Tgl_Kirim: o.tglKirim,
+        Tgl_Terima: o.tglTerima,
+        Qty_Kirim: o.qtySent,
+        Qty_Terima: o.qtyReceived,
+        Lead_Time_Hari: o.tglKirim ? daysBetween(o.tglKirim, o.tglTerima || undefined) ?? '' : '',
+        Status: o.status,
+        Biaya_Total: o.totalCost,
+        Catatan: o.notes,
+      }));
+      await exportRowsToXlsx(rows, 'Regrind Orders', `Kontrol_Asah_${todayISO()}.xlsx`);
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal mengekspor data kontrol asah.'), 'error');
+    }
   };
 
   return (

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { formatUserError } from '../lib/errors';
 
 interface State {
   hasError: boolean;
@@ -10,16 +11,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   state: State = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: Error): State {
-    let msg = error.message || 'Terjadi kesalahan tidak terduga.';
-    try {
-      const parsed = JSON.parse(msg);
-      if (parsed && parsed.error) {
-        msg = `${parsed.error} (${parsed.operationType || 'op'} · ${parsed.path || '-'})`;
-      }
-    } catch {
-      // plain error message
-    }
-    return { hasError: true, message: msg };
+    return {
+      hasError: true,
+      message: formatUserError(error, 'Terjadi kesalahan tidak terduga.'),
+    };
   }
 
   componentDidCatch(error: Error) {

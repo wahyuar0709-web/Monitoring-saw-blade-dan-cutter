@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -15,7 +14,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
-import { sanitizeExcelRows } from '../lib/security';
+import { formatUserError } from '../lib/errors';
+import { buildMultiSheetWorkbookBytes, exportRowsToXlsx } from '../lib/excel';
 import {
   deleteUserAccount,
   fetchAllUsers,
@@ -34,6 +34,7 @@ import {
   type MasterSeedPayload,
 } from '../services/firestoreService';
 import {
+  canApprove,
   canEditMaster,
   isAdminRole,
   ROLE_LABELS,
@@ -47,10 +48,22 @@ import {
 type Tab = 'import' | 'settings' | 'users' | 'audit' | 'id-corrections';
 
 export const AdminPage: React.FC = () => {
-  const { profile, settings, toolTypes, toolUnits, machines, toolMachines, vendors, refreshAll, notify } =
-    useApp();
+  const {
+    profile,
+    settings,
+    toolTypes,
+    toolUnits,
+    machines,
+    toolMachines,
+    vendors,
+    refreshAll,
+    refreshSettings,
+    notify,
+  } = useApp();
   const isAdmin = isAdminRole(profile?.role);
+  const isSpv = canApprove(profile?.role);
   const canEdit = canEditMaster(profile?.role);
+  const canViewAudit = isSpv || profile?.role === 'AUDITOR';
 
   const [tab, setTab] = useState<Tab>('import');
 
@@ -109,22 +122,31 @@ export const AdminPage: React.FC = () => {
       setLoadingSub(true);
       fetchAllUsers()
         .then(setUsers)
-        .catch(() => setUsers([]))
+        .catch((err) => {
+          setUsers([]);
+          notify(formatUserError(err, 'Gagal memuat daftar pengguna.'), 'error');
+        })
         .finally(() => setLoadingSub(false));
-    } else if (tab === 'audit') {
+    } else if (tab === 'audit' && canViewAudit) {
       setLoadingSub(true);
       fetchAuditLogs(150)
         .then(setAudits)
-        .catch(() => setAudits([]))
+        .catch((err) => {
+          setAudits([]);
+          notify(formatUserError(err, 'Gagal memuat audit log.'), 'error');
+        })
         .finally(() => setLoadingSub(false));
     } else if (tab === 'id-corrections') {
       setLoadingSub(true);
       fetchIdentifierCorrections(200)
         .then(setIdCorrections)
-        .catch(() => setIdCorrections([]))
+        .catch((err) => {
+          setIdCorrections([]);
+          notify(formatUserError(err, 'Gagal memuat koreksi ID.'), 'error');
+        })
         .finally(() => setLoadingSub(false));
     }
-  }, [tab, isAdmin]);
+  }, [tab, isAdmin, canViewAudit, notify]);
 
   const handleSaveIdCorrection = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +166,7 @@ export const AdminPage: React.FC = () => {
       setCorrReason('');
       setIdCorrections(await fetchIdentifierCorrections(200));
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan koreksi ID.', 'error');
+      notify(formatUserError(err, 'Gagal menyimpan koreksi ID.'), 'error');
     } finally {
       setSavingCorr(false);
     }
@@ -164,7 +186,7 @@ export const AdminPage: React.FC = () => {
       notify('Impor seluruh Master Data dari Google Sheets berhasil!', 'success');
       await refreshAll();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal impor Master Data.', 'error');
+      notify(formatUserError(err, 'Gagal impor Master Data.'), 'error');
     } finally {
       setImporting(null);
     }
@@ -199,14 +221,13 @@ export const AdminPage: React.FC = () => {
       setLiveCounts(nextCounts);
       await refreshAll();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal impor Full Clean Migration.', 'error');
+      notify(formatUserError(err, 'Gagal impor Full Clean Migration.'), 'error');
     } finally {
       setImporting(null);
     }
   };
 
-  const buildWorkbookBytesFromPayload = (data: FullMigrationPayload): Uint8Array => {
-    const wb = XLSX.utils.book_new();
+  const buildWorkbookBytesFromPayload = async (data: FullMigrationPayload): Promise<Uint8Array> => {
     const summaryRows = [
       { Metrik: 'Tanggal Generate', Nilai: data.generatedAt, Keterangan: 'Snapshot migrasi bersih terverifikasi' },
       { Metrik: 'Strict Verifier Errors', Nilai: data.verifierErrors, Keterangan: '0 = 100% lolos state-machine & aturan Firestore' },
@@ -232,129 +253,94 @@ export const AdminPage: React.FC = () => {
         .sort((a, b) => b[1] - a[1])
         .map(([k, v]) => ({ Metrik: k, Nilai: v, Keterangan: 'Lihat detail di sheet Audit_Perubahan' })),
     ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sanitizeExcelRows(summaryRows)), 'Ringkasan_Audit');
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        sanitizeExcelRows(
-          (data.auditChanges || []).map((a, idx) => ({
-            No: idx + 1,
-            Kategori: a.category,
-            Aksi: a.action,
-            Unit_ID: a.unitId,
-            Baris_Sheet_Lama: a.legacyRow,
-            Transaction_ID: a.transactionId,
-            Keterangan_Perubahan: a.detail,
-          }))
-        )
-      ),
-      'Audit_Perubahan'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        sanitizeExcelRows(
-          data.movementLogs.map((l) => ({
-            Transaction_ID: l.transactionId,
-            Tanggal: l.eventDate,
-            Unit_ID: l.unitId,
-            Kode_Alat: l.toolCode,
-            Spesifikasi: l.specificationSnapshot,
-            Aktivitas: l.activity,
-            Qty: l.qty,
-            Dari_Lokasi: l.fromLocation,
-            Ke_Lokasi: l.toLocation,
-            Mesin: l.machineId,
-            Counter: l.counter,
-            PIC: l.pic,
-            Keterangan: l.remark,
-            Order_ID: l.orderId,
-            Vendor_ID: l.vendorId,
-            Cycle_ID: l.cycleId,
-            From_Status: l.fromStatus,
-            To_Status: l.toStatus,
-            Regrind_After: l.regrindCountAfter,
-            Date_Source: l.dateSource,
-            Source: l.source,
-          }))
-        )
-      ),
-      'Tool_Movements_Clean'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        sanitizeExcelRows(
-          data.regrindOrders.map((o) => ({
-            Order_ID: o.orderId,
-            Vendor_ID: o.vendorId,
-            Vendor_Name: o.vendorName,
-            Status: o.status,
-            Tgl_PR: o.tglPr,
-            Tgl_BC: o.tglBc,
-            BC_Type: o.bcType,
-            No_SJ: o.noSj,
-            Tgl_Kirim: o.tglKirim,
-            Tgl_Terima: o.tglTerima,
-            Qty_Kirim: o.qtySent,
-            Qty_Terima: o.qtyReceived,
-            Biaya_Total: o.totalCost,
-            Unit_IDs_Sent: (o.unitIdsSent || []).join(', '),
-            Unit_IDs_Received: (o.unitIdsReceived || []).join(', '),
-            Catatan: o.notes,
-          }))
-        )
-      ),
-      'Regrind_Orders_Clean'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(
-        sanitizeExcelRows(
-          data.toolUnits.map((u) => ({
-            Unit_ID: u.unitId,
-            Tool_Code: u.toolCode,
-            Purchase_Date: u.purchaseDate,
-            Current_Status: u.currentStatus,
-            Current_Location: u.currentLocation,
-            Storage_Area: u.storageArea,
-            Current_Machine_ID: u.currentMachineId,
-            Current_Vendor_ID: u.currentVendorId,
-            Current_Order_ID: u.currentOrderId,
-            Current_Cycle_ID: u.currentCycleId,
-            Regrind_Count: u.regrindCount,
-            Life_No: u.lifeNo,
-            Last_Activity: u.lastActivity,
-            Last_Event_Date: u.lastEventDate,
-            Source: u.source,
-            Notes: u.notes,
-          }))
-        )
-      ),
-      'Unit_Status_Final'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.toolTypes as unknown as Record<string, unknown>[])),
-      'Master_Tool'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.machines as unknown as Record<string, unknown>[])),
-      'Master_Machine'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.toolMachines as unknown as Record<string, unknown>[])),
-      'Master_Tool_Machine'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.json_to_sheet(sanitizeExcelRows(data.vendors as unknown as Record<string, unknown>[])),
-      'Master_Vendor'
-    );
-    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true }) as ArrayBuffer;
-    return new Uint8Array(out);
+
+    return buildMultiSheetWorkbookBytes([
+      { name: 'Ringkasan_Audit', rows: summaryRows },
+      {
+        name: 'Audit_Perubahan',
+        rows: (data.auditChanges || []).map((a, idx) => ({
+          No: idx + 1,
+          Kategori: a.category,
+          Aksi: a.action,
+          Unit_ID: a.unitId,
+          Baris_Sheet_Lama: a.legacyRow,
+          Transaction_ID: a.transactionId,
+          Keterangan_Perubahan: a.detail,
+        })),
+      },
+      {
+        name: 'Tool_Movements_Clean',
+        rows: data.movementLogs.map((l) => ({
+          Transaction_ID: l.transactionId,
+          Tanggal: l.eventDate,
+          Unit_ID: l.unitId,
+          Kode_Alat: l.toolCode,
+          Spesifikasi: l.specificationSnapshot,
+          Aktivitas: l.activity,
+          Qty: l.qty,
+          Dari_Lokasi: l.fromLocation,
+          Ke_Lokasi: l.toLocation,
+          Mesin: l.machineId,
+          Counter: l.counter,
+          PIC: l.pic,
+          Keterangan: l.remark,
+          Order_ID: l.orderId,
+          Vendor_ID: l.vendorId,
+          Cycle_ID: l.cycleId,
+          From_Status: l.fromStatus,
+          To_Status: l.toStatus,
+          Regrind_After: l.regrindCountAfter,
+          Date_Source: l.dateSource,
+          Source: l.source,
+        })),
+      },
+      {
+        name: 'Regrind_Orders_Clean',
+        rows: data.regrindOrders.map((o) => ({
+          Order_ID: o.orderId,
+          Vendor_ID: o.vendorId,
+          Vendor_Name: o.vendorName,
+          Status: o.status,
+          Tgl_PR: o.tglPr,
+          Tgl_BC: o.tglBc,
+          BC_Type: o.bcType,
+          No_SJ: o.noSj,
+          Tgl_Kirim: o.tglKirim,
+          Tgl_Terima: o.tglTerima,
+          Qty_Kirim: o.qtySent,
+          Qty_Terima: o.qtyReceived,
+          Biaya_Total: o.totalCost,
+          Unit_IDs_Sent: (o.unitIdsSent || []).join(', '),
+          Unit_IDs_Received: (o.unitIdsReceived || []).join(', '),
+          Catatan: o.notes,
+        })),
+      },
+      {
+        name: 'Unit_Status_Final',
+        rows: data.toolUnits.map((u) => ({
+          Unit_ID: u.unitId,
+          Tool_Code: u.toolCode,
+          Purchase_Date: u.purchaseDate,
+          Current_Status: u.currentStatus,
+          Current_Location: u.currentLocation,
+          Storage_Area: u.storageArea,
+          Current_Machine_ID: u.currentMachineId,
+          Current_Vendor_ID: u.currentVendorId,
+          Current_Order_ID: u.currentOrderId,
+          Current_Cycle_ID: u.currentCycleId,
+          Regrind_Count: u.regrindCount,
+          Life_No: u.lifeNo,
+          Last_Activity: u.lastActivity,
+          Last_Event_Date: u.lastEventDate,
+          Source: u.source,
+          Notes: u.notes,
+        })),
+      },
+      { name: 'Master_Tool', rows: data.toolTypes as unknown as Record<string, unknown>[] },
+      { name: 'Master_Machine', rows: data.machines as unknown as Record<string, unknown>[] },
+      { name: 'Master_Tool_Machine', rows: data.toolMachines as unknown as Record<string, unknown>[] },
+      { name: 'Master_Vendor', rows: data.vendors as unknown as Record<string, unknown>[] },
+    ]);
   };
 
   const handleDownloadExcel = async () => {
@@ -380,7 +366,7 @@ export const AdminPage: React.FC = () => {
 
       if (!bytes) {
         const payload = fullInfo || (await fetchFullMigrationJson());
-        bytes = buildWorkbookBytesFromPayload(payload);
+        bytes = await buildWorkbookBytesFromPayload(payload);
       }
 
       const copy = new Uint8Array(bytes.byteLength);
@@ -398,7 +384,7 @@ export const AdminPage: React.FC = () => {
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       notify(`File ${fileName} berhasil diunduh (${Math.round(bytes.byteLength / 1024)} KB).`, 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal membuat file Excel.', 'error');
+      notify(formatUserError(err, 'Gagal membuat file Excel.'), 'error');
     } finally {
       setDownloadingExcel(false);
     }
@@ -410,9 +396,9 @@ export const AdminPage: React.FC = () => {
     try {
       await saveSystemSettings(formSettings, profile?.displayName);
       notify('Pengaturan sistem & feature flags disimpan.', 'success');
-      await refreshAll();
+      await refreshSettings();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.', 'error');
+      notify(formatUserError(err, 'Gagal menyimpan pengaturan.'), 'error');
     } finally {
       setSavingSettings(false);
     }
@@ -437,7 +423,7 @@ export const AdminPage: React.FC = () => {
               { id: 'settings', label: 'Pengaturan & Flags' },
               ...(isAdmin ? [{ id: 'users', label: 'User & Role' }] : []),
               { id: 'id-corrections', label: 'Koreksi ID' },
-              { id: 'audit', label: 'Audit Log' },
+              ...(canViewAudit ? [{ id: 'audit', label: 'Audit Log' }] : []),
             ] as const
           ).map((t) => (
             <button
@@ -588,7 +574,7 @@ export const AdminPage: React.FC = () => {
                   : 'Download Excel (.xlsx) Bersih + Audit Perubahan (9 Sheet)'}
               </button>
 
-              {canEdit && (
+              {isAdmin && (
                 <button
                   type="button"
                   disabled={Boolean(importing) || !fullInfo}
@@ -637,7 +623,7 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
 
-            {canEdit ? (
+            {isAdmin ? (
               <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label
@@ -699,7 +685,7 @@ export const AdminPage: React.FC = () => {
               </div>
             ) : (
               <p className="text-xs text-slate-500">
-                Hanya Admin / Warehouse Admin yang dapat mengimpor data.
+                Hanya Admin Sistem yang dapat menjalankan impor massal ke Firestore.
               </p>
             )}
           </div>
@@ -730,7 +716,7 @@ export const AdminPage: React.FC = () => {
               </div>
               <input
                 type="checkbox"
-                disabled={!canEdit}
+                disabled={!isSpv}
                 checked={formSettings.requireSpvApproval}
                 onChange={(e) =>
                   setFormSettings({ ...formSettings, requireSpvApproval: e.target.checked })
@@ -751,7 +737,7 @@ export const AdminPage: React.FC = () => {
               </div>
               <input
                 type="checkbox"
-                disabled={!canEdit}
+                disabled={!isSpv}
                 checked={formSettings.enableOfflineQueue}
                 onChange={(e) =>
                   setFormSettings({ ...formSettings, enableOfflineQueue: e.target.checked })
@@ -768,7 +754,7 @@ export const AdminPage: React.FC = () => {
                 <label className="block text-slate-500 mb-1">Batas Aging Menunggu Asah (hari)</label>
                 <input
                   type="number"
-                  disabled={!canEdit}
+                  disabled={!isSpv}
                   value={formSettings.waitingAgingLimitDays}
                   onChange={(e) =>
                     setFormSettings({ ...formSettings, waitingAgingLimitDays: Number(e.target.value) })
@@ -780,7 +766,7 @@ export const AdminPage: React.FC = () => {
                 <label className="block text-slate-500 mb-1">Batas Aging di Vendor (hari)</label>
                 <input
                   type="number"
-                  disabled={!canEdit}
+                  disabled={!isSpv}
                   value={formSettings.vendorAgingLimitDays}
                   onChange={(e) =>
                     setFormSettings({ ...formSettings, vendorAgingLimitDays: Number(e.target.value) })
@@ -792,7 +778,7 @@ export const AdminPage: React.FC = () => {
                 <label className="block text-slate-500 mb-1">Window Pemakaian (hari)</label>
                 <input
                   type="number"
-                  disabled={!canEdit}
+                  disabled={!isSpv}
                   value={formSettings.usageWindowDays}
                   onChange={(e) =>
                     setFormSettings({ ...formSettings, usageWindowDays: Number(e.target.value) })
@@ -805,7 +791,7 @@ export const AdminPage: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  disabled={!canEdit}
+                  disabled={!isSpv}
                   value={formSettings.zServiceLevel}
                   onChange={(e) =>
                     setFormSettings({ ...formSettings, zServiceLevel: Number(e.target.value) })
@@ -817,7 +803,7 @@ export const AdminPage: React.FC = () => {
                 <label className="block text-slate-500 mb-1">Minimum Safety Stock (unit)</label>
                 <input
                   type="number"
-                  disabled={!canEdit}
+                  disabled={!isSpv}
                   value={formSettings.minSafetyStock}
                   onChange={(e) =>
                     setFormSettings({ ...formSettings, minSafetyStock: Number(e.target.value) })
@@ -829,7 +815,7 @@ export const AdminPage: React.FC = () => {
                 <label className="block text-slate-500 mb-1">Tanggal Cutover</label>
                 <input
                   type="date"
-                  disabled={!canEdit}
+                  disabled={!isSpv}
                   value={formSettings.cutoverDate}
                   onChange={(e) =>
                     setFormSettings({ ...formSettings, cutoverDate: e.target.value })
@@ -840,7 +826,7 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
 
-          {canEdit && (
+          {isSpv ? (
             <button
               type="submit"
               disabled={savingSettings}
@@ -849,6 +835,10 @@ export const AdminPage: React.FC = () => {
               <Save className="h-3.5 w-3.5" />
               {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
             </button>
+          ) : (
+            <p className="text-xs text-slate-500">
+              Hanya Admin Sistem atau Warehouse SPV yang dapat mengubah pengaturan & feature flags.
+            </p>
           )}
         </form>
       )}
@@ -863,7 +853,13 @@ export const AdminPage: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => fetchAllUsers().then(setUsers)}
+              onClick={() => {
+                setLoadingSub(true);
+                fetchAllUsers()
+                  .then(setUsers)
+                  .catch((err) => notify(formatUserError(err, 'Gagal memuat daftar pengguna.'), 'error'))
+                  .finally(() => setLoadingSub(false));
+              }}
               className="text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingSub ? 'animate-spin' : ''}`} />
@@ -893,15 +889,19 @@ export const AdminPage: React.FC = () => {
                       disabled={u.uid === profile?.uid}
                       onChange={async (e) => {
                         const newRole = e.target.value as UserRole;
-                        await updateUserRole(
-                          u.uid,
-                          newRole,
-                          newRole !== 'PENDING' ? true : false,
-                          u.plant || 'RDJ-01',
-                          profile?.displayName
-                        );
-                        notify(`Role ${u.email} diubah ke ${newRole}.`, 'success');
-                        setUsers(await fetchAllUsers());
+                        try {
+                          await updateUserRole(
+                            u.uid,
+                            newRole,
+                            newRole !== 'PENDING',
+                            u.plant || 'RDJ-01',
+                            profile?.displayName
+                          );
+                          notify(`Role ${u.email} diubah ke ${newRole}.`, 'success');
+                          setUsers(await fetchAllUsers());
+                        } catch (err) {
+                          notify(formatUserError(err, 'Gagal mengubah role pengguna.'), 'error');
+                        }
                       }}
                       className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1 text-xs disabled:opacity-50"
                     >
@@ -918,15 +918,19 @@ export const AdminPage: React.FC = () => {
                       disabled={u.uid === profile?.uid}
                       checked={u.active}
                       onChange={async (e) => {
-                        await updateUserRole(
-                          u.uid,
-                          u.role,
-                          e.target.checked,
-                          u.plant || 'RDJ-01',
-                          profile?.displayName
-                        );
-                        notify(`Status akun ${u.email} diperbarui.`, 'info');
-                        setUsers(await fetchAllUsers());
+                        try {
+                          await updateUserRole(
+                            u.uid,
+                            u.role,
+                            e.target.checked,
+                            u.plant || 'RDJ-01',
+                            profile?.displayName
+                          );
+                          notify(`Status akun ${u.email} diperbarui.`, 'info');
+                          setUsers(await fetchAllUsers());
+                        } catch (err) {
+                          notify(formatUserError(err, 'Gagal mengubah status akun.'), 'error');
+                        }
                       }}
                       className="accent-blue-600"
                     />
@@ -956,7 +960,7 @@ export const AdminPage: React.FC = () => {
       )}
 
       {/* Tab: Audit Logs */}
-      {tab === 'audit' && (
+      {tab === 'audit' && canViewAudit && (
         <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
           <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1E2D45] flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold flex items-center gap-2">
@@ -967,21 +971,22 @@ export const AdminPage: React.FC = () => {
               <button
                 type="button"
                 disabled={audits.length === 0}
-                onClick={() => {
-                  const rows = audits.map((a) => ({
-                    Audit_ID: a.auditId,
-                    Actor: a.actorName,
-                    Actor_UID: a.actorUid,
-                    Action: a.action,
-                    Collection: a.targetCollection,
-                    Target_ID: a.targetId,
-                    Outcome: a.outcome,
-                    Ringkasan: a.summary,
-                  }));
-                  const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
-                  const wb = XLSX.utils.book_new();
-                  XLSX.utils.book_append_sheet(wb, ws, 'Audit Log');
-                  XLSX.writeFile(wb, `Audit_Log_${todayISO()}.xlsx`);
+                onClick={async () => {
+                  try {
+                    const rows = audits.map((a) => ({
+                      Audit_ID: a.auditId,
+                      Actor: a.actorName,
+                      Actor_UID: a.actorUid,
+                      Action: a.action,
+                      Collection: a.targetCollection,
+                      Target_ID: a.targetId,
+                      Outcome: a.outcome,
+                      Ringkasan: a.summary,
+                    }));
+                    await exportRowsToXlsx(rows, 'Audit Log', `Audit_Log_${todayISO()}.xlsx`);
+                  } catch (err) {
+                    notify(formatUserError(err, 'Gagal mengekspor audit log.'), 'error');
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#1E2D45] px-2.5 py-1 text-xs font-medium disabled:opacity-40 cursor-pointer"
               >
@@ -994,6 +999,7 @@ export const AdminPage: React.FC = () => {
                   setLoadingSub(true);
                   fetchAuditLogs(150)
                     .then(setAudits)
+                    .catch((err) => notify(formatUserError(err, 'Gagal memuat audit log.'), 'error'))
                     .finally(() => setLoadingSub(false));
                 }}
                 className="text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"

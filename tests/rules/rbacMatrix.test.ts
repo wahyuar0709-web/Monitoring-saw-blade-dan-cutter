@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
   assertFails,
   assertSucceeds,
@@ -23,16 +23,24 @@ import {
   buildValidToolUnit,
   buildValidUser,
   buildValidVendor,
+  createPairedToolUnit,
   dbForRole,
   initRulesTestEnv,
   seedBaselineFixture,
   serverTime,
   unauthDb,
   unverifiedDb,
+  updatePairedToolUnit,
 } from './helpers';
 
 const ACTIVE_ROLES: UserRole[] = ALL_ROLES.filter((r) => r !== 'PENDING');
 const OPERATOR_ROLES: UserRole[] = [
+  'ADMIN',
+  'WAREHOUSE_ADMIN',
+  'WAREHOUSE_SPV',
+  'WAREHOUSE_OPERATOR',
+];
+const TICKET_CREATOR_ROLES: UserRole[] = [
   'ADMIN',
   'WAREHOUSE_ADMIN',
   'WAREHOUSE_SPV',
@@ -42,6 +50,15 @@ const OPERATOR_ROLES: UserRole[] = [
 const MASTER_EDITOR_ROLES: UserRole[] = ['ADMIN', 'WAREHOUSE_ADMIN', 'WAREHOUSE_SPV'];
 const SPV_ROLES: UserRole[] = ['ADMIN', 'WAREHOUSE_SPV'];
 const DOC_EDITOR_ONLY_ROLES: UserRole[] = ['PURCHASING', 'EXIM'];
+const AUDIT_READER_ROLES: UserRole[] = ['ADMIN', 'WAREHOUSE_SPV', 'AUDITOR'];
+const AUDIT_WRITER_ROLES: UserRole[] = [
+  'ADMIN',
+  'WAREHOUSE_ADMIN',
+  'WAREHOUSE_SPV',
+  'WAREHOUSE_OPERATOR',
+  'PURCHASING',
+  'EXIM',
+];
 
 let testEnv: RulesTestEnvironment;
 
@@ -58,7 +75,7 @@ beforeEach(async () => {
   await seedBaselineFixture(testEnv);
 });
 
-describe('Global Auth, Default-Deny, Bootstrap & Email Verification', () => {
+describe('Global Auth, Default-Deny, No Bootstrap & Email Verification', () => {
   it('denies unauthenticated access across probe and collections', async () => {
     const db = unauthDb(testEnv);
     await assertFails(db.doc('test/connection').get());
@@ -97,10 +114,10 @@ describe('Global Auth, Default-Deny, Bootstrap & Email Verification', () => {
     await assertFails(inactiveAdmin.doc('toolTypes/SB-NEW').set(buildValidToolType('SB-NEW')));
   });
 
-  it('grants ADMIN privileges to verified bootstrap email even without a users/{uid} document', async () => {
+  it('denies hardcoded bootstrap email when no active ADMIN user document exists (UREM-07)', async () => {
     const bootDb = bootstrapAdminDb(testEnv);
-    await assertSucceeds(bootDb.collection('users').get());
-    await assertSucceeds(bootDb.doc('toolTypes/SB-BOOT').set(buildValidToolType('SB-BOOT')));
+    await assertFails(bootDb.collection('users').get());
+    await assertFails(bootDb.doc('toolTypes/SB-BOOT').set(buildValidToolType('SB-BOOT')));
   });
 });
 
@@ -228,7 +245,6 @@ describe('Master Collections: toolTypes, machines, toolMachines, vendors, identi
           .set(buildValidIdentifierCorrection(`ID-${suffix}`))
       );
 
-      // Update existing seeded docs
       await checkWrite(
         db.doc('toolTypes/SB-350').update({ toolName: `Updated by ${role}`, updatedAt: serverTime() })
       );
@@ -236,18 +252,16 @@ describe('Master Collections: toolTypes, machines, toolMachines, vendors, identi
         db.doc('identifierCorrections/OLD-001').update({ reason: `Updated by ${role}` })
       );
 
-      // Delete permissions: ADMIN only on toolTypes/machines/vendors/identifierCorrections; isMasterEditor on toolMachines
-      const checkAdminDel = role === 'ADMIN' ? assertSucceeds : assertFails;
       if (canEdit) {
         await assertSucceeds(db.doc(`toolMachines/TM-${suffix}`).delete());
       } else {
         await assertFails(db.doc('toolMachines/SB-350__MC-01').delete());
       }
       if (role === 'ADMIN') {
-        await checkAdminDel(db.doc(`toolTypes/TT-${suffix}`).delete());
-        await checkAdminDel(db.doc(`machines/MC-${suffix}`).delete());
-        await checkAdminDel(db.doc(`vendors/VND-${suffix}`).delete());
-        await checkAdminDel(db.doc(`identifierCorrections/ID-${suffix}`).delete());
+        await assertSucceeds(db.doc(`toolTypes/TT-${suffix}`).delete());
+        await assertSucceeds(db.doc(`machines/MC-${suffix}`).delete());
+        await assertSucceeds(db.doc(`vendors/VND-${suffix}`).delete());
+        await assertSucceeds(db.doc(`identifierCorrections/ID-${suffix}`).delete());
       } else {
         await assertFails(db.doc('toolTypes/SB-350').delete());
         await assertFails(db.doc('machines/MC-01').delete());
@@ -258,10 +272,14 @@ describe('Master Collections: toolTypes, machines, toolMachines, vendors, identi
   });
 });
 
-describe('Collection: toolUnits (10 Roles)', () => {
-  it('tests read, create, partial operator update, master-editor update, and delete across all 10 roles', async () => {
+describe('Collection: toolUnits (10 Roles, Paired Movements & Metadata Guard)', () => {
+  it('tests read, paired create (master editors), paired update (operators), metadata-only update, and delete across all 10 roles', async () => {
     for (const role of ALL_ROLES) {
+      await testEnv.clearFirestore();
+      await seedBaselineFixture(testEnv);
+
       const db = dbForRole(testEnv, role);
+      const acct = ROLE_ACCOUNTS[role];
       const isActive = ACTIVE_ROLES.includes(role);
       const isMaster = MASTER_EDITOR_ROLES.includes(role);
       const isOp = OPERATOR_ROLES.includes(role);
@@ -270,35 +288,61 @@ describe('Collection: toolUnits (10 Roles)', () => {
       await (isActive ? assertSucceeds : assertFails)(db.collection('toolUnits').get());
 
       const unitId = `U-${role.replace(/_/g, '-')}`;
+      const createTxId = `TRX-NEW-${role.replace(/_/g, '-')}`;
+
+      // Unpaired APP create denied for everyone (even ADMIN)
+      await assertFails(db.doc(`toolUnits/${unitId}-UNPAIRED`).set(buildValidToolUnit(`${unitId}-UNPAIRED`)));
+
+      // Paired create allowed only for MASTER_EDITOR_ROLES
       await (isMaster ? assertSucceeds : assertFails)(
-        db.doc(`toolUnits/${unitId}`).set(buildValidToolUnit(unitId))
+        createPairedToolUnit(db, {
+          unitId,
+          actorUid: acct.uid,
+          txId: createTxId,
+        })
       );
 
-      // Allowed 14-field update
-      await (isOp ? assertSucceeds : assertFails)(
+      // Metadata-only update (no movement log) allowed only for MASTER_EDITOR_ROLES
+      await (isMaster ? assertSucceeds : assertFails)(
         db.doc('toolUnits/SB-001').update({
-          notes: `Updated by ${role}`,
+          notes: `Metadata note by ${role}`,
+          storageArea: 'RAK-B2',
           updatedAt: serverTime(),
         })
       );
 
-      // Immutable openingDate field overwrite allowed for master editors, blocked for non-master roles
-      const uniqueOpeningDate = `2025-02-${String(ALL_ROLES.indexOf(role) + 1).padStart(2, '0')}`;
-      if (isMaster) {
-        await assertSucceeds(
-          db.doc('toolUnits/SB-001').update({
-            openingDate: uniqueOpeningDate,
-            updatedAt: serverTime(),
-          })
-        );
-      } else {
-        await assertFails(
-          db.doc('toolUnits/SB-001').update({
-            openingDate: uniqueOpeningDate,
-            updatedAt: serverTime(),
-          })
-        );
-      }
+      // Paired operational movement allowed ONLY for OPERATOR_ROLES (excludes PRODUCTION_LEADER)
+      await (isOp ? assertSucceeds : assertFails)(
+        updatePairedToolUnit(db, {
+          unitId: 'SB-001',
+          actorUid: acct.uid,
+          txId: `TRX-MOVE-${role.replace(/_/g, '-')}`,
+          unitPatch: {
+            currentStatus: 'DIPAKAI',
+            currentLocation: 'MESIN',
+            currentMachineId: 'MC-01',
+            storageArea: 'MC-01',
+            lastActivity: 'DIPASANG KE MESIN',
+            lastEventDate: '2026-12-05',
+          },
+          logOverrides: {
+            activity: 'DIPASANG KE MESIN',
+            fromStatus: 'SIAP PAKAI',
+            toStatus: 'DIPAKAI',
+            fromLocation: 'GUDANG',
+            toLocation: 'MESIN',
+            regrindCountAfter: 0,
+          },
+        })
+      );
+
+      // Immutable openingDate field cannot be altered via normal APP update
+      await assertFails(
+        db.doc('toolUnits/SB-001').update({
+          openingDate: '2025-02-01',
+          updatedAt: serverTime(),
+        })
+      );
 
       if (role === 'ADMIN') {
         await assertSucceeds(db.doc(`toolUnits/${unitId}`).delete());
@@ -307,11 +351,30 @@ describe('Collection: toolUnits (10 Roles)', () => {
       }
     }
   });
+
+  it('allows ADMIN OPENING_BALANCE/FULL_CLEAN_MIGRATION writes while denying non-ADMIN', async () => {
+    const admin = dbForRole(testEnv, 'ADMIN');
+    const whSpv = dbForRole(testEnv, 'WAREHOUSE_SPV');
+
+    await assertSucceeds(
+      admin.doc('toolUnits/SB-MIG-01').set(
+        buildValidToolUnit('SB-MIG-01', { source: 'FULL_CLEAN_MIGRATION' })
+      )
+    );
+    await assertFails(
+      whSpv.doc('toolUnits/SB-MIG-02').set(
+        buildValidToolUnit('SB-MIG-02', { source: 'FULL_CLEAN_MIGRATION' })
+      )
+    );
+  });
 });
 
 describe('Collection: movementLogs (10 Roles)', () => {
-  it('allows read for 9 active roles, create for 5 operator roles with matching actorUid & request.time, and denies all updates/deletes', async () => {
+  it('allows read for 9 active roles, paired create for 4 operator roles, migration create for ADMIN only, and denies unpaired/update/delete', async () => {
     for (const role of ALL_ROLES) {
+      await testEnv.clearFirestore();
+      await seedBaselineFixture(testEnv);
+
       const db = dbForRole(testEnv, role);
       const acct = ROLE_ACCOUNTS[role];
       const isActive = ACTIVE_ROLES.includes(role);
@@ -321,25 +384,63 @@ describe('Collection: movementLogs (10 Roles)', () => {
       await (isActive ? assertSucceeds : assertFails)(db.collection('movementLogs').get());
 
       const txId = `TRX-${role.replace(/_/g, '-')}`;
-      await (isOp ? assertSucceeds : assertFails)(
-        db.doc(`movementLogs/${txId}`).set(buildValidMovementLog(txId, acct.uid))
+
+      // Unpaired APP movementLog write fails for all roles including ADMIN
+      await assertFails(
+        db.doc(`movementLogs/${txId}-UNPAIRED`).set(buildValidMovementLog(`${txId}-UNPAIRED`, acct.uid))
       );
 
-      // Forged actorUid or client-supplied timestamp always fails
-      await assertFails(
-        db
-          .doc(`movementLogs/${txId}-FORGE`)
-          .set(buildValidMovementLog(`${txId}-FORGE`, 'uid-someone-else'))
-      );
-      await assertFails(
-        db.doc(`movementLogs/${txId}-TIME`).set(
-          buildValidMovementLog(`${txId}-TIME`, acct.uid, {
-            serverCreatedAt: '2026-12-05T00:00:00.000Z',
-          })
+      // Admin migration log write succeeds only for ADMIN
+      await (role === 'ADMIN' ? assertSucceeds : assertFails)(
+        db.doc(`movementLogs/${txId}-MIG`).set(
+          buildValidMovementLog(`${txId}-MIG`, acct.uid, { source: 'MIGRASI_ASLI' })
         )
       );
 
-      // Append-only: update & delete denied for all 10 roles including ADMIN
+      // Forged actorUid or client-supplied timestamp always fails even when paired
+      await assertFails(
+        updatePairedToolUnit(db, {
+          unitId: 'SB-001',
+          actorUid: 'uid-someone-else',
+          txId: `${txId}-FORGE`,
+          unitPatch: {
+            currentStatus: 'DIPAKAI',
+            currentLocation: 'MESIN',
+            lastActivity: 'DIPASANG KE MESIN',
+          },
+        })
+      );
+      await assertFails(
+        updatePairedToolUnit(db, {
+          unitId: 'SB-001',
+          actorUid: acct.uid,
+          txId: `${txId}-TIME`,
+          unitPatch: {
+            currentStatus: 'DIPAKAI',
+            currentLocation: 'MESIN',
+            lastActivity: 'DIPASANG KE MESIN',
+          },
+          logOverrides: {
+            serverCreatedAt: '2026-12-05T00:00:00.000Z',
+          },
+        })
+      );
+
+      // Valid paired movement succeeds strictly for OPERATOR_ROLES
+      await (isOp ? assertSucceeds : assertFails)(
+        updatePairedToolUnit(db, {
+          unitId: 'SB-001',
+          actorUid: acct.uid,
+          txId,
+          unitPatch: {
+            currentStatus: 'DIPAKAI',
+            currentLocation: 'MESIN',
+            lastActivity: 'DIPASANG KE MESIN',
+          },
+        })
+      );
+
+      // Append-only: update & delete denied for all 10 roles
       await assertFails(db.doc('movementLogs/TRX-001').update({ remark: 'tampered' }));
       await assertFails(db.doc('movementLogs/TRX-001').delete());
     }
@@ -347,11 +448,12 @@ describe('Collection: movementLogs (10 Roles)', () => {
 });
 
 describe('Collection: regrindRequests (10 Roles)', () => {
-  it('tests read, create, BELUM_DICATAT verification update, TERCATAT SPV gate, and delete across all 10 roles', async () => {
+  it('allows ticket creation for 5 ticket-creator roles (incl. PRODUCTION_LEADER), verification update for 4 operator roles only, TERCATAT SPV gate, and delete for ADMIN', async () => {
     for (const role of ALL_ROLES) {
       const db = dbForRole(testEnv, role);
       const acct = ROLE_ACCOUNTS[role];
       const isActive = ACTIVE_ROLES.includes(role);
+      const isTicketCreator = TICKET_CREATOR_ROLES.includes(role);
       const isOp = OPERATOR_ROLES.includes(role);
       const isSpvRole = SPV_ROLES.includes(role);
 
@@ -359,11 +461,10 @@ describe('Collection: regrindRequests (10 Roles)', () => {
       await (isActive ? assertSucceeds : assertFails)(db.collection('regrindRequests').get());
 
       const tktId = `TKT-${role.replace(/_/g, '-')}`;
-      await (isOp ? assertSucceeds : assertFails)(
+      await (isTicketCreator ? assertSucceeds : assertFails)(
         db.doc(`regrindRequests/${tktId}`).set(buildValidRegrindRequest(tktId, acct.uid))
       );
 
-      // Allowed verification update on BELUM_DICATAT
       await (isOp ? assertSucceeds : assertFails)(
         db.doc('regrindRequests/TKT-001').update({
           notes: `Checked by ${role}`,
@@ -371,7 +472,6 @@ describe('Collection: regrindRequests (10 Roles)', () => {
         })
       );
 
-      // Disallowed immutable qty mutation on BELUM_DICATAT
       await assertFails(
         db.doc('regrindRequests/TKT-001').update({
           qty: 9,
@@ -379,7 +479,6 @@ describe('Collection: regrindRequests (10 Roles)', () => {
         })
       );
 
-      // TERCATAT ticket locked to SPV roles
       await (isSpvRole ? assertSucceeds : assertFails)(
         db.doc('regrindRequests/TKT-LOCKED').update({
           notes: `SPV override by ${role}`,
@@ -396,9 +495,12 @@ describe('Collection: regrindRequests (10 Roles)', () => {
   });
 });
 
-describe('Collection: regrindOrders (10 Roles)', () => {
-  it('tests read, create, doc-editor vs operator update, SELESAI SPV lock, and delete across all 10 roles', async () => {
+describe('Collection: regrindOrders (10 Roles & Qty/Status Invariants)', () => {
+  it('enforces create, doc-editor vs operator update, invariants, SELESAI SPV lock, and ADMIN-only delete across all 10 roles', async () => {
     for (const role of ALL_ROLES) {
+      await testEnv.clearFirestore();
+      await seedBaselineFixture(testEnv);
+
       const db = dbForRole(testEnv, role);
       const acct = ROLE_ACCOUNTS[role];
       const isActive = ACTIVE_ROLES.includes(role);
@@ -414,7 +516,6 @@ describe('Collection: regrindOrders (10 Roles)', () => {
         db.doc(`regrindOrders/${orderId}`).set(buildValidRegrindOrder(orderId, acct.uid))
       );
 
-      // Document fields update allowed for isOperator OR isDocEditor (EXIM / PURCHASING)
       await (isOp || isDocOnly ? assertSucceeds : assertFails)(
         db.doc('regrindOrders/ORD-001').update({
           noBc: `BC-${role}`,
@@ -425,17 +526,26 @@ describe('Collection: regrindOrders (10 Roles)', () => {
         })
       );
 
-      // Operational qtySent/status update allowed for isOperator only; EXIM/PURCHASING denied
+      // Valid invariant update (unitIdsSent.length === qtySent) allowed only for OPERATOR_ROLES
       await (isOp ? assertSucceeds : assertFails)(
         db.doc('regrindOrders/ORD-001').update({
           notes: `Op note ${role}`,
-          qtySent: 1 + ALL_ROLES.indexOf(role),
-          status: isOp ? 'DI_VENDOR' : 'PARSIAL',
+          unitIdsSent: ['SB-001'],
+          qtySent: 1,
+          status: 'DI_VENDOR',
           updatedAt: '2026-12-05T03:05:00.000Z',
         })
       );
 
-      // SELESAI order update locked to SPV roles
+      // Broken invariant rejected even for ADMIN
+      await assertFails(
+        db.doc('regrindOrders/ORD-001').update({
+          unitIdsSent: ['SB-001'],
+          qtySent: 5,
+          updatedAt: '2026-12-05T03:06:00.000Z',
+        })
+      );
+
       await (isSpvRole ? assertSucceeds : assertFails)(
         db.doc('regrindOrders/ORD-DONE').update({
           notes: `SPV post-close ${role}`,
@@ -453,7 +563,7 @@ describe('Collection: regrindOrders (10 Roles)', () => {
 });
 
 describe('Collection: problemActions (10 Roles)', () => {
-  it('tests read, create, OPEN update, CLOSED SPV lock, and delete across all 10 roles', async () => {
+  it('tests read, create, OPEN action-field update, immutable complaint guard, CLOSED SPV lock, and ADMIN delete', async () => {
     for (const role of ALL_ROLES) {
       const db = dbForRole(testEnv, role);
       const acct = ROLE_ACCOUNTS[role];
@@ -476,6 +586,15 @@ describe('Collection: problemActions (10 Roles)', () => {
         })
       );
 
+      // Core complaint fields immutable for all operators
+      await assertFails(
+        db.doc('problemActions/PRB-001').update({
+          category: 'HILANG',
+          description: 'Changed complaint',
+          updatedAt: '2026-12-05T03:00:00.000Z',
+        })
+      );
+
       await (isSpvRole ? assertSucceeds : assertFails)(
         db.doc('problemActions/PRB-CLOSED').update({
           resolution: `Reopened/noted by ${role}`,
@@ -493,7 +612,7 @@ describe('Collection: problemActions (10 Roles)', () => {
 });
 
 describe('Collection: approvalRequests (10 Roles)', () => {
-  it('tests read, PENDING create, SPV-only review update, and ADMIN-only delete across all 10 roles', async () => {
+  it('tests read, PENDING create, payload pinning, SPV-only review (incl. CONFLICT), and ADMIN delete', async () => {
     for (const role of ALL_ROLES) {
       const db = dbForRole(testEnv, role);
       const acct = ROLE_ACCOUNTS[role];
@@ -508,11 +627,20 @@ describe('Collection: approvalRequests (10 Roles)', () => {
         db.doc(`approvalRequests/${reqId}`).set(buildValidApprovalRequest(reqId, acct.uid))
       );
 
-      // Directly creating with status APPROVED is blocked for all roles including ADMIN
       await assertFails(
         db
           .doc(`approvalRequests/${reqId}-DIRECT`)
           .set(buildValidApprovalRequest(`${reqId}-DIRECT`, acct.uid, { status: 'APPROVED' }))
+      );
+
+      await assertFails(
+        db.doc(`approvalRequests/${reqId}-MISMATCH`).set(
+          buildValidApprovalRequest(`${reqId}-MISMATCH`, acct.uid, {
+            unitId: 'SB-003',
+            activity: 'LOLOS CEK KARAT',
+            payload: { unitId: 'SB-001', activity: 'SCRAP / RUSAK' },
+          })
+        )
       );
 
       if (role === 'ADMIN') {
@@ -523,7 +651,7 @@ describe('Collection: approvalRequests (10 Roles)', () => {
     }
   });
 
-  it('allows only ADMIN and WAREHOUSE_SPV to approve/reject PENDING requests with matching reviewedByUid', async () => {
+  it('allows only ADMIN and WAREHOUSE_SPV to mark PENDING requests APPROVED/REJECTED/CONFLICT', async () => {
     for (const role of ALL_ROLES) {
       await testEnv.clearFirestore();
       await seedBaselineFixture(testEnv);
@@ -534,10 +662,10 @@ describe('Collection: approvalRequests (10 Roles)', () => {
 
       await (isSpvRole ? assertSucceeds : assertFails)(
         db.doc('approvalRequests/APR-001').update({
-          status: 'APPROVED',
+          status: role === 'WAREHOUSE_SPV' ? 'CONFLICT' : 'APPROVED',
           reviewedByUid: acct.uid,
           reviewedByName: acct.displayName,
-          reviewNote: 'OK',
+          reviewNote: 'Reviewed in rules test',
           updatedAt: '2026-12-05T04:00:00.000Z',
         })
       );
@@ -546,17 +674,18 @@ describe('Collection: approvalRequests (10 Roles)', () => {
 });
 
 describe('Collection: auditLogs (10 Roles)', () => {
-  it('documents current baseline read/create for 9 active roles, PENDING deny, and strict append-only', async () => {
+  it('restricts read to ADMIN/WAREHOUSE_SPV/AUDITOR, create to operational/doc roles, and denies update/delete', async () => {
     for (const role of ALL_ROLES) {
       const db = dbForRole(testEnv, role);
       const acct = ROLE_ACCOUNTS[role];
-      const isActive = ACTIVE_ROLES.includes(role);
+      const canRead = AUDIT_READER_ROLES.includes(role);
+      const canWrite = AUDIT_WRITER_ROLES.includes(role);
 
-      await (isActive ? assertSucceeds : assertFails)(db.doc('auditLogs/AUD-001').get());
-      await (isActive ? assertSucceeds : assertFails)(db.collection('auditLogs').get());
+      await (canRead ? assertSucceeds : assertFails)(db.doc('auditLogs/AUD-001').get());
+      await (canRead ? assertSucceeds : assertFails)(db.collection('auditLogs').get());
 
       const audId = `AUD-${role.replace(/_/g, '-')}`;
-      await (isActive ? assertSucceeds : assertFails)(
+      await (canWrite ? assertSucceeds : assertFails)(
         db.doc(`auditLogs/${audId}`).set(buildValidAuditLog(audId, acct.uid))
       );
 
@@ -567,16 +696,16 @@ describe('Collection: auditLogs (10 Roles)', () => {
 });
 
 describe('Collection: systemSettings (10 Roles)', () => {
-  it('allows read for 9 active roles, write for isMasterEditor (baseline), and denies delete for all 10 roles', async () => {
+  it('allows read for 9 active roles, write strictly for ADMIN & WAREHOUSE_SPV, and denies delete for all 10 roles', async () => {
     for (const role of ALL_ROLES) {
       const db = dbForRole(testEnv, role);
       const isActive = ACTIVE_ROLES.includes(role);
-      const isMaster = MASTER_EDITOR_ROLES.includes(role);
+      const isSpvRole = SPV_ROLES.includes(role);
 
       await (isActive ? assertSucceeds : assertFails)(db.doc('systemSettings/global').get());
       await (isActive ? assertSucceeds : assertFails)(db.collection('systemSettings').get());
 
-      await (isMaster ? assertSucceeds : assertFails)(
+      await (isSpvRole ? assertSucceeds : assertFails)(
         db.doc('systemSettings/global').set(buildValidSettings({ waitingAgingLimitDays: 21 }))
       );
 

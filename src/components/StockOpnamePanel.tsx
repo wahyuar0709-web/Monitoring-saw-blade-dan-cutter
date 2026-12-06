@@ -7,8 +7,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
-import { sanitizeExcelRows } from '../lib/security';
+import { exportRowsToXlsx } from '../lib/excel';
 import { STATUS_META, todayISO, type ToolType, type ToolUnit } from '../types/domain';
 
 export type OpnameScope = 'BOTH' | 'SIAP PAKAI' | 'MENUNGGU ASAH';
@@ -100,7 +99,7 @@ export const StockOpnamePanel: React.FC<Props> = ({
     [expectedUnits, scannedIdSet]
   );
 
-  const exportOpnameXlsx = () => {
+  const exportOpnameXlsx = async () => {
     const rows = [
       ...matchedEntries.map((e) => {
         const tt = e.unit ? toolTypeMap[e.unit.toolCode] : undefined;
@@ -145,10 +144,7 @@ export const StockOpnamePanel: React.FC<Props> = ({
         };
       }),
     ];
-    const ws = XLSX.utils.json_to_sheet(sanitizeExcelRows(rows));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Stock Opname');
-    XLSX.writeFile(wb, `Stock_Opname_${todayISO()}.xlsx`);
+    await exportRowsToXlsx(rows, 'Stock Opname', `Stock_Opname_${todayISO()}.xlsx`);
   };
 
   const progressPct =

@@ -277,11 +277,77 @@ export function buildValidToolUnit(unitId: string, overrides: Record<string, unk
     storageArea: 'RAK-A1',
     lastActivity: 'PEMBELIAN BARU',
     lastEventDate: '2026-12-01',
+    lastTransactionId: 'TRX-SEED',
     source: 'APP',
     notes: 'Seed unit',
     updatedAt: serverTime(),
     ...overrides,
   };
+}
+
+export async function createPairedToolUnit(
+  db: firebase.firestore.Firestore,
+  params: {
+    unitId: string;
+    actorUid: string;
+    txId: string;
+    unitOverrides?: Record<string, unknown>;
+    logOverrides?: Record<string, unknown>;
+  }
+): Promise<void> {
+  const batch = db.batch();
+  batch.set(
+    db.doc(`toolUnits/${params.unitId}`),
+    buildValidToolUnit(params.unitId, {
+      regrindCount: 0,
+      lifeNo: 1,
+      lastActivity: 'PEMBELIAN BARU',
+      lastTransactionId: params.txId,
+      ...params.unitOverrides,
+    })
+  );
+  batch.set(
+    db.doc(`movementLogs/${params.txId}`),
+    buildValidMovementLog(params.txId, params.actorUid, {
+      unitId: params.unitId,
+      activity: 'PEMBELIAN BARU',
+      fromStatus: '(BELUM ADA)',
+      toStatus: 'SIAP PAKAI',
+      fromLocation: '-',
+      toLocation: 'GUDANG',
+      machineId: '',
+      machineName: '',
+      regrindCountAfter: 0,
+      ...params.logOverrides,
+    })
+  );
+  await batch.commit();
+}
+
+export async function updatePairedToolUnit(
+  db: firebase.firestore.Firestore,
+  params: {
+    unitId: string;
+    actorUid: string;
+    txId: string;
+    unitPatch: Record<string, unknown>;
+    logOverrides?: Record<string, unknown>;
+  }
+): Promise<void> {
+  const batch = db.batch();
+  batch.update(db.doc(`toolUnits/${params.unitId}`), {
+    ...params.unitPatch,
+    lastTransactionId: params.txId,
+    updatedAt: serverTime(),
+  });
+  batch.set(
+    db.doc(`movementLogs/${params.txId}`),
+    buildValidMovementLog(params.txId, params.actorUid, {
+      unitId: params.unitId,
+      ...params.logOverrides,
+    })
+  );
+  await batch.commit();
 }
 
 export function buildValidMachine(machineId: string, overrides: Record<string, unknown> = {}) {

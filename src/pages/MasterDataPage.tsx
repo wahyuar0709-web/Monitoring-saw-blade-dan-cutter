@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Trash2, X } from 'lucide-react';
+import { Plus, Search, Trash2 } from 'lucide-react';
+import { Modal } from '../components/Modal';
 import { useApp } from '../context/AppContext';
-import { useEscapeKey } from '../hooks/useEscapeKey';
+import { formatUserError } from '../lib/errors';
 import {
   addToolMachine,
   removeToolMachine,
@@ -27,7 +28,7 @@ export const MasterDataPage: React.FC = () => {
     machineMap,
     toolMachines,
     vendors,
-    refreshAll,
+    refreshMaster,
     notify,
   } = useApp();
 
@@ -43,12 +44,6 @@ export const MasterDataPage: React.FC = () => {
   const [relMachine, setRelMachine] = useState('');
   const [relNotes, setRelNotes] = useState('');
   const [saving, setSaving] = useState(false);
-
-  useEscapeKey((Boolean(editTool) || Boolean(editMachine) || Boolean(editVendor)) && !saving, () => {
-    setEditTool(null);
-    setEditMachine(null);
-    setEditVendor(null);
-  });
 
   const q = search.trim().toLowerCase();
 
@@ -101,9 +96,9 @@ export const MasterDataPage: React.FC = () => {
       await upsertToolType(editTool, profile?.displayName);
       notify(`Master Tool ${editTool.toolCode} disimpan.`, 'success');
       setEditTool(null);
-      await refreshAll();
+      await refreshMaster();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan.', 'error');
+      notify(formatUserError(err, 'Gagal menyimpan.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -117,9 +112,9 @@ export const MasterDataPage: React.FC = () => {
       await upsertMachine(editMachine, profile?.displayName);
       notify(`Master Mesin ${editMachine.machineId} disimpan.`, 'success');
       setEditMachine(null);
-      await refreshAll();
+      await refreshMaster();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan.', 'error');
+      notify(formatUserError(err, 'Gagal menyimpan.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -133,9 +128,9 @@ export const MasterDataPage: React.FC = () => {
       await upsertVendor(editVendor, profile?.displayName);
       notify(`Master Vendor ${editVendor.vendorId} disimpan.`, 'success');
       setEditVendor(null);
-      await refreshAll();
+      await refreshMaster();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menyimpan.', 'error');
+      notify(formatUserError(err, 'Gagal menyimpan.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -149,9 +144,9 @@ export const MasterDataPage: React.FC = () => {
       await addToolMachine(relTool, relMachine, relNotes);
       notify(`Relasi ${relTool} ↔ ${relMachine} ditambahkan.`, 'success');
       setRelNotes('');
-      await refreshAll();
+      await refreshMaster();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menambah relasi.', 'error');
+      notify(formatUserError(err, 'Gagal menambah relasi.'), 'error');
     } finally {
       setSaving(false);
     }
@@ -452,9 +447,13 @@ export const MasterDataPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            await removeToolMachine(r.id);
-                            notify('Relasi dihapus.', 'info');
-                            await refreshAll();
+                            try {
+                              await removeToolMachine(r.id);
+                              notify('Relasi dihapus.', 'info');
+                              await refreshMaster();
+                            } catch (err) {
+                              notify(formatUserError(err, 'Gagal menghapus relasi.'), 'error');
+                            }
                           }}
                           className="text-slate-400 hover:text-red-500 cursor-pointer"
                         >
@@ -513,19 +512,16 @@ export const MasterDataPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modals */}
-      {editTool && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <form
-            onSubmit={saveTool}
-            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold">Master Tool</h3>
-              <button type="button" onClick={() => setEditTool(null)} className="cursor-pointer">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Modal
+        open={Boolean(editTool)}
+        onClose={() => {
+          if (!saving) setEditTool(null);
+        }}
+        title="Master Tool"
+        maxWidthClass="max-w-lg"
+      >
+        {editTool && (
+          <form onSubmit={saveTool} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-500 mb-1">Kode Alat *</label>
@@ -635,21 +631,19 @@ export const MasterDataPage: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
 
-      {editMachine && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <form
-            onSubmit={saveMachine}
-            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold">Master Mesin</h3>
-              <button type="button" onClick={() => setEditMachine(null)} className="cursor-pointer">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Modal
+        open={Boolean(editMachine)}
+        onClose={() => {
+          if (!saving) setEditMachine(null);
+        }}
+        title="Master Mesin"
+        maxWidthClass="max-w-md"
+      >
+        {editMachine && (
+          <form onSubmit={saveMachine} className="space-y-3 text-xs">
             <div>
               <label className="block text-slate-500 mb-1">Machine_ID *</label>
               <input
@@ -694,21 +688,19 @@ export const MasterDataPage: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
 
-      {editVendor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <form
-            onSubmit={saveVendor}
-            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold">Master Vendor</h3>
-              <button type="button" onClick={() => setEditVendor(null)} className="cursor-pointer">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <Modal
+        open={Boolean(editVendor)}
+        onClose={() => {
+          if (!saving) setEditVendor(null);
+        }}
+        title="Master Vendor"
+        maxWidthClass="max-w-md"
+      >
+        {editVendor && (
+          <form onSubmit={saveVendor} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-500 mb-1">Vendor_ID *</label>
@@ -776,8 +768,8 @@ export const MasterDataPage: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 };

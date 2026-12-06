@@ -2,13 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, ExternalLink, Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
+import { formatUserError } from '../lib/errors';
 import { isSafeHttpUrl } from '../lib/security';
 import {
   createRegrindRequest,
   executeMovementTransaction,
   rejectRegrindRequest,
 } from '../services/firestoreService';
-import { canOperate, todayISO, type RegrindRequest } from '../types/domain';
+import { canCreateTicket, canOperate, todayISO, type RegrindRequest } from '../types/domain';
 
 const PAGE_SIZE = 20;
 
@@ -23,10 +24,12 @@ export const RegrindRequestsPage: React.FC = () => {
     toolUnits,
     regrindRequests,
     refreshAll,
+    refreshTickets,
     notify,
   } = useApp();
 
   const operable = canOperate(profile?.role);
+  const canCreate = canCreateTicket(profile?.role);
   const [page, setPage] = useState(1);
   const [openNew, setOpenNew] = useState(false);
   const [machineId, setMachineId] = useState('');
@@ -90,9 +93,9 @@ export const RegrindRequestsPage: React.FC = () => {
       notify(`Tiket ${rejectTarget.ticketId} ditolak.`, 'info');
       setRejectTarget(null);
       setRejectReason('');
-      await refreshAll();
+      await refreshTickets();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menolak tiket.', 'error');
+      notify(formatUserError(err, 'Gagal menolak tiket.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -135,9 +138,9 @@ export const RegrindRequestsPage: React.FC = () => {
       setActualUsage('');
       setNotes('');
       setPhotoUrl('');
-      await refreshAll();
+      await refreshTickets();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal membuat tiket.', 'error');
+      notify(formatUserError(err, 'Gagal membuat tiket.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -165,7 +168,7 @@ export const RegrindRequestsPage: React.FC = () => {
       notify(`Tiket ${req.ticketId} tercatat (${res.id}) → ${res.toStatus}`, 'success');
       await refreshAll();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mencatat tiket.', 'error');
+      notify(formatUserError(err, 'Gagal mencatat tiket.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -182,7 +185,7 @@ export const RegrindRequestsPage: React.FC = () => {
             Operator mengajukan alat tumpul dari mesin; Warehouse memverifikasi kandidat Unit_ID lalu mencatat transaksi.
           </p>
         </div>
-        {operable && (
+        {canCreate && (
           <button
             type="button"
             onClick={() => setOpenNew(true)}

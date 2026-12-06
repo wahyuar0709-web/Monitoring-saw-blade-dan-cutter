@@ -6,6 +6,7 @@ import {
   ROLE_LABELS,
   STATUS_META,
   canApprove,
+  canCreateTicket,
   canEditMaster,
   canOperate,
   classifyStockLevel,
@@ -16,6 +17,7 @@ import {
   isAdminRole,
   isUnitAgingOverdue,
   makeCycleId,
+  makeId,
   sanitizeId,
   todayISO,
   type OfficialActivity,
@@ -197,7 +199,20 @@ describe('RBAC Helpers (canOperate, canEditMaster, canApprove, isAdminRole)', ()
     expect(Object.keys(ROLE_LABELS).sort()).toEqual([...ALL_ROLES].sort());
   });
 
-  it('evaluates canOperate accurately across all 10 roles', () => {
+  it('evaluates canOperate accurately across all 10 roles (excludes PRODUCTION_LEADER)', () => {
+    const allowed: UserRole[] = [
+      'ADMIN',
+      'WAREHOUSE_ADMIN',
+      'WAREHOUSE_SPV',
+      'WAREHOUSE_OPERATOR',
+    ];
+    for (const role of ALL_ROLES) {
+      expect(canOperate(role)).toBe(allowed.includes(role));
+    }
+    expect(canOperate(undefined)).toBe(false);
+  });
+
+  it('evaluates canCreateTicket accurately across all 10 roles (includes PRODUCTION_LEADER)', () => {
     const allowed: UserRole[] = [
       'ADMIN',
       'WAREHOUSE_ADMIN',
@@ -206,9 +221,9 @@ describe('RBAC Helpers (canOperate, canEditMaster, canApprove, isAdminRole)', ()
       'PRODUCTION_LEADER',
     ];
     for (const role of ALL_ROLES) {
-      expect(canOperate(role)).toBe(allowed.includes(role));
+      expect(canCreateTicket(role)).toBe(allowed.includes(role));
     }
-    expect(canOperate(undefined)).toBe(false);
+    expect(canCreateTicket(undefined)).toBe(false);
   });
 
   it('evaluates canEditMaster accurately across all 10 roles', () => {
@@ -318,5 +333,13 @@ describe('Aging, SLA & Identifier Helpers', () => {
     expect(makeCycleId('SB-001', 12)).toBe('SB-001-C12');
     expect(sanitizeId(' sb 001/rev#2 ')).toBe('SB-001-REV-2');
     expect(sanitizeId('ct_09-a')).toBe('CT_09-A');
+  });
+
+  it('generates collision-resistant unique IDs with makeId', () => {
+    const ids = new Set(Array.from({ length: 200 }, () => makeId('TRX')));
+    expect(ids.size).toBe(200);
+    for (const id of ids) {
+      expect(id).toMatch(/^TRX-\d+-[A-Z0-9]{8,}$/);
+    }
   });
 });

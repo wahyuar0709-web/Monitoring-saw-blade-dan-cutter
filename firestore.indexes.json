@@ -1,0 +1,45 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "movementLogs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "unitId", "order": "ASCENDING" },
+        { "fieldPath": "serverCreatedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "regrindRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "processStatus", "order": "ASCENDING" },
+        { "fieldPath": "ticketId", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "regrindOrders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "orderId", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "problemActions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "issueId", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "approvalRequests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "requestId", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
