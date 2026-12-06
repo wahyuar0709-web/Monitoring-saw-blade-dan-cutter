@@ -347,23 +347,30 @@ service cloud.firestore {
     function isValidRegrindOrder(data, id) {
       return data.keys().hasAll(['orderId', 'vendorId', 'qtySent', 'qtyReceived', 'status', 'createdByUid'])
         && data.keys().hasOnly([
-          'orderId', 'vendorId', 'vendorName', 'tglPr', 'tglBc', 'noBc', 'bcType',
-          'noSj', 'totalCost', 'notes', 'tglKirim', 'tglTerima',
-          'unitIdsSent', 'unitIdsReceived', 'qtySent', 'qtyReceived',
+          'orderId', 'vendorId', 'vendorName', 'tglPr', 'noPo', 'tglPo', 'tglAjukanBc',
+          'tglBc', 'noBc', 'bcType', 'tglJadwalPickup', 'noSj', 'tglVendorSelesai',
+          'totalCost', 'notes', 'tglKirim', 'tglTerima',
+          'unitIdsPlanned', 'unitIdsSent', 'unitIdsReceived', 'qtySent', 'qtyReceived',
           'status', 'createdByUid', 'createdAt', 'updatedAt'
         ])
         && data.orderId == id
         && data.vendorId is string && data.vendorId.size() >= 1 && data.vendorId.size() <= 20
         && optStr(data, 'vendorName', 120)
         && optStr(data, 'tglPr', 20)
+        && optStr(data, 'noPo', 60)
+        && optStr(data, 'tglPo', 20)
+        && optStr(data, 'tglAjukanBc', 20)
         && optStr(data, 'tglBc', 20)
         && optStr(data, 'noBc', 60)
         && optStr(data, 'bcType', 30)
+        && optStr(data, 'tglJadwalPickup', 20)
         && optStr(data, 'noSj', 60)
+        && optStr(data, 'tglVendorSelesai', 20)
         && (!('totalCost' in data) || ((data.totalCost is int || data.totalCost is float) && data.totalCost >= 0))
         && optStr(data, 'notes', 300)
         && optStr(data, 'tglKirim', 20)
         && optStr(data, 'tglTerima', 20)
+        && (!('unitIdsPlanned' in data) || (data.unitIdsPlanned is list && data.unitIdsPlanned.size() <= 100))
         && (!('unitIdsSent' in data) || (data.unitIdsSent is list && data.unitIdsSent.size() <= 100))
         && (!('unitIdsReceived' in data) || (data.unitIdsReceived is list && data.unitIdsReceived.size() <= 100))
         && (data.qtySent is int || data.qtySent is float) && data.qtySent >= 0 && data.qtySent <= 100
@@ -583,12 +590,15 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'tglPr', 'tglBc', 'noBc', 'bcType', 'noSj', 'totalCost', 'notes',
-            'tglKirim', 'tglTerima', 'unitIdsSent', 'unitIdsReceived',
+            'tglPr', 'noPo', 'tglPo', 'tglAjukanBc', 'tglBc', 'noBc', 'bcType',
+            'tglJadwalPickup', 'noSj', 'tglVendorSelesai', 'totalCost', 'notes',
+            'tglKirim', 'tglTerima', 'unitIdsPlanned', 'unitIdsSent', 'unitIdsReceived',
             'qtySent', 'qtyReceived', 'status', 'updatedAt'
           ])) ||
           (isDocEditor() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'tglPr', 'tglBc', 'noBc', 'bcType', 'noSj', 'totalCost', 'notes', 'updatedAt'
+            'tglPr', 'noPo', 'tglPo', 'tglAjukanBc', 'tglBc', 'noBc', 'bcType',
+            'tglJadwalPickup', 'noSj', 'tglVendorSelesai', 'totalCost', 'notes',
+            'unitIdsPlanned', 'updatedAt'
           ]))
         );
       allow delete: if isAdmin() && isValidId(orderId);

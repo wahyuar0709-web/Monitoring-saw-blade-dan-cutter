@@ -61,6 +61,9 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
     if (order && (order.unitIdsSent || []).length > 0) {
       return [...order.unitIdsSent];
     }
+    if (order && (order.unitIdsPlanned || []).length > 0) {
+      return [...(order.unitIdsPlanned || [])];
+    }
     return toolUnits
       .filter((u) => u.currentStatus === 'MENUNGGU ASAH')
       .map((u) => u.unitId);
@@ -70,7 +73,7 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
     const ids = new Set<string>();
     const list: ToolUnit[] = [];
     if (order) {
-      (order.unitIdsSent || []).forEach((id) => {
+      [...(order.unitIdsSent || []), ...(order.unitIdsPlanned || [])].forEach((id) => {
         const u = unitById[id];
         if (u && !ids.has(id)) {
           ids.add(id);
@@ -89,7 +92,8 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
 
   const [selectedIds, setSelectedIds] = useState<string[]>(initialSelected);
   const [pickerOpen, setPickerOpen] = useState(
-    !order || (order.unitIdsSent || []).length === 0
+    !order ||
+      ((order.unitIdsSent || []).length === 0 && (order.unitIdsPlanned || []).length === 0)
   );
   const [pickerSearch, setPickerSearch] = useState('');
 

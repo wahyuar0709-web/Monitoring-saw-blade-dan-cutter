@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   FileText,
+  GitBranch,
   PackageCheck,
   Pencil,
   Plus,
@@ -14,16 +15,19 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { PurchaseRequisitionModal } from '../components/PurchaseRequisitionModal';
 import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { classifyOrderSopStage } from '../lib/regrindJourney';
 import {
   batchReceiveRegrindUnits,
   batchSendRegrindUnits,
   createRegrindOrder,
   deleteDraftRegrindOrder,
+  fetchMovementLogs,
   markOrderDiscrepancy,
   updateRegrindOrderMeta,
 } from '../services/firestoreService';
@@ -33,6 +37,7 @@ import {
   daysBetween,
   isAdminRole,
   todayISO,
+  type MovementLog,
   type RegrindOrder,
 } from '../types/domain';
 
@@ -97,23 +102,36 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const [createOpen, setCreateOpen] = useState(false);
   const [vendorId, setVendorId] = useState('');
   const [tglPr, setTglPr] = useState(todayISO());
+  const [noPo, setNoPo] = useState('');
+  const [tglPo, setTglPo] = useState('');
+  const [tglAjukanBc, setTglAjukanBc] = useState('');
   const [tglBc, setTglBc] = useState('');
   const [bcType, setBcType] = useState('Non-BC');
   const [noBc, setNoBc] = useState('');
+  const [tglJadwalPickup, setTglJadwalPickup] = useState('');
   const [noSj, setNoSj] = useState('');
   const [totalCost, setTotalCost] = useState('0');
   const [notes, setNotes] = useState('');
+  const [createPlannedIds, setCreatePlannedIds] = useState<string[]>([]);
+  const [createPlanSearch, setCreatePlanSearch] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Edit BC / SJ / Biaya metadata modal
+  // Edit BC / SJ / Milestone / Biaya metadata modal
   const [editOrder, setEditOrder] = useState<RegrindOrder | null>(null);
   const [editTglPr, setEditTglPr] = useState('');
+  const [editNoPo, setEditNoPo] = useState('');
+  const [editTglPo, setEditTglPo] = useState('');
   const [editBcType, setEditBcType] = useState('Non-BC');
+  const [editTglAjukanBc, setEditTglAjukanBc] = useState('');
   const [editNoBc, setEditNoBc] = useState('');
   const [editTglBc, setEditTglBc] = useState('');
+  const [editTglJadwalPickup, setEditTglJadwalPickup] = useState('');
   const [editNoSj, setEditNoSj] = useState('');
+  const [editTglVendorSelesai, setEditTglVendorSelesai] = useState('');
   const [editTotalCost, setEditTotalCost] = useState('0');
   const [editNotes, setEditNotes] = useState('');
+  const [editPlannedIds, setEditPlannedIds] = useState<string[]>([]);
+  const [editPlanSearch, setEditPlanSearch] = useState('');
 
   // Discrepancy confirmation modal
   const [discOrder, setDiscOrder] = useState<RegrindOrder | null>(null);
@@ -138,8 +156,32 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
     order: null,
   });
 
+  // Detail Journey Diagram modal + cached logs
+  const [journeyOrder, setJourneyOrder] = useState<RegrindOrder | null>(null);
+  const [journeyLogs, setJourneyLogs] = useState<MovementLog[]>([]);
+  const [journeyLogsLoaded, setJourneyLogsLoaded] = useState(false);
+
   // Delete empty DRAFT confirmation modal
   const [deleteDraftTarget, setDeleteDraftTarget] = useState<RegrindOrder | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (journeyOrder && !journeyLogsLoaded) {
+      fetchMovementLogs(450)
+        .then((rows) => {
+          if (active) {
+            setJourneyLogs(rows);
+            setJourneyLogsLoaded(true);
+          }
+        })
+        .catch(() => {
+          if (active) setJourneyLogsLoaded(true);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [journeyOrder, journeyLogsLoaded]);
 
   useEscapeKey(
     (createOpen ||
@@ -163,6 +205,49 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
     () => toolUnits.filter((u) => u.currentStatus === 'MENUNGGU ASAH'),
     [toolUnits]
   );
+
+  const waitingUnitIdSet = useMemo(
+    () => new Set(waitingUnits.map((u) => u.unitId)),
+    [waitingUnits]
+  );
+
+  const plannedElsewhereMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    regrindOrders.forEach((o) => {
+      if (o.status === 'DRAFT' && o.qtySent === 0) {
+        (o.unitIdsPlanned || []).forEach((uid) => {
+          if (!map[uid]) map[uid] = o.orderId;
+        });
+      }
+    });
+    return map;
+  }, [regrindOrders]);
+
+  const filteredCreatePlanUnits = useMemo(() => {
+    const q = createPlanSearch.trim().toLowerCase();
+    if (!q) return waitingUnits;
+    return waitingUnits.filter((u) => {
+      const sp = toolTypeMap[u.toolCode]?.specification || '';
+      return (
+        u.unitId.toLowerCase().includes(q) ||
+        u.toolCode.toLowerCase().includes(q) ||
+        sp.toLowerCase().includes(q)
+      );
+    });
+  }, [waitingUnits, createPlanSearch, toolTypeMap]);
+
+  const filteredEditPlanUnits = useMemo(() => {
+    const q = editPlanSearch.trim().toLowerCase();
+    if (!q) return waitingUnits;
+    return waitingUnits.filter((u) => {
+      const sp = toolTypeMap[u.toolCode]?.specification || '';
+      return (
+        u.unitId.toLowerCase().includes(q) ||
+        u.toolCode.toLowerCase().includes(q) ||
+        sp.toLowerCase().includes(q)
+      );
+    });
+  }, [waitingUnits, editPlanSearch, toolTypeMap]);
 
   const filteredWaitingUnits = useMemo(() => {
     const q = sendSearch.trim().toLowerCase();
@@ -206,7 +291,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         if (dateTo && (!refDate || refDate > dateTo)) return false;
       }
       if (!q) return true;
-      const matchUnit = (o.unitIdsSent || []).some((uid) => {
+      const matchUnit = [...(o.unitIdsSent || []), ...(o.unitIdsPlanned || [])].some((uid) => {
         const info = unitMap[uid];
         return (
           uid.toLowerCase().includes(q) ||
@@ -218,6 +303,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         o.orderId.toLowerCase().includes(q) ||
         o.vendorId.toLowerCase().includes(q) ||
         o.vendorName.toLowerCase().includes(q) ||
+        (o.noPo && o.noPo.toLowerCase().includes(q)) ||
         (o.noBc && o.noBc.toLowerCase().includes(q)) ||
         (o.noSj && o.noSj.toLowerCase().includes(q)) ||
         matchUnit
@@ -247,12 +333,19 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   const openEditMeta = (o: RegrindOrder) => {
     setEditOrder(o);
     setEditTglPr(o.tglPr || '');
+    setEditNoPo(o.noPo || '');
+    setEditTglPo(o.tglPo || '');
     setEditBcType(o.bcType || 'Non-BC');
+    setEditTglAjukanBc(o.tglAjukanBc || '');
     setEditNoBc(o.noBc || '');
     setEditTglBc(o.tglBc || '');
+    setEditTglJadwalPickup(o.tglJadwalPickup || '');
     setEditNoSj(o.noSj || '');
+    setEditTglVendorSelesai(o.tglVendorSelesai || '');
     setEditTotalCost(String(o.totalCost || 0));
     setEditNotes(o.notes || '');
+    setEditPlannedIds(o.unitIdsPlanned ? [...o.unitIdsPlanned] : []);
+    setEditPlanSearch('');
   };
 
   const handleSaveEditMeta = async (e: React.FormEvent) => {
@@ -260,16 +353,26 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
     if (!editOrder || busy) return;
     setBusy(true);
     try {
-      await updateRegrindOrderMeta(editOrder.orderId, {
-        tglPr: editTglPr,
-        bcType: editBcType,
-        noBc: editNoBc.trim(),
-        tglBc: editTglBc,
-        noSj: editNoSj.trim(),
-        totalCost: Number(editTotalCost) || 0,
-        notes: editNotes.trim(),
-      });
-      notify(`Dokumen order ${editOrder.orderId} diperbarui.`, 'success');
+      await updateRegrindOrderMeta(
+        editOrder.orderId,
+        {
+          tglPr: editTglPr,
+          noPo: editNoPo.trim(),
+          tglPo: editTglPo,
+          bcType: editBcType,
+          tglAjukanBc: editTglAjukanBc,
+          noBc: editNoBc.trim(),
+          tglBc: editTglBc,
+          tglJadwalPickup: editTglJadwalPickup,
+          noSj: editNoSj.trim(),
+          tglVendorSelesai: editTglVendorSelesai,
+          totalCost: Number(editTotalCost) || 0,
+          notes: editNotes.trim(),
+          ...(editOrder.qtySent === 0 ? { unitIdsPlanned: editPlannedIds } : {}),
+        },
+        editOrder
+      );
+      notify(`Dokumen & alur order ${editOrder.orderId} diperbarui.`, 'success');
       setEditOrder(null);
       await refreshOrders();
     } catch (err) {
@@ -292,22 +395,33 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         vendorId: chosenVendor,
         vendorName: vendorMap[chosenVendor]?.vendorName || chosenVendor,
         tglPr,
+        noPo,
+        tglPo,
+        tglAjukanBc,
         tglBc,
         noBc,
         bcType,
+        tglJadwalPickup,
         noSj,
         totalCost: Number(totalCost) || 0,
         notes,
+        unitIdsPlanned: createPlannedIds,
       });
       notify(`Order pengasahan ${id} dibuat.`, 'success');
       setCreateOpen(false);
       setTglPr(todayISO());
+      setNoPo('');
+      setTglPo('');
+      setTglAjukanBc('');
       setBcType('Non-BC');
       setNoBc('');
       setTglBc('');
+      setTglJadwalPickup('');
       setNoSj('');
       setTotalCost('0');
       setNotes('');
+      setCreatePlannedIds([]);
+      setCreatePlanSearch('');
       await refreshOrders();
     } catch (err) {
       notify(formatUserError(err, 'Gagal membuat order.'), 'error');
@@ -435,24 +549,35 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
 
   const exportXlsx = async () => {
     try {
-      const rows = filteredOrders.map((o) => ({
-        Order_ID: o.orderId,
-        Vendor_ID: o.vendorId,
-        Vendor: o.vendorName,
-        Tgl_PR: o.tglPr,
-        Tipe_BC: o.bcType,
-        No_BC: o.noBc,
-        Tgl_BC: o.tglBc,
-        No_SJ: o.noSj,
-        Tgl_Kirim: o.tglKirim,
-        Tgl_Terima: o.tglTerima,
-        Qty_Kirim: o.qtySent,
-        Qty_Terima: o.qtyReceived,
-        Lead_Time_Hari: o.tglKirim ? daysBetween(o.tglKirim, o.tglTerima || undefined) ?? '' : '',
-        Status: o.status,
-        Biaya_Total: o.totalCost,
-        Catatan: o.notes,
-      }));
+      const rows = filteredOrders.map((o) => {
+        const sla = vendorMap[o.vendorId]?.slaProcessDays ?? 30;
+        const sop = classifyOrderSopStage(o, sla);
+        return {
+          Order_ID: o.orderId,
+          Vendor_ID: o.vendorId,
+          Vendor: o.vendorName,
+          Tahap_SOP: sop.stageLabel,
+          Tgl_PR: o.tglPr,
+          No_PO: o.noPo || '',
+          Tgl_PO: o.tglPo || '',
+          Tipe_BC: o.bcType,
+          Tgl_Ajukan_BC: o.tglAjukanBc || '',
+          No_BC: o.noBc,
+          Tgl_BC: o.tglBc,
+          Tgl_Jadwal_Pickup: o.tglJadwalPickup || '',
+          No_SJ: o.noSj,
+          Tgl_Kirim: o.tglKirim,
+          Tgl_Vendor_Selesai: o.tglVendorSelesai || '',
+          Tgl_Terima: o.tglTerima,
+          Qty_Rencana: o.unitIdsPlanned?.length ?? 0,
+          Qty_Kirim: o.qtySent,
+          Qty_Terima: o.qtyReceived,
+          Lead_Time_Hari: o.tglKirim ? daysBetween(o.tglKirim, o.tglTerima || undefined) ?? '' : '',
+          Status: o.status,
+          Biaya_Total: o.totalCost,
+          Catatan: o.notes,
+        };
+      });
       await exportRowsToXlsx(rows, 'Regrind Orders', `Kontrol_Asah_${todayISO()}.xlsx`);
     } catch (err) {
       notify(formatUserError(err, 'Gagal mengekspor data kontrol asah.'), 'error');
@@ -495,12 +620,18 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
               onClick={() => {
                 setVendorId(activeVendors[0]?.vendorId || '');
                 setTglPr(todayISO());
+                setNoPo('');
+                setTglPo('');
+                setTglAjukanBc('');
                 setBcType('Non-BC');
                 setNoBc('');
                 setTglBc('');
+                setTglJadwalPickup('');
                 setNoSj('');
                 setTotalCost('0');
                 setNotes('');
+                setCreatePlannedIds([]);
+                setCreatePlanSearch('');
                 setCreateOpen(true);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
@@ -607,13 +738,22 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         <div className="space-y-3">
           {pageOrders.map((o) => {
             const sla = vendorMap[o.vendorId]?.slaProcessDays ?? 30;
+            const sop = classifyOrderSopStage(o, sla);
             const lt = o.tglKirim ? daysBetween(o.tglKirim, o.tglTerima || undefined) : null;
+            const stageAge = sop.refDate ? daysBetween(sop.refDate) : null;
+            const stageOverdue =
+              o.status !== 'SELESAI' &&
+              sop.stdLeadDays > 0 &&
+              stageAge !== null &&
+              stageAge > sop.stdLeadDays;
             const overdue = lt !== null && lt > sla && o.status !== 'SELESAI';
             const outstanding = (o.unitIdsSent || []).filter(
               (id) => !(o.unitIdsReceived || []).includes(id)
             );
+            const plannedList = o.unitIdsPlanned || [];
             const missingBc =
               (o.status === 'DI_VENDOR' || o.status === 'PARSIAL') &&
+              !sop.isNonBc &&
               !String(o.noBc || '').trim();
 
             return (
@@ -645,6 +785,18 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                       >
                         {o.status}
                       </span>
+                      {o.status !== 'SELESAI' && (
+                        <span
+                          className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                            stageOverdue
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                              : 'border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {sop.stageLabel}
+                          {stageAge !== null ? ` · ${stageAge} hr` : ''}
+                        </span>
+                      )}
                       {missingBc && (
                         <span className="font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-400">
                           · Belum ada No. BC
@@ -653,13 +805,21 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                     </div>
                     <div className="mt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
                       <span>PR: {o.tglPr || '—'}</span>
+                      {(o.noPo || o.tglPo) && (
+                        <span>
+                          PO: {o.noPo || '—'}
+                          {o.tglPo ? ` (${o.tglPo})` : ''}
+                        </span>
+                      )}
                       <span>
                         {o.bcType || 'Non-BC'}
                         {o.noBc ? ` ${o.noBc}` : ''}
-                        {o.tglBc ? ` (${o.tglBc})` : ''}
+                        {o.tglBc ? ` (${o.tglBc})` : o.tglAjukanBc ? ` (Ajukan ${o.tglAjukanBc})` : ''}
                       </span>
+                      {o.tglJadwalPickup && <span>Pickup: {o.tglJadwalPickup}</span>}
                       {o.noSj && <span>SJ: {o.noSj}</span>}
                       <span>Kirim: {o.tglKirim || '—'}</span>
+                      {o.tglVendorSelesai && <span>Vendor Selesai: {o.tglVendorSelesai}</span>}
                       <span>Terima: {o.tglTerima || '—'}</span>
                       <span className={overdue ? 'text-red-500 font-semibold' : ''}>
                         LT: {lt !== null ? `${lt} hr` : '—'} (SLA {sla} hr)
@@ -670,10 +830,27 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <div className="font-mono text-xs tabular-nums text-slate-700 dark:text-slate-200">
-                      Terima <strong>{o.qtyReceived}</strong> / {o.qtySent}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="font-mono text-xs tabular-nums text-slate-700 dark:text-slate-200 mr-1">
+                      {o.qtySent > 0 ? (
+                        <>
+                          Terima <strong>{o.qtyReceived}</strong> / {o.qtySent}
+                        </>
+                      ) : (
+                        <>
+                          Rencana <strong>{plannedList.length}</strong> unit
+                        </>
+                      )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setJourneyOrder(o)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/5 px-2.5 py-1.5 text-xs font-semibold text-blue-600 dark:text-cyan-400 hover:bg-blue-500/15 cursor-pointer"
+                      title="Lihat diagram 7 fase SOP, tanggal, qty, dan durasi perjalanan order"
+                    >
+                      <GitBranch className="h-3 w-3" />
+                      Alur & Durasi
+                    </button>
                     <button
                       type="button"
                       onClick={() => setPrModal({ open: true, order: o })}
@@ -688,10 +865,10 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                         type="button"
                         onClick={() => openEditMeta(o)}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
-                        title="Edit No. BC, Tgl BC, No. SJ, atau biaya"
+                        title="Update PR, PO, BC, Jadwal Pickup, SJ, atau Rencana Unit"
                       >
                         <Pencil className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
-                        Edit BC/SJ
+                        Dokumen / Alur
                       </button>
                     )}
                     {operable && o.status !== 'SELESAI' && (
@@ -703,7 +880,18 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                             onClick={() => {
                               setSendOrder(o);
                               setSendSearch('');
-                              setSelectedToSend([]);
+                              const remaining = Math.max(
+                                0,
+                                MAX_ORDER_UNITS - (o.unitIdsSent?.length ?? 0)
+                              );
+                              const preselected = (o.unitIdsPlanned || [])
+                                .filter(
+                                  (uid) =>
+                                    waitingUnitIdSet.has(uid) &&
+                                    !(o.unitIdsSent || []).includes(uid)
+                                )
+                                .slice(0, remaining);
+                              setSelectedToSend(preselected);
                               setSendDate(todayISO());
                             }}
                             title={
@@ -772,7 +960,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   </div>
                 </div>
 
-                {(o.unitIdsSent?.length ?? 0) > 0 && (
+                {(o.unitIdsSent?.length ?? 0) > 0 ? (
                   <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                     Unit:{' '}
                     {o.unitIdsSent.map((uid, idx) => {
@@ -793,7 +981,25 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                       );
                     })}
                   </div>
-                )}
+                ) : plannedList.length > 0 ? (
+                  <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    Rencana PR ({plannedList.length}):{' '}
+                    {plannedList.map((uid, idx) => {
+                      const unitSpec = unitMap[uid]?.spec || '';
+                      return (
+                        <span key={uid} title={unitSpec || uid}>
+                          {idx > 0 ? ' · ' : ''}
+                          <span className="text-slate-800 dark:text-slate-200">{uid}</span>
+                          {unitSpec && (
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {' '}({unitSpec})
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             );
           })}
@@ -837,10 +1043,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreate}
-            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+            className="w-full max-w-2xl max-h-[90vh] flex flex-col exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold">Buat Order Pengasahan</h3>
+              <div>
+                <h3 className="font-display text-base font-semibold">Buat Order Pengasahan (PR / Rencana)</h3>
+                <p className="text-[11px] text-slate-500">
+                  Isi oleh Warehouse. Rencana Unit Tumpul & PO/BC/Pickup bisa diisi sekarang atau menyusul lewat Dokumen / Alur.
+                </p>
+              </div>
               <button
                 type="button"
                 disabled={busy}
@@ -867,7 +1078,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-slate-500 mb-1">Tanggal PR *</label>
                 <input
@@ -875,6 +1086,25 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   type="date"
                   value={tglPr}
                   onChange={(e) => setTglPr(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">No. PO Purchasing (opsional)</label>
+                <input
+                  type="text"
+                  value={noPo}
+                  onChange={(e) => setNoPo(e.target.value)}
+                  placeholder="Nomor PO"
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Tanggal PO (opsional)</label>
+                <input
+                  type="date"
+                  value={tglPo}
+                  onChange={(e) => setTglPo(e.target.value)}
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
                 />
               </div>
@@ -902,11 +1132,20 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Tanggal BC (opsional)</label>
+                <label className="block text-slate-500 mb-1">Tanggal BC Terbit (opsional)</label>
                 <input
                   type="date"
                   value={tglBc}
                   onChange={(e) => setTglBc(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Jadwal Pickup (opsional)</label>
+                <input
+                  type="date"
+                  value={tglJadwalPickup}
+                  onChange={(e) => setTglJadwalPickup(e.target.value)}
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
                 />
               </div>
@@ -928,6 +1167,89 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   onChange={(e) => setTotalCost(e.target.value)}
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
                 />
+              </div>
+            </div>
+
+            {/* Planned Dull Units Selector */}
+            <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Rencana Unit Tumpul / PR ({createPlannedIds.length} dipilih dari {waitingUnits.length} MENUNGGU ASAH)
+                </span>
+                <div className="flex items-center gap-2">
+                  {filteredCreatePlanUnits.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const free = filteredCreatePlanUnits
+                          .filter((u) => !plannedElsewhereMap[u.unitId])
+                          .map((u) => u.unitId);
+                        setCreatePlannedIds(free.slice(0, MAX_ORDER_UNITS));
+                      }}
+                      className="text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                    >
+                      Pilih Unit Bebas
+                    </button>
+                  )}
+                  {createPlannedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCreatePlannedIds([])}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      Kosongkan
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input
+                type="text"
+                value={createPlanSearch}
+                onChange={(e) => setCreatePlanSearch(e.target.value)}
+                placeholder="Cari Unit_ID atau spesifikasi MENUNGGU ASAH..."
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              />
+              <div className="max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
+                {filteredCreatePlanUnits.length === 0 ? (
+                  <div className="p-3 text-center text-slate-400">
+                    Tidak ada unit berstatus MENUNGGU ASAH.
+                  </div>
+                ) : (
+                  filteredCreatePlanUnits.map((u) => {
+                    const checked = createPlannedIds.includes(u.unitId);
+                    const otherOrder = plannedElsewhereMap[u.unitId];
+                    return (
+                      <label
+                        key={u.unitId}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setCreatePlannedIds((prev) =>
+                                checked
+                                  ? prev.filter((x) => x !== u.unitId)
+                                  : prev.length < MAX_ORDER_UNITS
+                                  ? [...prev, u.unitId]
+                                  : prev
+                              )
+                            }
+                            className="accent-blue-600 shrink-0"
+                          />
+                          <span className="font-mono font-semibold truncate">{u.unitId}</span>
+                          <span className="font-mono text-[10px] text-slate-500 truncate">
+                            {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] shrink-0 text-slate-400">
+                          {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hr`}
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -962,7 +1284,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         </div>
       )}
 
-      {/* Edit Order BC / SJ / Cost Metadata Modal */}
+      {/* Edit Order Dokumen & SOP Milestone Metadata Modal */}
       {editOrder && (
         <div
           role="dialog"
@@ -973,15 +1295,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveEditMeta}
-            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
+            className="w-full max-w-2xl max-h-[90vh] flex flex-col exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display text-base font-semibold">
-                  Edit Dokumen Order — {editOrder.orderId}
+                  Update Dokumen & Alur — {editOrder.orderId}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  {editOrder.vendorId} — {editOrder.vendorName} (tidak mengubah Movement Log)
+                  {editOrder.vendorId} — {editOrder.vendorName} (input oleh Warehouse · tidak mengubah Movement Log)
                 </p>
               </div>
               <button
@@ -994,13 +1316,32 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-slate-500 mb-1">Tanggal PR</label>
                 <input
                   type="date"
                   value={editTglPr}
                   onChange={(e) => setEditTglPr(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">No. PO Purchasing</label>
+                <input
+                  type="text"
+                  value={editNoPo}
+                  onChange={(e) => setEditNoPo(e.target.value)}
+                  placeholder="Nomor PO"
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Tanggal PO Terbit</label>
+                <input
+                  type="date"
+                  value={editTglPo}
+                  onChange={(e) => setEditTglPo(e.target.value)}
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
                 />
               </div>
@@ -1018,6 +1359,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 </select>
               </div>
               <div>
+                <label className="block text-slate-500 mb-1">Tgl Pengajuan BC</label>
+                <input
+                  type="date"
+                  value={editTglAjukanBc}
+                  onChange={(e) => setEditTglAjukanBc(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
                 <label className="block text-slate-500 mb-1">No. BC</label>
                 <input
                   type="text"
@@ -1028,11 +1378,20 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Tanggal BC</label>
+                <label className="block text-slate-500 mb-1">Tanggal BC Terbit</label>
                 <input
                   type="date"
                   value={editTglBc}
                   onChange={(e) => setEditTglBc(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 mb-1">Jadwal Pickup Vendor</label>
+                <input
+                  type="date"
+                  value={editTglJadwalPickup}
+                  onChange={(e) => setEditTglJadwalPickup(e.target.value)}
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
                 />
               </div>
@@ -1046,6 +1405,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 />
               </div>
               <div>
+                <label className="block text-slate-500 mb-1">Info Vendor Selesai Asah</label>
+                <input
+                  type="date"
+                  value={editTglVendorSelesai}
+                  onChange={(e) => setEditTglVendorSelesai(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <label className="block text-slate-500 mb-1">Total Biaya (Rp)</label>
                 <input
                   type="number"
@@ -1056,6 +1424,78 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 />
               </div>
             </div>
+
+            {editOrder.qtySent === 0 && (
+              <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    Rencana Unit Tumpul / PR ({editPlannedIds.length} dipilih)
+                  </span>
+                  {editPlannedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setEditPlannedIds([])}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      Kosongkan
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={editPlanSearch}
+                  onChange={(e) => setEditPlanSearch(e.target.value)}
+                  placeholder="Cari Unit_ID atau spesifikasi MENUNGGU ASAH..."
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+                <div className="max-h-28 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
+                  {filteredEditPlanUnits.length === 0 ? (
+                    <div className="p-3 text-center text-slate-400">
+                      Tidak ada unit MENUNGGU ASAH.
+                    </div>
+                  ) : (
+                    filteredEditPlanUnits.map((u) => {
+                      const checked = editPlannedIds.includes(u.unitId);
+                      const otherOrder =
+                        plannedElsewhereMap[u.unitId] &&
+                        plannedElsewhereMap[u.unitId] !== editOrder.orderId
+                          ? plannedElsewhereMap[u.unitId]
+                          : '';
+                      return (
+                        <label
+                          key={u.unitId}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setEditPlannedIds((prev) =>
+                                  checked
+                                    ? prev.filter((x) => x !== u.unitId)
+                                    : prev.length < MAX_ORDER_UNITS
+                                    ? [...prev, u.unitId]
+                                    : prev
+                                )
+                              }
+                              className="accent-blue-600 shrink-0"
+                            />
+                            <span className="font-mono font-semibold truncate">{u.unitId}</span>
+                            <span className="font-mono text-[10px] text-slate-500 truncate">
+                              {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] shrink-0 text-slate-400">
+                            {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hr`}
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-slate-500 mb-1">Catatan</label>
@@ -1253,6 +1693,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 ) : (
                   filteredWaitingUnits.map((u) => {
                     const checked = selectedToSend.includes(u.unitId);
+                    const isPlanned = (sendOrder.unitIdsPlanned || []).includes(u.unitId);
                     const disabledByQuota = !checked && quotaFull;
                     const maxR = toolTypeMap[u.toolCode]?.maxRegrind ?? 4;
                     const atMax = (Number(u.regrindCount) || 0) >= maxR;
@@ -1287,6 +1728,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-mono font-semibold truncate">{u.unitId}</span>
+                              {isPlanned && (
+                                <span className="font-mono text-[10px] font-semibold text-blue-600 dark:text-cyan-400">
+                                  · Rencana Order
+                                </span>
+                              )}
                               {atMax && (
                                 <span className="font-mono text-[10px] font-semibold text-rose-600 dark:text-rose-400">
                                   ⚠ Max Regrind ({u.regrindCount}/{maxR})
@@ -1538,6 +1984,18 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           toolTypeMap={toolTypeMap}
           defaultPreparedBy={profile?.displayName || ''}
           onClose={() => setPrModal({ open: false, order: null })}
+        />
+      )}
+
+      {journeyOrder && (
+        <OrderJourneyModal
+          order={journeyOrder}
+          units={toolUnits}
+          toolTypeMap={toolTypeMap}
+          logs={journeyLogs}
+          vendorMap={vendorMap}
+          settings={settings}
+          onClose={() => setJourneyOrder(null)}
         />
       )}
     </div>

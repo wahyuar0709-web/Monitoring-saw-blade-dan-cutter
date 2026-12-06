@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { formatUserError } from '../lib/errors';
 import { isSafeHttpUrl } from '../lib/security';
+import { getEligibleTicketTools, getMachineTicketCandidates } from '../lib/regrindRequests';
 import {
   createRegrindRequest,
   executeMovementTransaction,
@@ -52,34 +53,16 @@ export const RegrindRequestsPage: React.FC = () => {
   const currentPage = Math.min(page, totalPages);
   const pageRequests = regrindRequests.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  const machineMountedCodes = useMemo(() => {
-    const set = new Set<string>();
-    if (!machineId) return set;
-    toolUnits.forEach((u) => {
-      if (u.currentStatus === 'DIPAKAI' && u.currentMachineId === machineId) {
-        set.add(u.toolCode);
-      }
-    });
-    return set;
-  }, [machineId, toolUnits]);
-
-  const machineMappedCodes = useMemo(() => {
-    const set = new Set<string>();
-    if (!machineId) return set;
-    toolMachines.forEach((tm) => {
-      if (tm.machineId === machineId) set.add(tm.toolCode);
-    });
-    return set;
-  }, [machineId, toolMachines]);
-
-  const sortedToolTypes = useMemo(() => {
-    if (!machineId) return toolTypes;
-    return toolTypes.slice().sort((a, b) => {
-      const rank = (code: string) =>
-        machineMountedCodes.has(code) ? 0 : machineMappedCodes.has(code) ? 1 : 2;
-      return rank(a.toolCode) - rank(b.toolCode) || a.toolCode.localeCompare(b.toolCode);
-    });
-  }, [machineId, toolTypes, machineMountedCodes, machineMappedCodes]);
+  const { eligibleTools, mountedCountByCode, unmappedMountedCodes } = useMemo(
+    () =>
+      getEligibleTicketTools({
+        machineId,
+        toolTypes,
+        toolMachines,
+        toolUnits,
+      }),
+    [machineId, toolTypes, toolMachines, toolUnits]
+  );
 
   const handleConfirmReject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,16 +84,7 @@ export const RegrindRequestsPage: React.FC = () => {
     }
   };
 
-  const getCandidates = (req: RegrindRequest) => {
-    const exact = toolUnits.filter(
-      (u) =>
-        u.currentStatus === 'DIPAKAI' &&
-        u.toolCode === req.toolCode &&
-        u.currentMachineId === req.machineId
-    );
-    if (exact.length > 0) return exact;
-    return toolUnits.filter((u) => u.currentStatus === 'DIPAKAI' && u.toolCode === req.toolCode);
-  };
+  const getCandidates = (req: RegrindRequest) => getMachineTicketCandidates(req, toolUnits);
 
   const pendingCount = useMemo(
     () => regrindRequests.filter((r) => r.processStatus === 'BELUM_DICATAT').length,
@@ -120,6 +94,10 @@ export const RegrindRequestsPage: React.FC = () => {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!machineId || !toolCode) return;
+    if (!eligibleTools.some((t) => t.toolCode === toolCode)) {
+      notify('Pilih ukuran alat yang kompatibel dan sedang terpasang di mesin tersebut.', 'warning');
+      return;
+    }
     setBusy(true);
     try {
       const id = await createRegrindRequest({
@@ -188,7 +166,15 @@ export const RegrindRequestsPage: React.FC = () => {
         {canCreate && (
           <button
             type="button"
-            onClick={() => setOpenNew(true)}
+            onClick={() => {
+              setMachineId('');
+              setToolCode('');
+              setCondition('Tumpul');
+              setActualUsage('');
+              setNotes('');
+              setPhotoUrl('');
+              setOpenNew(true);
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -276,7 +262,8 @@ export const RegrindRequestsPage: React.FC = () => {
                           {cands.length > 1 && <option value="">— Pilih ({cands.length} kandidat) —</option>}
                           {cands.map((u) => (
                             <option key={u.unitId} value={u.unitId}>
-                              {u.unitId} ({u.currentMachineId || 'no mesin'})
+                              {u.unitId}
+                              {u.identNr ? ` · ${u.identNr}` : ''} ({u.currentMachineId})
                             </option>
                           ))}
                         </select>
@@ -380,7 +367,10 @@ export const RegrindRequestsPage: React.FC = () => {
               <select
                 required
                 value={machineId}
-                onChange={(e) => setMachineId(e.target.value)}
+                onChange={(e) => {
+                  setMachineId(e.target.value);
+                  setToolCode('');
+                }}
                 className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
               >
                 <option value="">— Pilih Mesin —</option>
@@ -396,34 +386,40 @@ export const RegrindRequestsPage: React.FC = () => {
             <div>
               <label className="block text-slate-500 mb-1">
                 Ukuran / Kode Alat *
-                {machineId && machineMountedCodes.size > 0 && (
+                {machineId && eligibleTools.length > 0 && (
                   <span className="ml-1 text-emerald-600 dark:text-emerald-400">
-                    ({machineMountedCodes.size} sedang terpasang di {machineId})
+                    ({eligibleTools.length} ukuran kompatibel &amp; terpasang di {machineId})
                   </span>
                 )}
               </label>
               <select
                 required
+                disabled={!machineId || eligibleTools.length === 0}
                 value={toolCode}
                 onChange={(e) => setToolCode(e.target.value)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono disabled:opacity-60"
               >
-                <option value="">— Pilih Ukuran / Kode Alat —</option>
-                {sortedToolTypes.map((t) => {
-                  const tag = machineMountedCodes.has(t.toolCode)
-                    ? '★ Terpasang · '
-                    : machineMappedCodes.has(t.toolCode)
-                    ? '✓ Kompatibel · '
-                    : '';
-                  return (
-                    <option key={t.toolCode} value={t.toolCode}>
-                      {tag}
-                      {t.specification ? `${t.specification} — ` : ''}
-                      {t.toolCode} ({t.toolName})
-                    </option>
-                  );
-                })}
+                <option value="">
+                  {!machineId
+                    ? '— Pilih Mesin terlebih dahulu —'
+                    : eligibleTools.length === 0
+                    ? '— Tidak ada item kompatibel yang terpasang di mesin ini —'
+                    : '— Pilih Ukuran / Kode Alat —'}
+                </option>
+                {eligibleTools.map((t) => (
+                  <option key={t.toolCode} value={t.toolCode}>
+                    {t.specification ? `${t.specification} — ` : ''}
+                    {t.toolCode} ({t.toolName}) · {mountedCountByCode[t.toolCode]} terpasang
+                  </option>
+                ))}
               </select>
+              {machineId && eligibleTools.length === 0 && (
+                <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                  {unmappedMountedCodes.length > 0
+                    ? `Ada unit terpasang di ${machineId} (${unmappedMountedCodes.join(', ')}) tetapi belum dipetakan kompatibel di Master Data → Tool–Mesin.`
+                    : `Belum ada unit kompatibel yang sedang berstatus DIPAKAI di ${machineId}.`}
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -472,7 +468,11 @@ export const RegrindRequestsPage: React.FC = () => {
               <button type="button" onClick={() => setOpenNew(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
                 Batal
               </button>
-              <button type="submit" disabled={busy} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
+              <button
+                type="submit"
+                disabled={busy || !machineId || !toolCode || eligibleTools.length === 0}
+                className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+              >
                 {busy ? 'Mengirim...' : 'Kirim Tiket'}
               </button>
             </div>

@@ -1732,45 +1732,62 @@ export async function createRegrindOrder(input: {
   vendorId: string;
   vendorName: string;
   tglPr: string;
+  noPo?: string;
+  tglPo?: string;
+  tglAjukanBc?: string;
   tglBc: string;
   noBc: string;
   bcType: string;
+  tglJadwalPickup?: string;
   noSj: string;
+  tglVendorSelesai?: string;
   totalCost: number;
   notes: string;
+  unitIdsPlanned?: string[];
 }): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('Belum login.');
   const orderId = sanitizeId(input.orderId || makeId('ORD'));
+  const planned = Array.isArray(input.unitIdsPlanned)
+    ? Array.from(new Set(input.unitIdsPlanned.map((u) => sanitizeId(u)).filter(Boolean))).slice(0, 100)
+    : [];
+  const docPayload: Record<string, unknown> = {
+    orderId,
+    vendorId: sanitizeId(input.vendorId),
+    vendorName: input.vendorName.slice(0, 120),
+    tglPr: input.tglPr.slice(0, 20),
+    tglBc: input.tglBc.slice(0, 20),
+    noBc: input.noBc.trim().slice(0, 60),
+    bcType: (input.bcType || 'Non-BC').slice(0, 30),
+    noSj: input.noSj.trim().slice(0, 60),
+    totalCost: Number(input.totalCost) || 0,
+    notes: input.notes.trim().slice(0, 300),
+    tglKirim: '',
+    tglTerima: '',
+    unitIdsSent: [],
+    unitIdsReceived: [],
+    qtySent: 0,
+    qtyReceived: 0,
+    status: 'DRAFT',
+    createdByUid: user.uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (planned.length > 0) docPayload.unitIdsPlanned = planned;
+  if (input.noPo?.trim()) docPayload.noPo = input.noPo.trim().slice(0, 60);
+  if (input.tglPo?.trim()) docPayload.tglPo = input.tglPo.trim().slice(0, 20);
+  if (input.tglAjukanBc?.trim()) docPayload.tglAjukanBc = input.tglAjukanBc.trim().slice(0, 20);
+  if (input.tglJadwalPickup?.trim()) docPayload.tglJadwalPickup = input.tglJadwalPickup.trim().slice(0, 20);
+  if (input.tglVendorSelesai?.trim()) docPayload.tglVendorSelesai = input.tglVendorSelesai.trim().slice(0, 20);
+
   try {
-    await setDoc(doc(db, 'regrindOrders', orderId), {
-      orderId,
-      vendorId: sanitizeId(input.vendorId),
-      vendorName: input.vendorName.slice(0, 120),
-      tglPr: input.tglPr.slice(0, 20),
-      tglBc: input.tglBc.slice(0, 20),
-      noBc: input.noBc.trim().slice(0, 60),
-      bcType: (input.bcType || 'Non-BC').slice(0, 30),
-      noSj: input.noSj.trim().slice(0, 60),
-      totalCost: Number(input.totalCost) || 0,
-      notes: input.notes.trim().slice(0, 300),
-      tglKirim: '',
-      tglTerima: '',
-      unitIdsSent: [],
-      unitIdsReceived: [],
-      qtySent: 0,
-      qtyReceived: 0,
-      status: 'DRAFT',
-      createdByUid: user.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'regrindOrders', orderId), docPayload);
     await writeAudit({
       action: 'CREATE_ORDER',
       targetCollection: 'regrindOrders',
       targetId: orderId,
       outcome: 'SUCCESS',
-      summary: `Order asah ${orderId} ke ${input.vendorName}`,
+      summary: `Order asah ${orderId} ke ${input.vendorName}${planned.length ? ` (${planned.length} unit rencana)` : ''}`,
     });
     return orderId;
   } catch (error) {
@@ -1780,18 +1797,65 @@ export async function createRegrindOrder(input: {
 
 export async function updateRegrindOrderMeta(
   orderId: string,
-  patch: Partial<Pick<RegrindOrder, 'tglPr' | 'tglBc' | 'noBc' | 'bcType' | 'noSj' | 'totalCost' | 'notes' | 'status'>>
+  patch: Partial<
+    Pick<
+      RegrindOrder,
+      | 'tglPr'
+      | 'noPo'
+      | 'tglPo'
+      | 'tglAjukanBc'
+      | 'tglBc'
+      | 'noBc'
+      | 'bcType'
+      | 'tglJadwalPickup'
+      | 'noSj'
+      | 'tglVendorSelesai'
+      | 'totalCost'
+      | 'notes'
+      | 'unitIdsPlanned'
+      | 'status'
+    >
+  >,
+  existingOrder?: RegrindOrder
 ): Promise<void> {
   const cleanOrderId = sanitizeId(orderId);
   if (!cleanOrderId) throw new Error('Order_ID tidak valid.');
   const safePatch: Record<string, unknown> = {};
   if (patch.tglPr !== undefined) safePatch.tglPr = String(patch.tglPr).trim().slice(0, 20);
+  if (patch.noPo !== undefined) {
+    const val = String(patch.noPo).trim().slice(0, 60);
+    if (val || existingOrder?.noPo !== undefined) safePatch.noPo = val;
+  }
+  if (patch.tglPo !== undefined) {
+    const val = String(patch.tglPo).trim().slice(0, 20);
+    if (val || existingOrder?.tglPo !== undefined) safePatch.tglPo = val;
+  }
+  if (patch.tglAjukanBc !== undefined) {
+    const val = String(patch.tglAjukanBc).trim().slice(0, 20);
+    if (val || existingOrder?.tglAjukanBc !== undefined) safePatch.tglAjukanBc = val;
+  }
   if (patch.tglBc !== undefined) safePatch.tglBc = String(patch.tglBc).trim().slice(0, 20);
   if (patch.noBc !== undefined) safePatch.noBc = String(patch.noBc).trim().slice(0, 60);
   if (patch.bcType !== undefined) safePatch.bcType = String(patch.bcType).trim().slice(0, 30);
+  if (patch.tglJadwalPickup !== undefined) {
+    const val = String(patch.tglJadwalPickup).trim().slice(0, 20);
+    if (val || existingOrder?.tglJadwalPickup !== undefined) safePatch.tglJadwalPickup = val;
+  }
   if (patch.noSj !== undefined) safePatch.noSj = String(patch.noSj).trim().slice(0, 60);
+  if (patch.tglVendorSelesai !== undefined) {
+    const val = String(patch.tglVendorSelesai).trim().slice(0, 20);
+    if (val || existingOrder?.tglVendorSelesai !== undefined) safePatch.tglVendorSelesai = val;
+  }
   if (patch.totalCost !== undefined) safePatch.totalCost = Math.max(0, Number(patch.totalCost) || 0);
   if (patch.notes !== undefined) safePatch.notes = String(patch.notes).trim().slice(0, 300);
+  if (patch.unitIdsPlanned !== undefined) {
+    const planned = Array.from(
+      new Set(patch.unitIdsPlanned.map((u) => sanitizeId(u)).filter(Boolean))
+    ).slice(0, 100);
+    if (planned.length > 0 || existingOrder?.unitIdsPlanned !== undefined) {
+      safePatch.unitIdsPlanned = planned;
+    }
+  }
   if (patch.status !== undefined) safePatch.status = patch.status;
   try {
     await updateDoc(doc(db, 'regrindOrders', cleanOrderId), {

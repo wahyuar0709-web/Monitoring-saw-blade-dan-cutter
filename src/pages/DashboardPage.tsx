@@ -5,11 +5,15 @@ import {
   ArrowRight,
   Boxes,
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Cpu,
   Database,
+  FileCheck2,
+  FileText,
   FileWarning,
+  PackageCheck,
   Printer,
   RefreshCw,
   ShieldAlert,
@@ -31,8 +35,10 @@ import {
   YAxis,
 } from 'recharts';
 import { GradientKpiCard, InlineSparkline, RankMedal } from '../components/ExecutiveUI';
+import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
+import { buildRegrindJourney, SOP_STAGE_LEAD_DAYS } from '../lib/regrindJourney';
 import { fetchMovementLogs } from '../services/firestoreService';
 import {
   canEditMaster,
@@ -40,6 +46,7 @@ import {
   daysBetween,
   getVendorSlaLimit,
   type MovementLog,
+  type RegrindOrder,
   type ToolCategory,
   type ToolStatus,
 } from '../types/domain';
@@ -93,8 +100,18 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const [barMode, setBarMode] = useState<'line' | 'sku' | 'brand'>('line');
   const [rankMode, setRankMode] = useState<'critical' | 'aging' | 'machines'>('critical');
   const [tableMode, setTableMode] = useState<'sku' | 'vendor' | 'brand'>('sku');
+  const [journeyTab, setJourneyTab] = useState<'active' | 'returned'>('active');
+  const [journeyOrder, setJourneyOrder] = useState<RegrindOrder | null>(null);
   const [recentLogs, setRecentLogs] = useState<MovementLog[]>([]);
   const [logsError, setLogsError] = useState<string | null>(null);
+
+  const orderMap = useMemo(() => {
+    const map: Record<string, RegrindOrder> = {};
+    regrindOrders.forEach((o) => {
+      map[o.orderId] = o;
+    });
+    return map;
+  }, [regrindOrders]);
 
   useEffect(() => {
     let active = true;
@@ -691,6 +708,45 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const usedPctNum = ((counts.DIPAKAI / totalDenom) * 100).toFixed(1);
   const hasScrap = counts.SCRAP > 0;
   const hasActiveFilter = categoryFilter !== 'ALL' || brandFilter !== 'ALL';
+
+  const regrindJourney = useMemo(
+    () =>
+      buildRegrindJourney({
+        units: filteredUnits,
+        allUnitsCount: toolUnits.length,
+        toolTypeMap,
+        requests: regrindRequests,
+        orders: regrindOrders,
+        logs: recentLogs,
+        vendorMap,
+        settings,
+        hasActiveFilter,
+        matchesToolFilter: (code) => {
+          if (categoryFilter !== 'ALL' && toolTypeMap[code]?.toolType !== categoryFilter) {
+            return false;
+          }
+          if (brandFilter !== 'ALL' && getBrand(code) !== brandFilter) {
+            return false;
+          }
+          return true;
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      filteredUnits,
+      toolUnits.length,
+      toolTypeMap,
+      regrindRequests,
+      regrindOrders,
+      recentLogs,
+      vendorMap,
+      settings,
+      hasActiveFilter,
+      categoryFilter,
+      brandFilter,
+    ]
+  );
+
   const pieStroke = theme === 'dark' ? '#111B2E' : '#FFFFFF';
   const barLabelColor = theme === 'dark' ? '#E2E8F0' : '#334155';
   const isEmptyDb = !loadingData && toolUnits.length === 0;
@@ -984,6 +1040,391 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           loading={loadingData}
           onClick={() => onNavigate('units', undefined, 'DIASAH')}
         />
+      </section>
+
+      {/* Perjalanan Pengasahan: Dari Tumpul s/d Warehouse Siap Pakai (6 Fase SOP) */}
+      <section className="exec-card p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
+                PERJALANAN PENGASAHAN (TUMPUL → WAREHOUSE SIAP PAKAI)
+              </h2>
+              {regrindJourney.summary.avgLeadTimeDays !== null && (
+                <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-cyan-400">
+                  · Rata² Vendor {regrindJourney.summary.avgLeadTimeDays} hr
+                </span>
+              )}
+              {regrindJourney.summary.avgTotalCycleDays !== null && (
+                <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  · Siklus Tumpul→PT {regrindJourney.summary.avgTotalCycleDays} hr
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Pantau qty, tanggal mulai/terlama, dan durasi setiap tahapan SOP hingga unit kembali siap dipakai. Klik baris order untuk membuka diagram 7 fase lengkap.
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[11px] self-start md:self-auto">
+            <button
+              type="button"
+              onClick={() => setJourneyTab('active')}
+              className={`px-3 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                journeyTab === 'active'
+                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              Berjalan ({regrindJourney.activeItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setJourneyTab('returned')}
+              className={`px-3 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                journeyTab === 'returned'
+                  ? 'bg-white dark:bg-[#1E2D45] text-emerald-600 dark:text-emerald-300 shadow-2xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              Kembali ke PT ({regrindJourney.returnedItems.length})
+            </button>
+          </div>
+        </div>
+
+        {/* 6-Stage Connected SOP Pipeline Stepper */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
+          {[
+            {
+              step: '1',
+              title: 'Tumpul di Gudang',
+              place: 'Produksi → WH · Belum PR',
+              value: regrindJourney.summary.antreAsahCount,
+              unitLabel: 'unit',
+              metaLine: `Tgl: ${regrindJourney.summary.antreEarliestDate || '—'} · ${
+                regrindJourney.summary.antreMaxAgeDays !== null
+                  ? `${regrindJourney.summary.antreMaxAgeDays} hr`
+                  : '0 hr'
+              }`,
+              sub: `${regrindJourney.summary.tiketTumpulCount} tiket · ${regrindJourney.summary.antreUnplannedCount} belum PR · ${regrindJourney.summary.antreOverdueCount} aging`,
+              icon: Clock,
+              accent: 'border-l-amber-500 text-amber-600 dark:text-amber-400',
+              isAlert: regrindJourney.summary.antreOverdueCount > 0 || regrindJourney.summary.tiketTumpulCount > 0,
+              onClick: () =>
+                onNavigate(
+                  regrindJourney.summary.tiketTumpulCount > 0 ? 'requests' : 'units',
+                  undefined,
+                  regrindJourney.summary.tiketTumpulCount > 0 ? undefined : 'MENUNGGU ASAH'
+                ),
+            },
+            {
+              step: '2',
+              title: 'PR → PO Purchasing',
+              place: `SOP #3–7 · Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hr`,
+              value: regrindJourney.summary.prToPoUnitCount,
+              unitLabel: `unit (${regrindJourney.summary.prToPoOrderCount} ord)`,
+              metaLine: `PR: ${regrindJourney.summary.prToPoEarliestDate || '—'} · ${
+                regrindJourney.summary.prToPoMaxAgeDays !== null
+                  ? `${regrindJourney.summary.prToPoMaxAgeDays} hr`
+                  : '—'
+              }`,
+              sub:
+                regrindJourney.summary.prToPoOverdueCount > 0
+                  ? `${regrindJourney.summary.prToPoOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hr`
+                  : `${regrindJourney.summary.prToPoOrderCount} draft tunggu No. PO`,
+              icon: FileText,
+              accent: 'border-l-slate-500 text-slate-700 dark:text-slate-300',
+              isAlert: regrindJourney.summary.prToPoOverdueCount > 0,
+              onClick: () => onNavigate('orders', undefined, undefined, 'OPEN'),
+            },
+            {
+              step: '3',
+              title: 'EXIM / Bea Cukai',
+              place: `SOP #8–10 · Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hr`,
+              value: regrindJourney.summary.eximBcUnitCount,
+              unitLabel: `unit (${regrindJourney.summary.eximBcOrderCount} ord)`,
+              metaLine: `Ajukan: ${regrindJourney.summary.eximBcEarliestDate || '—'} · ${
+                regrindJourney.summary.eximBcMaxAgeDays !== null
+                  ? `${regrindJourney.summary.eximBcMaxAgeDays} hr`
+                  : '—'
+              }`,
+              sub:
+                regrindJourney.summary.eximBcOverdueCount > 0
+                  ? `${regrindJourney.summary.eximBcOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hr`
+                  : `${regrindJourney.summary.eximBcOrderCount} order proses BC`,
+              icon: FileCheck2,
+              accent: 'border-l-indigo-500 text-indigo-600 dark:text-indigo-400',
+              isAlert: regrindJourney.summary.eximBcOverdueCount > 0,
+              onClick: () => onNavigate('orders', undefined, undefined, 'OPEN'),
+            },
+            {
+              step: '4',
+              title: 'Jadwal & Pickup',
+              place: `SOP #11–17 · Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hr`,
+              value: regrindJourney.summary.pickupUnitCount,
+              unitLabel: `unit (${regrindJourney.summary.pickupOrderCount} ord)`,
+              metaLine: `Tgl: ${regrindJourney.summary.pickupEarliestDate || '—'} · ${
+                regrindJourney.summary.pickupMaxAgeDays !== null
+                  ? `${regrindJourney.summary.pickupMaxAgeDays} hr`
+                  : '—'
+              }`,
+              sub:
+                regrindJourney.summary.pickupOverdueCount > 0
+                  ? `${regrindJourney.summary.pickupOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hr`
+                  : `${regrindJourney.summary.pickupOrderCount} siap keluar RDI`,
+              icon: ClipboardCheck,
+              accent: 'border-l-violet-500 text-violet-600 dark:text-violet-400',
+              isAlert: regrindJourney.summary.pickupOverdueCount > 0,
+              onClick: () => onNavigate('orders', undefined, undefined, 'OPEN'),
+            },
+            {
+              step: '5',
+              title: 'Asah di Vendor',
+              place: `SOP #18–20 · SLA / ${SOP_STAGE_LEAD_DAYS.VENDOR_PROCESS} hr`,
+              value: regrindJourney.summary.diasahVendorCount,
+              unitLabel: `unit (${regrindJourney.summary.openVendorOrdersCount} ord)`,
+              metaLine: `Kirim: ${regrindJourney.summary.vendorEarliestDate || '—'} · ${
+                regrindJourney.summary.vendorMaxAgeDays !== null
+                  ? `${regrindJourney.summary.vendorMaxAgeDays} hr`
+                  : '—'
+              }`,
+              sub:
+                regrindJourney.summary.vendorOverdueCount > 0
+                  ? `${regrindJourney.summary.vendorOverdueCount} unit lewat SLA${
+                      regrindJourney.summary.discrepancyOrderCount > 0
+                        ? ` · ${regrindJourney.summary.discrepancyOrderCount} disc`
+                        : ''
+                    }`
+                  : `${regrindJourney.summary.openVendorOrdersCount} order aktif${
+                      regrindJourney.summary.partialOrderCount > 0
+                        ? ` (${regrindJourney.summary.partialOrderCount} parsial)`
+                        : ''
+                    }`,
+              icon: Truck,
+              accent: 'border-l-blue-600 text-blue-600 dark:text-cyan-400',
+              isAlert: regrindJourney.summary.vendorOverdueCount > 0 || regrindJourney.summary.discrepancyOrderCount > 0,
+              onClick: () => onNavigate('units', undefined, 'DIASAH'),
+            },
+            {
+              step: '6',
+              title: 'Kembali PT → Siap',
+              place: 'SOP #21–23 · Std 90 mnt',
+              value:
+                regrindJourney.summary.returnedUnitCount > 0
+                  ? regrindJourney.summary.returnedUnitCount
+                  : regrindJourney.summary.completedOrderCount,
+              unitLabel: regrindJourney.summary.returnedUnitCount > 0 ? 'unit' : 'order',
+              metaLine: `Terakhir: ${regrindJourney.summary.returnedLatestDate || '—'} · ${
+                regrindJourney.summary.avgTotalCycleDays !== null
+                  ? `${regrindJourney.summary.avgTotalCycleDays} hr siklus`
+                  : regrindJourney.summary.avgLeadTimeDays !== null
+                  ? `${regrindJourney.summary.avgLeadTimeDays} hr vendor`
+                  : '—'
+              }`,
+              sub:
+                regrindJourney.summary.returnedUnitCount > 0
+                  ? `${regrindJourney.summary.returnedReadyCount} siap · ${regrindJourney.summary.returnedCheckCount} QC · ${regrindJourney.summary.completedOrderCount} order`
+                  : `${regrindJourney.summary.completedOrderCount} order SELESAI`,
+              icon: PackageCheck,
+              accent: 'border-l-emerald-500 text-emerald-600 dark:text-emerald-400',
+              isAlert: regrindJourney.summary.returnedCheckCount > 0,
+              onClick: () => onNavigate('orders'),
+            },
+          ].map((st, idx) => {
+            const StepIcon = st.icon;
+            return (
+              <div key={st.step} className="relative flex items-stretch">
+                <button
+                  type="button"
+                  onClick={st.onClick}
+                  className={`w-full text-left rounded-xl border border-slate-200 dark:border-[#1E2D45] border-l-4 ${st.accent.split(' ')[0]} bg-slate-50/70 dark:bg-[#0B1220] hover:bg-white dark:hover:bg-[#16233A] p-3 transition-colors cursor-pointer`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Tahap {st.step}
+                    </span>
+                    <StepIcon className={`h-3.5 w-3.5 shrink-0 ${st.accent.split(' ').slice(1).join(' ')}`} />
+                  </div>
+                  <div className="mt-1 font-display text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {st.title}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                    {st.place}
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
+                    <span className={`font-display text-lg font-extrabold tabular-nums ${st.accent.split(' ').slice(1).join(' ')}`}>
+                      {st.value.toLocaleString('id-ID')}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      {st.unitLabel}
+                    </span>
+                  </div>
+                  <div
+                    className={`mt-1 font-mono text-[10px] truncate ${
+                      st.isAlert
+                        ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                    title={st.metaLine}
+                  >
+                    {st.metaLine}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 truncate" title={st.sub}>
+                    {st.sub}
+                  </div>
+                </button>
+                {idx < 5 && (
+                  <ChevronRight
+                    className="hidden xl:block h-4 w-4 text-slate-300 dark:text-slate-600 absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Live Trace List: Active vs Returned to PT */}
+        <div className="rounded-xl border border-slate-200/80 dark:border-[#1E2D45] overflow-hidden">
+          {journeyTab === 'active' ? (
+            regrindJourney.activeItems.length === 0 ? (
+              <div className="px-4 py-6 text-center text-xs text-slate-400 bg-white dark:bg-[#111B2E]">
+                Tidak ada unit atau order yang sedang dalam antrean pengasahan saat ini.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+                {regrindJourney.activeItems.slice(0, 6).map((item) => {
+                  const linkedOrder = item.orderId ? orderMap[item.orderId] : undefined;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (linkedOrder) {
+                          setJourneyOrder(linkedOrder);
+                        } else {
+                          onNavigate(item.navPage, item.navUnitId, item.navStatusFilter);
+                        }
+                      }}
+                      className="w-full px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${
+                            item.stageStep === 1
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                              : item.stageStep === 2
+                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                              : item.stageStep === 3
+                              ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
+                              : item.stageStep === 5
+                              ? 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                              : 'border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-cyan-400'
+                          }`}
+                        >
+                          {item.stageLabel}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {item.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {item.subtitle}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] sm:text-right">
+                        <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                          {item.qtyText}
+                        </span>
+                        <span className="text-slate-400">{item.date || '—'}</span>
+                        <span
+                          className={`font-bold tabular-nums ${
+                            item.isOverdue
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          {item.overdueLabel || (item.ageDays !== null ? `${item.ageDays} hr` : '—')}
+                        </span>
+                        {linkedOrder && (
+                          <span className="text-[10px] font-semibold text-blue-600 dark:text-cyan-400 hidden md:inline">
+                            Diagram →
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          ) : regrindJourney.returnedItems.length === 0 ? (
+            <div className="px-4 py-6 text-center text-xs text-slate-400 bg-white dark:bg-[#111B2E]">
+              Belum ada riwayat unit kembali dari vendor (`SELESAI DIASAH`) atau order `SELESAI` yang tercatat.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+              {regrindJourney.returnedItems.slice(0, 6).map((item) => {
+                const linkedOrder = item.orderId ? orderMap[item.orderId] : undefined;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (linkedOrder) {
+                        setJourneyOrder(linkedOrder);
+                      } else {
+                        onNavigate(item.navPage, item.navUnitId);
+                      }
+                    }}
+                    className="w-full px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {item.subtitle}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0 font-mono text-[11px]">
+                      <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                        {item.qtyText}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {item.tumpulDate
+                          ? `Tumpul ${item.tumpulDate} → PT ${item.returnDate}`
+                          : item.sentDate
+                          ? `Kirim ${item.sentDate} → PT ${item.returnDate}`
+                          : `Kembali PT ${item.returnDate}`}
+                      </span>
+                      {(item.leadTimeDays !== null || item.totalCycleDays !== null) && (
+                        <span className="text-slate-700 dark:text-slate-200 font-semibold tabular-nums">
+                          (
+                          {item.leadTimeDays !== null ? `${item.leadTimeDays} hr vendor` : ''}
+                          {item.leadTimeDays !== null && item.totalCycleDays !== null ? ' · ' : ''}
+                          {item.totalCycleDays !== null ? `${item.totalCycleDays} hr siklus` : ''}
+                          )
+                        </span>
+                      )}
+                      <span
+                        className={`font-bold ${
+                          item.outcomeTone === 'ready' || item.outcomeTone === 'done'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : item.outcomeTone === 'check'
+                            ? 'text-orange-600 dark:text-orange-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {item.outcomeLabel}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Middle 3-Column Analytics Row */}
@@ -1595,6 +2036,20 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       <footer className="pt-1 text-center text-[11px] text-slate-400 dark:text-slate-500">
         Sinkron terakhir {lastSyncedAt || '—'} · Cutover {settings.cutoverDate} · Sumber: Cloud Firestore BladeTrack
       </footer>
+
+      {journeyOrder && (
+        <OrderJourneyModal
+          order={journeyOrder}
+          units={toolUnits}
+          toolTypeMap={toolTypeMap}
+          logs={recentLogs}
+          vendorMap={vendorMap}
+          settings={settings}
+          onClose={() => setJourneyOrder(null)}
+          onOpenOrderPage={() => onNavigate('orders')}
+          onInspectUnit={(uid) => onNavigate('scan', uid)}
+        />
+      )}
     </div>
   );
 };

@@ -529,6 +529,11 @@ describe('Collection: regrindOrders (10 Roles & Qty/Status Invariants)', () => {
       // Valid invariant update (unitIdsSent.length === qtySent) allowed only for OPERATOR_ROLES
       await (isOp ? assertSucceeds : assertFails)(
         db.doc('regrindOrders/ORD-001').update({
+          noPo: `PO-${role}`,
+          tglPo: '2026-12-05',
+          tglAjukanBc: '2026-12-05',
+          tglJadwalPickup: '2026-12-06',
+          unitIdsPlanned: ['SB-001'],
           notes: `Op note ${role}`,
           unitIdsSent: ['SB-001'],
           qtySent: 1,
@@ -548,6 +553,7 @@ describe('Collection: regrindOrders (10 Roles & Qty/Status Invariants)', () => {
 
       await (isSpvRole ? assertSucceeds : assertFails)(
         db.doc('regrindOrders/ORD-DONE').update({
+          tglVendorSelesai: '2026-12-04',
           notes: `SPV post-close ${role}`,
           updatedAt: '2026-12-05T03:10:00.000Z',
         })
