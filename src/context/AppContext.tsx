@@ -51,6 +51,8 @@ interface AppContextValue {
   authReady: boolean;
   fbUser: User | null;
   profile: UserProfile | null;
+  authError: string | null;
+  clearAuthError: () => void;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   updateProfileDisplayName: (newName: string) => Promise<void>;
@@ -89,6 +91,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authReady, setAuthReady] = useState(false);
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [firestoreOffline, setFirestoreOffline] = useState(false);
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -276,14 +279,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [authReady, fbUser, profile?.active, profile?.role, refreshAll]);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
   const loginWithGoogle = useCallback(async () => {
+    setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Login gagal.';
-      if (!msg.includes('popup-closed-by-user')) {
-        notify(`Gagal masuk: ${msg}`, 'error');
+      const code = (err as { code?: string })?.code || '';
+      const rawMsg = err instanceof Error ? err.message : 'Login gagal.';
+      if (code === 'auth/popup-closed-by-user' || rawMsg.includes('popup-closed-by-user')) {
+        return;
       }
+      let friendly = `Gagal masuk: ${rawMsg}`;
+      if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
+        friendly = 'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu coba lagi.';
+      } else if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
+        friendly = 'Domain aplikasi belum terdaftar di Firebase Authentication (Authorized Domains).';
+      } else if (code === 'auth/network-request-failed') {
+        friendly = 'Koneksi jaringan bermasalah saat menghubungi Google Sign-In. Coba lagi.';
+      }
+      setAuthError(friendly);
+      notify(friendly, 'error');
     }
   }, [notify]);
 
@@ -336,6 +353,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     authReady,
     fbUser,
     profile,
+    authError,
+    clearAuthError,
     loginWithGoogle,
     logout,
     updateProfileDisplayName,

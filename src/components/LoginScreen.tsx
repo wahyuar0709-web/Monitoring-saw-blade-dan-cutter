@@ -6,7 +6,7 @@ import { PWAInstallButton } from './PWAControls';
 const ICON_SRC = `${import.meta.env.BASE_URL || '/'}icon.svg`;
 
 export const LoginScreen: React.FC = () => {
-  const { fbUser, profile, loginWithGoogle, logout } = useApp();
+  const { fbUser, profile, authError, clearAuthError, loginWithGoogle, logout } = useApp();
   const [busy, setBusy] = useState(false);
 
   const handleLogin = async () => {
@@ -85,6 +85,22 @@ export const LoginScreen: React.FC = () => {
               </p>
 
               <div className="mt-6 border-t border-slate-200 dark:border-[#1E2D45] pt-6">
+                {authError && (
+                  <div
+                    role="alert"
+                    className="mb-4 flex items-start justify-between gap-2 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200"
+                  >
+                    <span>{authError}</span>
+                    <button
+                      type="button"
+                      onClick={clearAuthError}
+                      className="text-rose-500 hover:text-rose-700 dark:hover:text-rose-100 font-bold shrink-0 cursor-pointer"
+                      aria-label="Tutup pesan error"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   disabled={busy}
