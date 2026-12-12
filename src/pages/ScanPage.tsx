@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserQRCodeReader, type IScannerControls } from '@zxing/browser';
 import {
   AlertCircle,
+  ArrowRight,
   ArrowRightLeft,
   Camera,
   CameraOff,
@@ -12,13 +13,13 @@ import {
   ShieldCheck,
   WifiOff,
 } from 'lucide-react';
+import { Modal } from '../components/Modal';
 import {
   StockOpnamePanel,
   type OpnameScanEntry,
   type OpnameScope,
 } from '../components/StockOpnamePanel';
 import { useApp } from '../context/AppContext';
-import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { formatUserError } from '../lib/errors';
 import { saveOfflineDraft } from '../lib/offlineQueue';
@@ -102,9 +103,9 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   const [receiptOutcome, setReceiptOutcome] = useState<'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP'>('SIAP PAKAI');
   const [isMissingScrap, setIsMissingScrap] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [intentTxId, setIntentTxId] = useState<string>(() => makeId('TRX'));
-  useEscapeKey(confirmOpen && !submitting, () => setConfirmOpen(false));
   const [lastResult, setLastResult] = useState<{
     mode: 'COMMITTED' | 'PENDING_APPROVAL' | 'OFFLINE_QUEUED';
     id: string;
@@ -137,6 +138,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     setLookupError(null);
     setRedirectNotice(null);
     setLastResult(null);
+    setFormError(null);
     setActivity('');
     setConfirmOpen(false);
     setSearching(true);
@@ -439,9 +441,11 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     e.preventDefault();
     const err = validateBeforeConfirm();
     if (err) {
+      setFormError(err);
       notify(err, 'warning');
       return;
     }
+    setFormError(null);
     setConfirmOpen(true);
   };
 
@@ -558,35 +562,43 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Scan QR & Transaksi Alat
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             {scanMode === 'OPNAME'
               ? 'Mode Stock Opname: pindai QR beruntun untuk mencocokkan fisik rak gudang dengan status sistem.'
               : 'Pindai QR Unit_ID atau masukkan kode manual. Hanya aktivitas yang sah untuk status terkini yang ditampilkan.'}
           </p>
         </div>
-        <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs self-start">
+        <div
+          role="tablist"
+          aria-label="Mode Pemindaian"
+          className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1 shadow-2xs self-start"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={scanMode === 'TRANSACTION'}
             onClick={() => setScanMode('TRANSACTION')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+            className={`exec-touch inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
               scanMode === 'TRANSACTION'
-                ? 'bg-slate-900 dark:bg-[#1E2D45] text-white dark:text-cyan-300 shadow-2xs'
-                : 'text-slate-500'
+                ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-2xs'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            <QrCode className="h-3.5 w-3.5" />
+            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
             Transaksi Alat
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={scanMode === 'OPNAME'}
             onClick={() => setScanMode('OPNAME')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
+            className={`exec-touch inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
               scanMode === 'OPNAME'
-                ? 'bg-slate-900 dark:bg-[#1E2D45] text-white dark:text-cyan-300 shadow-2xs'
-                : 'text-slate-500'
+                ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-2xs'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            <ClipboardCheck className="h-3.5 w-3.5" />
+            <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
             Stock Opname{opnameEntries.length > 0 ? ` (${opnameEntries.length})` : ''}
           </button>
         </div>
@@ -604,18 +616,18 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-500/20 cursor-pointer"
+                  className="exec-touch inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-500/20 cursor-pointer"
                 >
-                  <CameraOff className="h-3.5 w-3.5" />
+                  <CameraOff className="h-3.5 w-3.5" aria-hidden="true" />
                   Hentikan
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => startCamera()}
-                  className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                  className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3 py-1.5 text-xs font-semibold cursor-pointer"
                 >
-                  <Camera className="h-3.5 w-3.5" />
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
                   Aktifkan Kamera
                 </button>
               )}
@@ -629,10 +641,10 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 playsInline
               />
               {!cameraActive && (
-                <div className="text-center p-6 text-slate-400">
-                  <QrCode className="h-10 w-10 mx-auto mb-2 opacity-60" />
-                  <p className="text-xs">Kamera belum aktif.</p>
-                  <p className="text-[11px] text-slate-500 mt-1">
+                <div className="text-center p-6 text-slate-300">
+                  <QrCode className="h-10 w-10 mx-auto mb-2 opacity-75" aria-hidden="true" />
+                  <p className="text-xs font-medium">Kamera belum aktif.</p>
+                  <p className="text-xs text-slate-400 mt-1">
                     Arahkan label QR Unit_ID di pencahayaan cukup atau gunakan input manual di bawah.
                   </p>
                 </div>
@@ -646,16 +658,20 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
             {devices.length > 1 && cameraActive && (
               <div className="mt-3">
-                <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                <label
+                  htmlFor="scan-camera-select"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
                   Pilih Kamera
                 </label>
                 <select
+                  id="scan-camera-select"
                   value={selectedDeviceId}
                   onChange={(e) => {
                     setSelectedDeviceId(e.target.value);
                     startCamera(e.target.value);
                   }}
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
                 >
                   {devices.map((d, idx) => (
                     <option key={d.deviceId} value={d.deviceId}>
@@ -667,8 +683,8 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             )}
 
             {cameraError && (
-              <p className="mt-3 flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <p role="alert" className="mt-3 flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{cameraError}</span>
               </p>
             )}
@@ -676,7 +692,10 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
           {/* Manual Fallback */}
           <div className="exec-card bg-white dark:bg-[#111B2E] p-4">
-            <label className="block font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
+            <label
+              htmlFor="scan-manual-input"
+              className="block font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2"
+            >
               Cari Manual Unit_ID / Ukuran / Ident Nr
             </label>
             <form
@@ -691,6 +710,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               className="flex gap-2"
             >
               <input
+                id="scan-manual-input"
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -699,14 +719,14 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                     ? 'Scan barcode / ketik Unit_ID lalu Enter...'
                     : 'Contoh: 300x3.2 atau AKE-SB-01-001'
                 }
-                className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
               />
               <button
                 type="submit"
                 disabled={searching}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-[#1E2D45] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
+                className="exec-touch inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-[#1E2D45] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
               >
-                <Search className="h-3.5 w-3.5" />
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
                 {scanMode === 'OPNAME' ? 'Catat' : 'Cari'}
               </button>
             </form>
@@ -726,19 +746,19 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           void loadUnit(s.unitId);
                         }
                       }}
-                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                      className="exec-touch w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
                     >
                       <div className="min-w-0">
                         <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {s.unitId}
                         </div>
                         {sp && (
-                          <div className="font-mono text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                          <div className="font-mono text-xs text-slate-600 dark:text-slate-300 truncate">
                             {sp}
                           </div>
                         )}
                       </div>
-                      <span className={`font-mono text-[11px] shrink-0 ${STATUS_META[s.currentStatus].textClass}`}>
+                      <span className={`font-mono text-xs shrink-0 ${STATUS_META[s.currentStatus].textClass}`}>
                         {s.currentStatus}
                       </span>
                     </button>
@@ -748,7 +768,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             )}
 
             {lookupError && (
-              <p className="mt-3 text-xs text-red-600 dark:text-red-400">{lookupError}</p>
+              <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">{lookupError}</p>
             )}
           </div>
         </div>
@@ -808,9 +828,10 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                       : 'movements'
                   )
                 }
-                className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                className="exec-touch inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
               >
-                Lihat →
+                <span>Lihat</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -867,39 +888,42 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                   <div className={`font-mono text-sm font-semibold ${STATUS_META[unit.currentStatus].textClass}`}>
                     {unit.currentStatus}
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                  <div className="text-xs text-slate-600 dark:text-slate-400 font-mono">
                     Lokasi: {unit.currentLocation}
                     {unit.currentMachineId ? ` · ${unit.currentMachineId}` : ''}
                     {unit.currentVendorId ? ` · ${unit.currentVendorId}` : ''}
                   </div>
-                  <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  <div className="mt-1 text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                     Regrind {unit.regrindCount}/{spec?.maxRegrind ?? 4} · Rak {spec?.defaultRack || '—'}
                   </div>
                 </div>
               </div>
 
               {unit.regrindCount >= (spec?.maxRegrind ?? 4) && unit.currentStatus !== 'SCRAP' && (
-                <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
+                <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
                   Peringatan: Jumlah asah ({unit.regrindCount}) telah mencapai batas{' '}
                   <strong>Max_Regrind ({spec?.maxRegrind ?? 4})</strong>. Evaluasi kelayakan / scrap.
                 </div>
               )}
 
               {!hasOperatePerm ? (
-                <div className="text-xs text-slate-500 dark:text-slate-400 py-4">
+                <div className="text-xs text-slate-600 dark:text-slate-400 py-4">
                   Peran Anda bersifat baca saja (read-only). Tidak dapat mencatat transaksi.
                 </div>
               ) : validActivities.length === 0 ? (
-                <div className="text-xs text-red-500 py-4">
+                <div className="text-xs text-red-700 dark:text-red-400 py-4">
                   Unit ini berstatus <strong>{unit.currentStatus}</strong> (terminal) dan tidak dapat
                   dijalankan aktivitas lagi.
                 </div>
               ) : (
                 <form onSubmit={handleOpenConfirm} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  <div role="group" aria-labelledby="scan-activity-label">
+                    <span
+                      id="scan-activity-label"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2"
+                    >
                       1. Pilih Aktivitas Resmi yang Valid
-                    </label>
+                    </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {validActivities.map((act) => {
                         const r = ACTIVITY_RULES[act];
@@ -908,18 +932,20 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           <button
                             key={act}
                             type="button"
+                            aria-pressed={selected}
                             onClick={() => {
                               setActivity(act);
+                              setFormError(null);
                               setIntentTxId(makeId('TRX'));
                             }}
-                            className={`rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                            className={`exec-touch rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                               selected
-                                ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-blue-700 dark:text-cyan-300'
-                                : 'border-slate-200 dark:border-[#1E2D45] hover:border-slate-400 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200'
+                                ? 'border-blue-600 bg-blue-500/10 dark:bg-cyan-500/10 text-blue-800 dark:text-cyan-300'
+                                : 'border-slate-200 dark:border-[#1E2D45] hover:border-slate-400 dark:hover:border-slate-600 text-slate-800 dark:text-slate-200'
                             }`}
                           >
                             <div className="text-xs font-semibold">{act}</div>
-                            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                               → {r.toStatus} ({r.toLocation})
                             </div>
                           </button>
@@ -932,23 +958,34 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                     <div className="space-y-3 border-t border-slate-200 dark:border-[#1E2D45] pt-4">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                          <label
+                            htmlFor="scan-event-date"
+                            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                          >
                             Tanggal Transaksi
                           </label>
                           <input
+                            id="scan-event-date"
                             type="date"
                             required
                             value={eventDate}
-                            onChange={(e) => setEventDate(e.target.value)}
+                            onChange={(e) => {
+                              setEventDate(e.target.value);
+                              setFormError(null);
+                            }}
                             className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                          <label
+                            htmlFor="scan-counter"
+                            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                          >
                             Counter / Pemakaian (opsional)
                           </label>
                           <input
+                            id="scan-counter"
                             type="text"
                             value={counter}
                             onChange={(e) => setCounter(e.target.value)}
@@ -960,18 +997,26 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
                       {activeRule.needMachine && (
                         <div>
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                          <label
+                            htmlFor="scan-machine-id"
+                            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                          >
                             Mesin Tujuan *{' '}
                             {compatibleMachineIds.size > 0 && (
-                              <span className="text-emerald-500">
+                              <span className="text-emerald-700 dark:text-emerald-400">
                                 ({compatibleMachineIds.size} mesin kompatibel dipetakan)
                               </span>
                             )}
                           </label>
                           <select
+                            id="scan-machine-id"
                             required
+                            aria-invalid={Boolean(formError && !machineId)}
                             value={machineId}
-                            onChange={(e) => setMachineId(e.target.value)}
+                            onChange={(e) => {
+                              setMachineId(e.target.value);
+                              setFormError(null);
+                            }}
                             className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
                           >
                             <option value="">— Pilih Mesin —</option>
@@ -985,7 +1030,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                               .map((m) => (
                                 <option key={m.machineId} value={m.machineId}>
                                   {m.machineId} — {m.machineName}
-                                  {compatibleMachineIds.has(m.machineId) ? ' ✓ Kompatibel' : ' (belum dipetakan)'}
+                                  {compatibleMachineIds.has(m.machineId) ? ' (Kompatibel)' : ' (belum dipetakan)'}
                                 </option>
                               ))}
                           </select>
@@ -994,15 +1039,21 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
                       {activeRule.needVendor && (
                         <div>
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                          <label
+                            htmlFor="scan-vendor-id"
+                            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                          >
                             Vendor Pengasahan *
                           </label>
                           <select
+                            id="scan-vendor-id"
                             required
+                            aria-invalid={Boolean(formError && !vendorId)}
                             value={vendorId}
                             onChange={(e) => {
                               const nextVendor = e.target.value;
                               setVendorId(nextVendor);
+                              setFormError(null);
                               if (orderId) {
                                 const ord = regrindOrders.find((o) => o.orderId === orderId);
                                 if (ord && ord.vendorId !== nextVendor) setOrderId('');
@@ -1023,10 +1074,13 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                       {activeRule.needOrder && (
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <label className="text-xs text-slate-500 dark:text-slate-400">
+                            <label
+                              htmlFor="scan-order-id"
+                              className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                            >
                               Order_ID Pengasahan *
                               {activity === 'KIRIM KE VENDOR ASAH' && vendorId && (
-                                <span className="ml-1 text-blue-600 dark:text-cyan-400">
+                                <span className="ml-1 text-blue-700 dark:text-cyan-400">
                                   (khusus {vendorId})
                                 </span>
                               )}
@@ -1034,17 +1088,20 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                             <button
                               type="button"
                               onClick={() => onNavigate('orders')}
-                              className="text-[11px] text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
+                              className="text-xs text-blue-700 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                             >
                               + Buat Order Baru
                             </button>
                           </div>
                           <select
+                            id="scan-order-id"
                             required
+                            aria-invalid={Boolean(formError && !orderId)}
                             value={orderId}
                             onChange={(e) => {
                               const nextOrd = e.target.value;
                               setOrderId(nextOrd);
+                              setFormError(null);
                               if (activity === 'KIRIM KE VENDOR ASAH' && nextOrd && !vendorId) {
                                 const found = regrindOrders.find((o) => o.orderId === nextOrd);
                                 if (found) setVendorId(found.vendorId);
@@ -1064,7 +1121,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                                   (o.unitIdsSent || []).includes(unit.unitId));
                               return (
                                 <option key={o.orderId} value={o.orderId}>
-                                  {isUnitOrder ? '★ ' : ''}
+                                  {isUnitOrder ? '[Order Unit] ' : ''}
                                   {o.orderId} · {o.vendorId} ({o.status} · {o.qtyReceived}/{o.qtySent})
                                 </option>
                               );
@@ -1074,11 +1131,14 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                       )}
 
                       {activity === 'SELESAI DIASAH' && (
-                        <div>
-                          <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                        <div role="group" aria-labelledby="scan-receipt-label">
+                          <span
+                            id="scan-receipt-label"
+                            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                          >
                             Hasil Pemeriksaan Kedatangan *
-                          </label>
-                          <div className="grid grid-cols-3 gap-2">
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {(
                               [
                                 { val: 'SIAP PAKAI', label: 'Layak (Regrind +1)' },
@@ -1089,11 +1149,12 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                               <button
                                 key={opt.val}
                                 type="button"
+                                aria-pressed={receiptOutcome === opt.val}
                                 onClick={() => setReceiptOutcome(opt.val)}
-                                className={`rounded-md border px-2.5 py-2 text-xs font-medium cursor-pointer ${
+                                className={`exec-touch rounded-md border px-2.5 py-2 text-xs font-medium cursor-pointer ${
                                   receiptOutcome === opt.val
-                                    ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10 text-blue-700 dark:text-cyan-300'
-                                    : 'border-slate-200 dark:border-[#1E2D45] text-slate-600 dark:text-slate-300'
+                                    ? 'border-blue-600 bg-blue-500/10 dark:bg-cyan-500/10 text-blue-800 dark:text-cyan-300'
+                                    : 'border-slate-200 dark:border-[#1E2D45] text-slate-700 dark:text-slate-300'
                                 }`}
                               >
                                 {opt.label}
@@ -1104,26 +1165,38 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                       )}
 
                       {activity === 'SCRAP / RUSAK' && (
-                        <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <label
+                          htmlFor="scan-missing-scrap"
+                          className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
+                        >
                           <input
+                            id="scan-missing-scrap"
                             type="checkbox"
                             checked={isMissingScrap}
                             onChange={(e) => setIsMissingScrap(e.target.checked)}
-                            className="rounded border-slate-400 accent-blue-600"
+                            className="h-4 w-4 rounded border-slate-400 accent-blue-600"
                           />
                           Tandai sebagai <strong>HILANG / TIDAK KEMBALI</strong> (sertakan nomor BA di keterangan)
                         </label>
                       )}
 
                       <div>
-                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                        <label
+                          htmlFor="scan-remark"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
                           Keterangan / Remark{' '}
                           {activity === 'SCRAP / RUSAK' || activity === 'KARAT' ? '*' : '(opsional)'}
                         </label>
                         <textarea
+                          id="scan-remark"
                           rows={2}
+                          aria-invalid={Boolean(formError && !remark.trim() && (activity === 'SCRAP / RUSAK' || activity === 'KARAT'))}
                           value={remark}
-                          onChange={(e) => setRemark(e.target.value)}
+                          onChange={(e) => {
+                            setRemark(e.target.value);
+                            setFormError(null);
+                          }}
                           placeholder={
                             activity === 'SCRAP / RUSAK'
                               ? 'Alasan kerusakan / hilang & nomor berita acara...'
@@ -1134,8 +1207,8 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                       </div>
 
                       {willNeedApproval && (
-                        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-300">
-                          <ShieldCheck className="h-4 w-4 shrink-0" />
+                        <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>
                             Mode Approval SPV aktif — transaksi ini akan masuk antrean persetujuan Warehouse SPV sebelum mengubah stok resmi.
                           </span>
@@ -1144,7 +1217,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
 
                       {!isOnline && (
                         <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-                          <WifiOff className="h-4 w-4 shrink-0" />
+                          <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>
                             {settings.enableOfflineQueue
                               ? 'Sedang offline — transaksi akan disimpan sebagai PENDING_SYNC dan divalidasi saat online.'
@@ -1153,18 +1226,32 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                         </div>
                       )}
 
+                      {formError && (
+                        <div
+                          id="scan-form-error"
+                          role="alert"
+                          className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+                        >
+                          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{formError}</span>
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-end gap-2 pt-2">
                         <button
                           type="button"
-                          onClick={() => setActivity('')}
-                          className="rounded-md border border-slate-300 dark:border-[#1E2D45] px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                          onClick={() => {
+                            setActivity('');
+                            setFormError(null);
+                          }}
+                          className="exec-touch exec-btn-secondary rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
                         >
                           Batal
                         </button>
                         <button
                           type="submit"
                           disabled={submitting}
-                          className="rounded-xl exec-btn-primary px-5 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                          className="exec-touch rounded-xl exec-btn-primary px-5 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
                         >
                           Tinjau & Konfirmasi
                         </button>
@@ -1181,101 +1268,94 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
       </div>
 
       {/* Confirmation Modal */}
-      {confirmOpen && unit && activity && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !submitting && setConfirmOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6"
-          >
-            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-              Konfirmasi Transaksi
-            </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Movement Log bersifat append-only (tidak dapat dihapus operator). Pastikan detail benar.
-            </p>
-
-            <dl className="mt-4 space-y-2 border-y border-slate-200 dark:border-[#1E2D45] py-3 text-xs">
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-500 shrink-0">Unit_ID</dt>
-                <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 text-right">{unit.unitId}</dd>
-              </div>
-              {spec?.specification && (
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500 shrink-0">Spesifikasi</dt>
-                  <dd className="font-mono font-semibold text-blue-700 dark:text-cyan-300 text-right">
-                    {spec.specification}
-                  </dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-500 shrink-0">Aktivitas</dt>
-                <dd className="font-semibold text-blue-700 dark:text-cyan-300 text-right">{activity}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Perubahan Status</dt>
-                <dd className="font-mono text-slate-900 dark:text-slate-100">
-                  {unit.currentStatus} →{' '}
-                  {activity === 'SELESAI DIASAH' ? receiptOutcome : ACTIVITY_RULES[activity].toStatus}
-                </dd>
-              </div>
-              {machineId && (
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Mesin</dt>
-                  <dd className="font-mono">{machineId}</dd>
-                </div>
-              )}
-              {vendorId && (
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Vendor</dt>
-                  <dd className="font-mono">{vendorId}</dd>
-                </div>
-              )}
-              {orderId && (
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Order_ID</dt>
-                  <dd className="font-mono">{orderId}</dd>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Tanggal / PIC</dt>
-                <dd className="font-mono">
-                  {eventDate} · {profile?.displayName}
-                </dd>
-              </div>
-            </dl>
-
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setConfirmOpen(false)}
-                className="rounded-md border border-slate-300 dark:border-[#1E2D45] px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer"
-              >
-                Kembali
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleCommit}
-                className="rounded-xl exec-btn-primary px-5 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
-              >
-                {submitting
-                  ? 'Memproses...'
-                  : !isOnline
-                  ? 'Simpan ke Antrean Offline'
-                  : willNeedApproval
-                  ? 'Ajukan Approval SPV'
-                  : 'Simpan Transaksi'}
-              </button>
+      <Modal
+        open={Boolean(confirmOpen && unit && activity)}
+        onClose={() => setConfirmOpen(false)}
+        closeDisabled={submitting}
+        size="md"
+        title="Konfirmasi Transaksi"
+        subtitle="Movement Log bersifat append-only (tidak dapat dihapus operator). Pastikan detail benar."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setConfirmOpen(false)}
+              className="exec-touch exec-btn-secondary rounded-xl px-4 py-2 text-xs font-medium cursor-pointer disabled:opacity-50"
+            >
+              Kembali
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleCommit}
+              className="exec-touch rounded-xl exec-btn-primary px-5 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              {submitting
+                ? 'Memproses...'
+                : !isOnline
+                ? 'Simpan ke Antrean Offline'
+                : willNeedApproval
+                ? 'Ajukan Approval SPV'
+                : 'Simpan Transaksi'}
+            </button>
+          </>
+        }
+      >
+        {unit && activity && (
+          <dl className="space-y-2.5 text-xs">
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Unit_ID</dt>
+              <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 text-right">
+                {unit.unitId}
+              </dd>
             </div>
-          </div>
-        </div>
-      )}
+            {spec?.specification && (
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-600 dark:text-slate-400 shrink-0">Spesifikasi</dt>
+                <dd className="font-mono font-semibold text-blue-700 dark:text-cyan-300 text-right">
+                  {spec.specification}
+                </dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Aktivitas</dt>
+              <dd className="font-semibold text-blue-700 dark:text-cyan-300 text-right">{activity}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Perubahan Status</dt>
+              <dd className="font-mono text-slate-900 dark:text-slate-100 text-right">
+                {unit.currentStatus} →{' '}
+                {activity === 'SELESAI DIASAH' ? receiptOutcome : ACTIVITY_RULES[activity].toStatus}
+              </dd>
+            </div>
+            {machineId && (
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-600 dark:text-slate-400 shrink-0">Mesin</dt>
+                <dd className="font-mono text-right">{machineId}</dd>
+              </div>
+            )}
+            {vendorId && (
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-600 dark:text-slate-400 shrink-0">Vendor</dt>
+                <dd className="font-mono text-right">{vendorId}</dd>
+              </div>
+            )}
+            {orderId && (
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-600 dark:text-slate-400 shrink-0">Order_ID</dt>
+                <dd className="font-mono text-right">{orderId}</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Tanggal / PIC</dt>
+              <dd className="font-mono text-right">
+                {eventDate} · {profile?.displayName}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </Modal>
     </div>
   );
 };

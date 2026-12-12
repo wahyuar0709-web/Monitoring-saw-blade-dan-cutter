@@ -17,7 +17,6 @@ import {
   Printer,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   Trophy,
   Truck,
 } from 'lucide-react';
@@ -495,10 +494,10 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         metric: `${s.ready} siap`,
         tone:
           s.level === 'KRITIS'
-            ? 'text-rose-600 dark:text-rose-400'
+            ? 'text-rose-700 dark:text-rose-400'
             : s.level === 'TIPIS'
-            ? 'text-amber-600 dark:text-amber-400'
-            : 'text-emerald-600 dark:text-emerald-400',
+            ? 'text-amber-800 dark:text-amber-300'
+            : 'text-emerald-700 dark:text-emerald-400',
         page: 'stock',
         unitId: undefined,
       })),
@@ -513,8 +512,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           id: u.unitId,
           label: u.unitId,
           sub: `${sp ? `${sp} · ` : ''}${u.toolCode} · Tunggu Asah`,
-          metric: `${u.days} hr`,
-          tone: 'text-amber-600 dark:text-amber-400',
+          metric: `${u.days} hari`,
+          tone: 'text-amber-800 dark:text-amber-300',
           page: 'scan',
           unitId: u.unitId,
           sort: u.days,
@@ -525,9 +524,9 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         return {
           id: u.unitId,
           label: u.unitId,
-          sub: `${sp ? `${sp} · ` : ''}${u.vendorId || 'Vendor'} (SLA ${u.slaDays} hr)`,
-          metric: `${u.days} hr`,
-          tone: 'text-rose-600 dark:text-rose-400',
+          sub: `${sp ? `${sp} · ` : ''}${u.vendorId || 'Vendor'} (SLA ${u.slaDays} hari)`,
+          metric: `${u.days} hari`,
+          tone: 'text-rose-700 dark:text-rose-400',
           page: 'scan',
           unitId: u.unitId,
           sort: u.days,
@@ -554,7 +553,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             label: u.unitId,
             sub: `${sp ? `${sp} · ` : ''}${u.toolCode} · ${u.currentStatus}`,
             metric: `RG ${u.regrindCount}x`,
-            tone: 'text-slate-600 dark:text-slate-300',
+            tone: 'text-slate-700 dark:text-slate-300',
             page: 'scan',
             unitId: u.unitId,
           };
@@ -577,7 +576,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         label: mid,
         sub: machineMap[mid]?.machineName || 'Mesin Produksi',
         metric: `${cnt} unit`,
-        tone: 'text-blue-600 dark:text-cyan-400',
+        tone: 'text-blue-700 dark:text-cyan-400',
         page: 'machines',
         unitId: undefined,
       }));
@@ -751,15 +750,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const barLabelColor = theme === 'dark' ? '#E2E8F0' : '#334155';
   const isEmptyDb = !loadingData && toolUnits.length === 0;
 
-  const totalRisks =
-    stockoutSkuCount +
-    counts['PERLU CEK'] +
-    pendingApprovals.length +
-    agingAlerts.waitingOverdue.length +
-    agingAlerts.vendorOverdue.length +
-    openProblems.length;
-
-  // Dynamic top priority CTA in bottom-right health card
+  // Dynamic top priority CTA in Compliance & Action Queue footer
   const primaryAction = useMemo(() => {
     if (stockoutSkuCount > 0) {
       return {
@@ -791,7 +782,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
   const PrimaryActionIcon = primaryAction.icon;
 
-  // Compliance & Action Queue rows (replaces redundant Location Donut)
+  // Compliance & Action Queue rows (consolidated)
   const actionQueueRows = [
     {
       key: 'stockout',
@@ -799,7 +790,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       count: stockoutSkuCount,
       sub: lowStockSkuCount > 0 ? `+${lowStockSkuCount} tipis` : undefined,
       icon: AlertOctagon,
-      tone: stockoutSkuCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400',
+      tone: stockoutSkuCount > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400',
       onClick: () => onNavigate('stock', undefined, undefined, stockoutSkuCount > 0 ? 'KRITIS' : 'ALL'),
     },
     {
@@ -807,7 +798,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       label: 'Karantina / Perlu Cek (ISO)',
       count: counts['PERLU CEK'],
       icon: ShieldAlert,
-      tone: counts['PERLU CEK'] > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-slate-500 dark:text-slate-400',
+      tone: counts['PERLU CEK'] > 0 ? 'text-orange-700 dark:text-orange-400' : 'text-slate-600 dark:text-slate-400',
       onClick: () => onNavigate('units', undefined, 'PERLU CEK'),
     },
     {
@@ -815,7 +806,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       label: 'Approval SPV Tertunda',
       count: pendingApprovals.length,
       icon: ClipboardCheck,
-      tone: pendingApprovals.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400',
+      tone: pendingApprovals.length > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-400',
       onClick: () => onNavigate('approvals'),
     },
     {
@@ -829,8 +820,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       icon: FileWarning,
       tone:
         complianceOrders.totalFlagged > 0
-          ? 'text-indigo-600 dark:text-cyan-400'
-          : 'text-slate-500 dark:text-slate-400',
+          ? 'text-indigo-700 dark:text-cyan-400'
+          : 'text-slate-600 dark:text-slate-400',
       onClick: () =>
         onNavigate(
           'orders',
@@ -844,7 +835,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       label: 'Problem Action Terbuka',
       count: openProblems.length,
       icon: AlertTriangle,
-      tone: openProblems.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400',
+      tone: openProblems.length > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-600 dark:text-slate-400',
       onClick: () => onNavigate('problems'),
     },
   ];
@@ -876,33 +867,45 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             OVERVIEW
           </h1>
-          <span className="text-sm text-slate-500 dark:text-slate-400">
+          <span className="text-sm text-slate-600 dark:text-slate-400">
             Control Tower Alat Potong & Kepatuhan Operasional
           </span>
         </div>
 
         <div className="no-print flex flex-wrap items-center gap-2.5">
           {/* Dropdown 1: Kategori */}
-          <label className="inline-flex flex-col rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 shadow-2xs min-w-[140px]">
-            <span className="text-[10px] font-medium text-slate-400 leading-none">Kategori</span>
+          <div className="inline-flex flex-col rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 shadow-2xs min-w-[140px]">
+            <label
+              htmlFor="dash-category"
+              className="text-xs font-medium text-slate-600 dark:text-slate-400 leading-none"
+            >
+              Kategori
+            </label>
             <select
+              id="dash-category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value as 'ALL' | ToolCategory)}
-              className="mt-0.5 bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+              className="mt-1 bg-transparent text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
             >
               <option value="ALL" className="dark:bg-[#111B2E]">Semua Alat</option>
               <option value="Saw Blade" className="dark:bg-[#111B2E]">Saw Blade</option>
               <option value="Cutter" className="dark:bg-[#111B2E]">Cutter</option>
             </select>
-          </label>
+          </div>
 
           {/* Dropdown 2: Brand */}
-          <label className="inline-flex flex-col rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 shadow-2xs min-w-[130px]">
-            <span className="text-[10px] font-medium text-slate-400 leading-none">Brand</span>
+          <div className="inline-flex flex-col rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 shadow-2xs min-w-[130px]">
+            <label
+              htmlFor="dash-brand"
+              className="text-xs font-medium text-slate-600 dark:text-slate-400 leading-none"
+            >
+              Brand
+            </label>
             <select
+              id="dash-brand"
               value={brandFilter}
               onChange={(e) => setBrandFilter(e.target.value)}
-              className="mt-0.5 bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+              className="mt-1 bg-transparent text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
             >
               <option value="ALL" className="dark:bg-[#111B2E]">Semua Brand</option>
               {brands.map((b) => (
@@ -911,7 +914,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
           {/* Refresh */}
           <button
@@ -919,7 +922,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             onClick={refreshAll}
             disabled={loadingData}
             title="Segarkan data Firestore"
-            className="h-10 px-3 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#182640] inline-flex items-center gap-1.5 text-xs font-semibold shadow-2xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="exec-touch exec-btn-secondary h-10 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-semibold shadow-2xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingData ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Segarkan</span>
@@ -931,7 +934,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             onClick={() => window.print()}
             title="Cetak ringkasan dashboard"
             aria-label="Cetak ringkasan dashboard"
-            className="h-10 w-10 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer shrink-0"
+            className="exec-touch exec-btn-secondary h-10 w-10 rounded-xl inline-flex items-center justify-center shadow-2xs cursor-pointer shrink-0"
           >
             <Printer className="h-4 w-4" />
           </button>
@@ -941,13 +944,13 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       {logsError && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>{logsError}</span>
           </span>
           <button
             type="button"
             onClick={() => setLogsError(null)}
-            className="font-semibold hover:underline cursor-pointer"
+            className="exec-touch font-semibold hover:underline cursor-pointer px-2"
           >
             Tutup
           </button>
@@ -958,7 +961,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       {isEmptyDb && (
         <div className="exec-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-blue-500/30">
           <div className="flex items-start gap-3">
-            <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+            <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-cyan-400 flex items-center justify-center shrink-0">
               <Database className="h-5 w-5" />
             </div>
             <div>
@@ -966,7 +969,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                 Database Firestore siap — Data belum diimpor
               </h2>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
-                Buka menu <strong>Administrasi → Impor Master</strong> untuk mengunduh Excel bersih
+                Buka menu <strong>Administrasi — Impor Master</strong> untuk mengunduh Excel bersih
                 (0 error) atau langsung impor paket <strong>Full Clean (2.804 record)</strong> /{' '}
                 <strong>Master Saja (777 record)</strong>.
               </p>
@@ -976,7 +979,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('admin')}
-              className="exec-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              className="exec-touch exec-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Buka Impor Data</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -1025,7 +1028,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           icon={Clock}
           label="MENUNGGU ASAH"
           value={counts['MENUNGGU ASAH'].toLocaleString('id-ID')}
-          sub={`${agingAlerts.waitingOverdue.length} aging > ${settings.waitingAgingLimitDays} hr`}
+          sub={`${agingAlerts.waitingOverdue.length} aging > ${settings.waitingAgingLimitDays} hari`}
           trend={agingAlerts.waitingOverdue.length > 0 ? 'down' : 'neutral'}
           loading={loadingData}
           onClick={() => onNavigate('units', undefined, 'MENUNGGU ASAH')}
@@ -1048,43 +1051,51 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
-                PERJALANAN PENGASAHAN (TUMPUL → WAREHOUSE SIAP PAKAI)
+                PERJALANAN PENGASAHAN (TUMPUL KE WAREHOUSE SIAP PAKAI)
               </h2>
               {regrindJourney.summary.avgLeadTimeDays !== null && (
-                <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-cyan-400">
-                  · Rata² Vendor {regrindJourney.summary.avgLeadTimeDays} hr
+                <span className="font-mono text-xs font-semibold text-blue-700 dark:text-cyan-400">
+                  · Rata² Vendor {regrindJourney.summary.avgLeadTimeDays} hari
                 </span>
               )}
               {regrindJourney.summary.avgTotalCycleDays !== null && (
-                <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                  · Siklus Tumpul→PT {regrindJourney.summary.avgTotalCycleDays} hr
+                <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  · Siklus Tumpul–PT {regrindJourney.summary.avgTotalCycleDays} hari
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
               Pantau qty, tanggal mulai/terlama, dan durasi setiap tahapan SOP hingga unit kembali siap dipakai. Klik baris order untuk membuka diagram 7 fase lengkap.
             </p>
           </div>
 
-          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[11px] self-start md:self-auto">
+          <div
+            role="tablist"
+            aria-label="Filter daftar perjalanan pengasahan"
+            className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-xs self-start md:self-auto"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={journeyTab === 'active'}
               onClick={() => setJourneyTab('active')}
-              className={`px-3 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+              className={`exec-touch px-3 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                 journeyTab === 'active'
-                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                  : 'text-slate-500'
+                  ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Berjalan ({regrindJourney.activeItems.length})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={journeyTab === 'returned'}
               onClick={() => setJourneyTab('returned')}
-              className={`px-3 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+              className={`exec-touch px-3 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                 journeyTab === 'returned'
-                  ? 'bg-white dark:bg-[#1E2D45] text-emerald-600 dark:text-emerald-300 shadow-2xs'
-                  : 'text-slate-500'
+                  ? 'bg-white dark:bg-[#1E2D45] text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Kembali ke PT ({regrindJourney.returnedItems.length})
@@ -1098,17 +1109,18 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             {
               step: '1',
               title: 'Tumpul di Gudang',
-              place: 'Produksi → WH · Belum PR',
+              place: 'Produksi ke WH · Belum PR',
               value: regrindJourney.summary.antreAsahCount,
               unitLabel: 'unit',
               metaLine: `Tgl: ${regrindJourney.summary.antreEarliestDate || '—'} · ${
                 regrindJourney.summary.antreMaxAgeDays !== null
-                  ? `${regrindJourney.summary.antreMaxAgeDays} hr`
-                  : '0 hr'
+                  ? `${regrindJourney.summary.antreMaxAgeDays} hari`
+                  : '0 hari'
               }`,
               sub: `${regrindJourney.summary.tiketTumpulCount} tiket · ${regrindJourney.summary.antreUnplannedCount} belum PR · ${regrindJourney.summary.antreOverdueCount} aging`,
               icon: Clock,
-              accent: 'border-l-amber-500 text-amber-600 dark:text-amber-400',
+              toneClass: 'text-amber-800 dark:text-amber-300',
+              dotClass: 'bg-amber-500',
               isAlert: regrindJourney.summary.antreOverdueCount > 0 || regrindJourney.summary.tiketTumpulCount > 0,
               onClick: () =>
                 onNavigate(
@@ -1119,73 +1131,76 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             },
             {
               step: '2',
-              title: 'PR → PO Purchasing',
-              place: `SOP #3–7 · Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hr`,
+              title: 'PR ke PO Purchasing',
+              place: `SOP #3–7 · Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hari`,
               value: regrindJourney.summary.prToPoUnitCount,
               unitLabel: `unit (${regrindJourney.summary.prToPoOrderCount} ord)`,
               metaLine: `PR: ${regrindJourney.summary.prToPoEarliestDate || '—'} · ${
                 regrindJourney.summary.prToPoMaxAgeDays !== null
-                  ? `${regrindJourney.summary.prToPoMaxAgeDays} hr`
+                  ? `${regrindJourney.summary.prToPoMaxAgeDays} hari`
                   : '—'
               }`,
               sub:
                 regrindJourney.summary.prToPoOverdueCount > 0
-                  ? `${regrindJourney.summary.prToPoOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hr`
+                  ? `${regrindJourney.summary.prToPoOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hari`
                   : `${regrindJourney.summary.prToPoOrderCount} draft tunggu No. PO`,
               icon: FileText,
-              accent: 'border-l-slate-500 text-slate-700 dark:text-slate-300',
+              toneClass: 'text-slate-700 dark:text-slate-300',
+              dotClass: 'bg-slate-500',
               isAlert: regrindJourney.summary.prToPoOverdueCount > 0,
-              onClick: () => onNavigate('orders', undefined, undefined, 'OPEN'),
+              onClick: () => onNavigate('orders', undefined, undefined, 'STAGE:PR_TO_PO'),
             },
             {
               step: '3',
               title: 'EXIM / Bea Cukai',
-              place: `SOP #8–10 · Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hr`,
+              place: `SOP #8–10 · Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hari`,
               value: regrindJourney.summary.eximBcUnitCount,
               unitLabel: `unit (${regrindJourney.summary.eximBcOrderCount} ord)`,
               metaLine: `Ajukan: ${regrindJourney.summary.eximBcEarliestDate || '—'} · ${
                 regrindJourney.summary.eximBcMaxAgeDays !== null
-                  ? `${regrindJourney.summary.eximBcMaxAgeDays} hr`
+                  ? `${regrindJourney.summary.eximBcMaxAgeDays} hari`
                   : '—'
               }`,
               sub:
                 regrindJourney.summary.eximBcOverdueCount > 0
-                  ? `${regrindJourney.summary.eximBcOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hr`
+                  ? `${regrindJourney.summary.eximBcOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hari`
                   : `${regrindJourney.summary.eximBcOrderCount} order proses BC`,
               icon: FileCheck2,
-              accent: 'border-l-indigo-500 text-indigo-600 dark:text-indigo-400',
+              toneClass: 'text-indigo-700 dark:text-indigo-400',
+              dotClass: 'bg-indigo-500',
               isAlert: regrindJourney.summary.eximBcOverdueCount > 0,
-              onClick: () => onNavigate('orders', undefined, undefined, 'OPEN'),
+              onClick: () => onNavigate('orders', undefined, undefined, 'STAGE:EXIM_BC'),
             },
             {
               step: '4',
               title: 'Jadwal & Pickup',
-              place: `SOP #11–17 · Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hr`,
+              place: `SOP #11–17 · Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hari`,
               value: regrindJourney.summary.pickupUnitCount,
               unitLabel: `unit (${regrindJourney.summary.pickupOrderCount} ord)`,
               metaLine: `Tgl: ${regrindJourney.summary.pickupEarliestDate || '—'} · ${
                 regrindJourney.summary.pickupMaxAgeDays !== null
-                  ? `${regrindJourney.summary.pickupMaxAgeDays} hr`
+                  ? `${regrindJourney.summary.pickupMaxAgeDays} hari`
                   : '—'
               }`,
               sub:
                 regrindJourney.summary.pickupOverdueCount > 0
-                  ? `${regrindJourney.summary.pickupOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hr`
+                  ? `${regrindJourney.summary.pickupOverdueCount} order lewat Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hari`
                   : `${regrindJourney.summary.pickupOrderCount} siap keluar RDI`,
               icon: ClipboardCheck,
-              accent: 'border-l-violet-500 text-violet-600 dark:text-violet-400',
+              toneClass: 'text-violet-700 dark:text-violet-400',
+              dotClass: 'bg-violet-500',
               isAlert: regrindJourney.summary.pickupOverdueCount > 0,
-              onClick: () => onNavigate('orders', undefined, undefined, 'OPEN'),
+              onClick: () => onNavigate('orders', undefined, undefined, 'STAGE:READY_PICKUP'),
             },
             {
               step: '5',
               title: 'Asah di Vendor',
-              place: `SOP #18–20 · SLA / ${SOP_STAGE_LEAD_DAYS.VENDOR_PROCESS} hr`,
+              place: `SOP #18–20 · SLA / ${SOP_STAGE_LEAD_DAYS.VENDOR_PROCESS} hari`,
               value: regrindJourney.summary.diasahVendorCount,
               unitLabel: `unit (${regrindJourney.summary.openVendorOrdersCount} ord)`,
               metaLine: `Kirim: ${regrindJourney.summary.vendorEarliestDate || '—'} · ${
                 regrindJourney.summary.vendorMaxAgeDays !== null
-                  ? `${regrindJourney.summary.vendorMaxAgeDays} hr`
+                  ? `${regrindJourney.summary.vendorMaxAgeDays} hari`
                   : '—'
               }`,
               sub:
@@ -1201,13 +1216,14 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                         : ''
                     }`,
               icon: Truck,
-              accent: 'border-l-blue-600 text-blue-600 dark:text-cyan-400',
+              toneClass: 'text-blue-700 dark:text-cyan-400',
+              dotClass: 'bg-blue-600',
               isAlert: regrindJourney.summary.vendorOverdueCount > 0 || regrindJourney.summary.discrepancyOrderCount > 0,
               onClick: () => onNavigate('units', undefined, 'DIASAH'),
             },
             {
               step: '6',
-              title: 'Kembali PT → Siap',
+              title: 'Kembali PT ke Siap',
               place: 'SOP #21–23 · Std 90 mnt',
               value:
                 regrindJourney.summary.returnedUnitCount > 0
@@ -1216,9 +1232,9 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               unitLabel: regrindJourney.summary.returnedUnitCount > 0 ? 'unit' : 'order',
               metaLine: `Terakhir: ${regrindJourney.summary.returnedLatestDate || '—'} · ${
                 regrindJourney.summary.avgTotalCycleDays !== null
-                  ? `${regrindJourney.summary.avgTotalCycleDays} hr siklus`
+                  ? `${regrindJourney.summary.avgTotalCycleDays} hari siklus`
                   : regrindJourney.summary.avgLeadTimeDays !== null
-                  ? `${regrindJourney.summary.avgLeadTimeDays} hr vendor`
+                  ? `${regrindJourney.summary.avgLeadTimeDays} hari vendor`
                   : '—'
               }`,
               sub:
@@ -1226,56 +1242,64 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   ? `${regrindJourney.summary.returnedReadyCount} siap · ${regrindJourney.summary.returnedCheckCount} QC · ${regrindJourney.summary.completedOrderCount} order`
                   : `${regrindJourney.summary.completedOrderCount} order SELESAI`,
               icon: PackageCheck,
-              accent: 'border-l-emerald-500 text-emerald-600 dark:text-emerald-400',
+              toneClass: 'text-emerald-700 dark:text-emerald-400',
+              dotClass: 'bg-emerald-500',
               isAlert: regrindJourney.summary.returnedCheckCount > 0,
-              onClick: () => onNavigate('orders'),
+              onClick: () => onNavigate('orders', undefined, undefined, 'SELESAI'),
             },
           ].map((st, idx) => {
             const StepIcon = st.icon;
+            const connectorVisibility =
+              idx < 5
+                ? (idx + 1) % 3 !== 0
+                  ? 'hidden lg:block'
+                  : 'hidden xl:block'
+                : 'hidden';
             return (
               <div key={st.step} className="relative flex items-stretch">
                 <button
                   type="button"
                   onClick={st.onClick}
-                  className={`w-full text-left rounded-xl border border-slate-200 dark:border-[#1E2D45] border-l-4 ${st.accent.split(' ')[0]} bg-slate-50/70 dark:bg-[#0B1220] hover:bg-white dark:hover:bg-[#16233A] p-3 transition-colors cursor-pointer`}
+                  className="w-full text-left rounded-xl border border-slate-200 dark:border-[#1E2D45] hover:border-blue-400/70 dark:hover:border-cyan-500/50 bg-slate-50/70 dark:bg-[#0B1220] hover:bg-white dark:hover:bg-[#16233A] p-3 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                      <span className={`h-1.5 w-1.5 rounded-full ${st.dotClass}`} />
                       Tahap {st.step}
                     </span>
-                    <StepIcon className={`h-3.5 w-3.5 shrink-0 ${st.accent.split(' ').slice(1).join(' ')}`} />
+                    <StepIcon className={`h-3.5 w-3.5 shrink-0 ${st.toneClass}`} />
                   </div>
                   <div className="mt-1 font-display text-xs font-bold text-slate-900 dark:text-white truncate">
                     {st.title}
                   </div>
-                  <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                  <div className="text-xs font-mono text-slate-600 dark:text-slate-400 truncate">
                     {st.place}
                   </div>
                   <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
-                    <span className={`font-display text-lg font-extrabold tabular-nums ${st.accent.split(' ').slice(1).join(' ')}`}>
+                    <span className={`font-display text-lg font-extrabold tabular-nums ${st.toneClass}`}>
                       {st.value.toLocaleString('id-ID')}
                     </span>
-                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
                       {st.unitLabel}
                     </span>
                   </div>
                   <div
-                    className={`mt-1 font-mono text-[10px] truncate ${
+                    className={`mt-1 font-mono text-xs truncate ${
                       st.isAlert
-                        ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                        ? 'text-rose-700 dark:text-rose-400 font-semibold'
                         : 'text-slate-600 dark:text-slate-300'
                     }`}
                     title={st.metaLine}
                   >
                     {st.metaLine}
                   </div>
-                  <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 truncate" title={st.sub}>
+                  <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400 truncate" title={st.sub}>
                     {st.sub}
                   </div>
                 </button>
                 {idx < 5 && (
                   <ChevronRight
-                    className="hidden xl:block h-4 w-4 text-slate-300 dark:text-slate-600 absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none"
+                    className={`${connectorVisibility} h-4 w-4 text-slate-400 dark:text-slate-600 absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none`}
                     aria-hidden="true"
                   />
                 )}
@@ -1288,7 +1312,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         <div className="rounded-xl border border-slate-200/80 dark:border-[#1E2D45] overflow-hidden">
           {journeyTab === 'active' ? (
             regrindJourney.activeItems.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-slate-400 bg-white dark:bg-[#111B2E]">
+              <div className="px-4 py-6 text-center text-xs text-slate-600 dark:text-slate-400 bg-white dark:bg-[#111B2E]">
                 Tidak ada unit atau order yang sedang dalam antrean pengasahan saat ini.
               </div>
             ) : (
@@ -1310,16 +1334,16 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 ${
+                          className={`font-mono text-xs font-bold px-2 py-0.5 rounded border shrink-0 ${
                             item.stageStep === 1
-                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400'
                               : item.stageStep === 2
-                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
                               : item.stageStep === 3
-                              ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
+                              ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
                               : item.stageStep === 5
-                              ? 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                              : 'border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-cyan-400'
+                              ? 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-400'
+                              : 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-cyan-400'
                           }`}
                         >
                           {item.stageLabel}
@@ -1328,28 +1352,29 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                           <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                             {item.title}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          <div className="text-xs text-slate-600 dark:text-slate-400 truncate">
                             {item.subtitle}
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0 font-mono text-[11px] sm:text-right">
-                        <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                      <div className="flex items-center gap-3 shrink-0 font-mono text-xs sm:text-right">
+                        <span className="text-slate-700 dark:text-slate-300 font-semibold">
                           {item.qtyText}
                         </span>
-                        <span className="text-slate-400">{item.date || '—'}</span>
+                        <span className="text-slate-600 dark:text-slate-400">{item.date || '—'}</span>
                         <span
                           className={`font-bold tabular-nums ${
                             item.isOverdue
-                              ? 'text-rose-600 dark:text-rose-400'
+                              ? 'text-rose-700 dark:text-rose-400'
                               : 'text-slate-700 dark:text-slate-200'
                           }`}
                         >
-                          {item.overdueLabel || (item.ageDays !== null ? `${item.ageDays} hr` : '—')}
+                          {item.overdueLabel || (item.ageDays !== null ? `${item.ageDays} hari` : '—')}
                         </span>
                         {linkedOrder && (
-                          <span className="text-[10px] font-semibold text-blue-600 dark:text-cyan-400 hidden md:inline">
-                            Diagram →
+                          <span className="text-xs font-semibold text-blue-700 dark:text-cyan-400 hidden md:inline-flex items-center gap-1">
+                            Diagram
+                            <ArrowRight className="h-3 w-3" aria-hidden="true" />
                           </span>
                         )}
                       </div>
@@ -1359,7 +1384,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               </div>
             )
           ) : regrindJourney.returnedItems.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-slate-400 bg-white dark:bg-[#111B2E]">
+            <div className="px-4 py-6 text-center text-xs text-slate-600 dark:text-slate-400 bg-white dark:bg-[#111B2E]">
               Belum ada riwayat unit kembali dari vendor (`SELESAI DIASAH`) atau order `SELESAI` yang tercatat.
             </div>
           ) : (
@@ -1383,37 +1408,37 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                       <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                         {item.title}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <div className="text-xs text-slate-600 dark:text-slate-400 truncate">
                         {item.subtitle}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0 font-mono text-[11px]">
-                      <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 shrink-0 font-mono text-xs">
+                      <span className="text-slate-700 dark:text-slate-300 font-semibold">
                         {item.qtyText}
                       </span>
-                      <span className="text-slate-500 dark:text-slate-400">
+                      <span className="text-slate-600 dark:text-slate-400">
                         {item.tumpulDate
-                          ? `Tumpul ${item.tumpulDate} → PT ${item.returnDate}`
+                          ? `Tumpul ${item.tumpulDate} s/d PT ${item.returnDate}`
                           : item.sentDate
-                          ? `Kirim ${item.sentDate} → PT ${item.returnDate}`
+                          ? `Kirim ${item.sentDate} s/d PT ${item.returnDate}`
                           : `Kembali PT ${item.returnDate}`}
                       </span>
                       {(item.leadTimeDays !== null || item.totalCycleDays !== null) && (
                         <span className="text-slate-700 dark:text-slate-200 font-semibold tabular-nums">
                           (
-                          {item.leadTimeDays !== null ? `${item.leadTimeDays} hr vendor` : ''}
+                          {item.leadTimeDays !== null ? `${item.leadTimeDays} hari vendor` : ''}
                           {item.leadTimeDays !== null && item.totalCycleDays !== null ? ' · ' : ''}
-                          {item.totalCycleDays !== null ? `${item.totalCycleDays} hr siklus` : ''}
+                          {item.totalCycleDays !== null ? `${item.totalCycleDays} hari siklus` : ''}
                           )
                         </span>
                       )}
                       <span
                         className={`font-bold ${
                           item.outcomeTone === 'ready' || item.outcomeTone === 'done'
-                            ? 'text-emerald-600 dark:text-emerald-400'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : item.outcomeTone === 'check'
-                            ? 'text-orange-600 dark:text-orange-400'
-                            : 'text-rose-600 dark:text-rose-400'
+                            ? 'text-orange-700 dark:text-orange-400'
+                            : 'text-rose-700 dark:text-rose-400'
                         }`}
                       >
                         {item.outcomeLabel}
@@ -1438,9 +1463,10 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('stock')}
-              className="text-[11px] font-semibold text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap"
+              className="exec-touch inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap"
             >
-              Detail →
+              <span>Detail</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
 
@@ -1480,7 +1506,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                 <span className="font-display text-xl font-extrabold text-slate-900 dark:text-white tabular-nums leading-none">
                   {filteredUnits.length}
                 </span>
-                <span className="mt-0.5 text-[10px] font-semibold tracking-wider text-slate-400">
+                <span className="mt-0.5 text-xs font-semibold tracking-wider text-slate-600 dark:text-slate-400">
                   TOTAL
                 </span>
               </div>
@@ -1488,7 +1514,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
             <div className="flex-1 w-full space-y-2 text-xs">
               {statusDonutData.length === 0 ? (
-                <div className="text-slate-400 text-center sm:text-left">Belum ada unit.</div>
+                <div className="text-slate-600 dark:text-slate-400 text-center sm:text-left">Belum ada unit.</div>
               ) : (
                 statusDonutData.map((item) => (
                   <div key={item.name} className="flex items-start gap-2 leading-tight">
@@ -1500,7 +1526,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                       <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                         {item.name}
                       </div>
-                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                         {item.value} ({item.pct}%)
                       </div>
                     </div>
@@ -1517,16 +1543,22 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 truncate">
               {barChartTitle}
             </h2>
-            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[10px] shrink-0">
+            <div
+              role="tablist"
+              aria-label="Mode grafik kesiapan"
+              className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-xs shrink-0"
+            >
               {(['line', 'sku', 'brand'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
+                  role="tab"
+                  aria-selected={barMode === m}
                   onClick={() => setBarMode(m)}
-                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                  className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                     barMode === m
-                      ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                      : 'text-slate-500'
+                      ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {m === 'line' ? 'Line' : m === 'sku' ? 'SKU' : 'Brand'}
@@ -1537,7 +1569,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
           <div className="flex-1 min-h-[220px] w-full">
             {activeBarData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-400">
+              <div className="h-full flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
                 Belum ada data untuk ditampilkan.
               </div>
             ) : (
@@ -1546,7 +1578,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" vertical={false} />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 10, fill: '#64748B', fontWeight: 600 }}
+                    tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -1554,7 +1586,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                     domain={[0, 100]}
                     ticks={[0, 25, 50, 75, 100]}
                     tickFormatter={(v) => `${v}%`}
-                    tick={{ fontSize: 10, fill: '#94A3B8' }}
+                    tick={{ fontSize: 11, fill: '#64748B' }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -1597,19 +1629,25 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         <div className="lg:col-span-4 exec-card p-5 flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-1">
             <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 truncate">
-              <Trophy className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+              <Trophy className="h-4 w-4 text-blue-700 dark:text-cyan-400 shrink-0" />
               <span className="truncate">{activeRankMeta.title}</span>
             </h2>
-            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[10px] shrink-0">
+            <div
+              role="tablist"
+              aria-label="Filter daftar peringkat"
+              className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-xs shrink-0"
+            >
               {(['critical', 'aging', 'machines'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
+                  role="tab"
+                  aria-selected={rankMode === m}
                   onClick={() => setRankMode(m)}
-                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                  className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                     rankMode === m
-                      ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                      : 'text-slate-500'
+                      ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {m === 'critical' ? 'Kritis' : m === 'aging' ? 'Aging' : 'Mesin'}
@@ -1619,14 +1657,14 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           </div>
 
           {activeRankMeta.hint && (
-            <p className="text-[10px] text-slate-400 dark:text-slate-500 mb-1.5">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mb-1.5">
               {activeRankMeta.hint}
             </p>
           )}
 
           <div className="flex-1 divide-y divide-slate-100 dark:divide-[#1E2D45] mt-1">
             {activeRankMeta.items.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">
+              <div className="py-10 text-center text-xs text-slate-600 dark:text-slate-400">
                 Belum ada data untuk ditampilkan.
               </div>
             ) : (
@@ -1640,10 +1678,10 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   <div className="flex items-center gap-2.5 min-w-0">
                     <RankMedal rank={idx + 1} />
                     <div className="min-w-0">
-                      <div className="font-mono text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                      <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                         {it.label}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <div className="text-xs text-slate-600 dark:text-slate-400 truncate">
                         {it.sub}
                       </div>
                     </div>
@@ -1658,7 +1696,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* Bottom Asymmetric Row: Manufacturing Table (left 8 cols) + Action Queue & Health Card (right 4 cols) */}
+      {/* Bottom Asymmetric Row: Manufacturing Table (left 8 cols) + Consolidated Action Queue (right 4 cols) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* Executive Dark-Navy Header Table (3 Modes: SKU Kritis | Per Vendor | Per Brand) */}
         <div className="lg:col-span-8 exec-card p-5 flex flex-col">
@@ -1672,46 +1710,56 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   : 'EVALUASI UMUR REGRIND PER BRAND'}
               </h2>
               {tableMode === 'vendor' && hasActiveFilter && (
-                <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                  (Order & lead time global · unit di vendor mengikuti filter)
+                <span className="text-xs text-slate-600 dark:text-slate-400">
+                  (Order &amp; lead time global · unit di vendor mengikuti filter)
                 </span>
               )}
               {tableMode === 'sku' && (
-                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                <span className="text-xs text-slate-600 dark:text-slate-400">
                   (SS = max({settings.minSafetyStock}, 50% dipakai))
                 </span>
               )}
             </div>
-            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-[11px]">
+            <div
+              role="tablist"
+              aria-label="Mode ringkasan tabel dashboard"
+              className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B1220] p-0.5 text-xs"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={tableMode === 'sku'}
                 onClick={() => setTableMode('sku')}
-                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                className={`exec-touch px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                   tableMode === 'sku'
-                    ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                    : 'text-slate-500'
+                    ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 Kode Alat
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={tableMode === 'vendor'}
                 onClick={() => setTableMode('vendor')}
-                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                className={`exec-touch px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                   tableMode === 'vendor'
-                    ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                    : 'text-slate-500'
+                    ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 Per Vendor
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={tableMode === 'brand'}
                 onClick={() => setTableMode('brand')}
-                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                className={`exec-touch px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                   tableMode === 'brand'
-                    ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                    : 'text-slate-500'
+                    ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 Per Brand
@@ -1719,222 +1767,424 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-[#1E2D45] flex-1">
+          <div className="rounded-xl border border-slate-200/80 dark:border-[#1E2D45] flex-1 overflow-hidden">
             {tableMode === 'sku' ? (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#091432] text-white">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">KODE / SPESIFIKASI (UKURAN)</th>
-                    <th className="px-3 py-3 font-semibold text-right">AKTIF</th>
-                    <th className="px-3 py-3 font-semibold text-right">SIAP</th>
-                    <th className="px-3 py-3 font-semibold text-right">MESIN</th>
-                    <th className="px-3 py-3 font-semibold text-right">ASAH</th>
-                    <th className="px-3 py-3 font-semibold">MESIN TERKAIT</th>
-                    <th className="px-4 py-3 font-semibold text-right">STATUS</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+              <>
+                {/* Mobile cards */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
                   {skuHealthList.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
-                        Belum ada data untuk ditampilkan.
-                      </td>
-                    </tr>
+                    <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
+                      Belum ada data untuk ditampilkan.
+                    </div>
                   ) : (
                     skuHealthList.slice(0, 6).map((s) => (
-                      <tr
+                      <button
                         key={s.toolCode}
+                        type="button"
                         onClick={() =>
                           onNavigate('stock', undefined, undefined, s.level === 'AMAN' ? 'ALL' : s.level)
                         }
-                        className="hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
+                        className="w-full p-3.5 text-left space-y-2 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
                       >
-                        <td className="px-4 py-2 max-w-[260px]" title={`${s.toolCode}${s.specification ? ` — ${s.specification}` : ''}`}>
-                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                            {s.specification || s.toolCode}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {s.specification || s.toolCode}
+                            </div>
+                            <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
+                              {s.toolCode}
+                            </div>
                           </div>
-                          <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                            {s.toolCode}{s.toolName ? ` · ${s.toolName}` : ''}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                          {s.active}
-                        </td>
-                        <td
-                          className={`px-3 py-2.5 font-mono text-right font-bold tabular-nums ${
-                            s.level === 'KRITIS'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : s.level === 'TIPIS'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-emerald-600 dark:text-emerald-400'
-                          }`}
-                        >
-                          {s.ready}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                          {s.used}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                          {s.regrindCycle}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[140px]">
-                          {s.machineCount === 0
-                            ? '—'
-                            : s.machineCount <= 2
-                            ? s.machineIds.join(', ')
-                            : `${s.machineIds.slice(0, 2).join(', ')} +${s.machineCount - 2}`}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono text-[11px] font-bold whitespace-nowrap">
                           <span
-                            className={
+                            className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold shrink-0 ${
                               s.level === 'KRITIS'
-                                ? 'text-rose-600 dark:text-rose-400'
+                                ? 'text-rose-700 dark:text-rose-400'
                                 : s.level === 'TIPIS'
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : 'text-emerald-600 dark:text-emerald-400'
-                            }
+                                ? 'text-amber-800 dark:text-amber-300'
+                                : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
                           >
-                            {s.level === 'KRITIS' ? '● KRITIS' : s.level === 'TIPIS' ? '● TIPIS' : '● AMAN'}
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                s.level === 'KRITIS'
+                                  ? 'bg-rose-500'
+                                  : s.level === 'TIPIS'
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500'
+                              }`}
+                            />
+                            {s.level}
                           </span>
-                        </td>
-                      </tr>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 text-xs font-mono">
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Aktif</span>
+                            <span className="font-semibold tabular-nums">{s.active}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Siap</span>
+                            <span className="font-bold tabular-nums">{s.ready}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Mesin</span>
+                            <span className="tabular-nums">{s.used}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Asah</span>
+                            <span className="tabular-nums">{s.regrindCycle}</span>
+                          </div>
+                        </div>
+                      </button>
                     ))
                   )}
-                </tbody>
-              </table>
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#091432] text-white">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">KODE / SPESIFIKASI (UKURAN)</th>
+                        <th className="px-3 py-3 font-semibold text-right">AKTIF</th>
+                        <th className="px-3 py-3 font-semibold text-right">SIAP</th>
+                        <th className="px-3 py-3 font-semibold text-right">MESIN</th>
+                        <th className="px-3 py-3 font-semibold text-right">ASAH</th>
+                        <th className="px-3 py-3 font-semibold">MESIN TERKAIT</th>
+                        <th className="px-4 py-3 font-semibold text-right">STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+                      {skuHealthList.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
+                            Belum ada data untuk ditampilkan.
+                          </td>
+                        </tr>
+                      ) : (
+                        skuHealthList.slice(0, 6).map((s) => (
+                          <tr
+                            key={s.toolCode}
+                            className="hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
+                          >
+                            <td className="px-4 py-2 max-w-[260px]" title={`${s.toolCode}${s.specification ? ` — ${s.specification}` : ''}`}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onNavigate('stock', undefined, undefined, s.level === 'AMAN' ? 'ALL' : s.level)
+                                }
+                                className="w-full text-left group cursor-pointer"
+                              >
+                                <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-700 dark:group-hover:text-cyan-300 group-hover:underline">
+                                  {s.specification || s.toolCode}
+                                </div>
+                                <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
+                                  {s.toolCode}{s.toolName ? ` · ${s.toolName}` : ''}
+                                </div>
+                              </button>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                              {s.active}
+                            </td>
+                            <td
+                              className={`px-3 py-2.5 font-mono text-right font-bold tabular-nums ${
+                                s.level === 'KRITIS'
+                                  ? 'text-rose-700 dark:text-rose-400'
+                                  : s.level === 'TIPIS'
+                                  ? 'text-amber-800 dark:text-amber-300'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                              }`}
+                            >
+                              {s.ready}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-300">
+                              {s.used}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-300">
+                              {s.regrindCycle}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-400 truncate max-w-[140px]">
+                              {s.machineCount === 0
+                                ? '—'
+                                : s.machineCount <= 2
+                                ? s.machineIds.join(', ')
+                                : `${s.machineIds.slice(0, 2).join(', ')} +${s.machineCount - 2}`}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono text-xs font-bold whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1.5 ${
+                                  s.level === 'KRITIS'
+                                    ? 'text-rose-700 dark:text-rose-400'
+                                    : s.level === 'TIPIS'
+                                    ? 'text-amber-800 dark:text-amber-300'
+                                    : 'text-emerald-700 dark:text-emerald-400'
+                                }`}
+                              >
+                                <span
+                                  className={`h-2 w-2 rounded-full ${
+                                    s.level === 'KRITIS'
+                                      ? 'bg-rose-500'
+                                      : s.level === 'TIPIS'
+                                      ? 'bg-amber-500'
+                                      : 'bg-emerald-500'
+                                  }`}
+                                />
+                                {s.level}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : tableMode === 'vendor' ? (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#091432] text-white">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">VENDOR</th>
-                    <th className="px-3 py-3 font-semibold text-right">ORDER</th>
-                    <th className="px-3 py-3 font-semibold text-right">AKTIF</th>
-                    <th className="px-3 py-3 font-semibold text-right">DI VENDOR</th>
-                    <th className="px-3 py-3 font-semibold text-right">LEAD TIME</th>
-                    <th className="px-3 py-3 font-semibold text-right">SLA</th>
-                    <th className="px-4 py-3 font-semibold text-center" title="Volume kirim & selesai asah per bulan">
-                      VOL. ASAH
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+              <>
+                {/* Mobile cards */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
                   {vendorOverviewRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
-                        Belum ada data vendor.
-                      </td>
-                    </tr>
+                    <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
+                      Belum ada data vendor.
+                    </div>
                   ) : (
                     vendorOverviewRows.map((v) => (
-                      <tr
+                      <button
                         key={v.vendorId}
+                        type="button"
                         onClick={() => onNavigate('vendors')}
-                        className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors cursor-pointer"
+                        className="w-full p-3.5 text-left space-y-2 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
                       >
-                        <td className="px-4 py-2.5 font-display font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                          {v.label}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                          {v.totalOrders}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                          {v.openOrders}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                          {v.inVendorUnits} unit
-                        </td>
-                        <td
-                          className={`px-3 py-2.5 font-mono text-right font-semibold tabular-nums ${
-                            v.onTime === null
-                              ? 'text-slate-400'
-                              : v.onTime
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {v.avgLead !== null ? `${v.avgLead} hr` : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-500 dark:text-slate-400">
-                          {v.sla} hr
-                        </td>
-                        <td className="px-4 py-2 text-center">
-                          {v.hasTrend ? (
-                            <InlineSparkline values={v.series} tone="neutral" />
-                          ) : (
-                            <span className="font-mono text-[11px] text-slate-400">—</span>
-                          )}
-                        </td>
-                      </tr>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {v.label}
+                          </span>
+                          <span
+                            className={`font-mono text-xs font-semibold tabular-nums ${
+                              v.onTime === null
+                                ? 'text-slate-600 dark:text-slate-400'
+                                : v.onTime
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-rose-700 dark:text-rose-400'
+                            }`}
+                          >
+                            {v.avgLead !== null ? `${v.avgLead} hari` : '—'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 text-xs font-mono">
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Order</span>
+                            <span className="font-semibold tabular-nums">{v.totalOrders}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Aktif</span>
+                            <span className="tabular-nums">{v.openOrders}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Vendor</span>
+                            <span className="tabular-nums">{v.inVendorUnits}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">SLA</span>
+                            <span className="tabular-nums">{v.sla} hari</span>
+                          </div>
+                        </div>
+                      </button>
                     ))
                   )}
-                </tbody>
-              </table>
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#091432] text-white">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">VENDOR</th>
+                        <th className="px-3 py-3 font-semibold text-right">ORDER</th>
+                        <th className="px-3 py-3 font-semibold text-right">AKTIF</th>
+                        <th className="px-3 py-3 font-semibold text-right">DI VENDOR</th>
+                        <th className="px-3 py-3 font-semibold text-right">LEAD TIME</th>
+                        <th className="px-3 py-3 font-semibold text-right">SLA</th>
+                        <th className="px-4 py-3 font-semibold text-center" title="Volume kirim & selesai asah per bulan">
+                          VOL. ASAH
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+                      {vendorOverviewRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
+                            Belum ada data vendor.
+                          </td>
+                        </tr>
+                      ) : (
+                        vendorOverviewRows.map((v) => (
+                          <tr
+                            key={v.vendorId}
+                            className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
+                          >
+                            <td className="px-4 py-2.5 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('vendors')}
+                                className="font-display font-bold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-cyan-300 hover:underline cursor-pointer text-left"
+                              >
+                                {v.label}
+                              </button>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                              {v.totalOrders}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-300">
+                              {v.openOrders}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-300">
+                              {v.inVendorUnits} unit
+                            </td>
+                            <td
+                              className={`px-3 py-2.5 font-mono text-right font-semibold tabular-nums ${
+                                v.onTime === null
+                                  ? 'text-slate-600 dark:text-slate-400'
+                                  : v.onTime
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-rose-700 dark:text-rose-400'
+                              }`}
+                            >
+                              {v.avgLead !== null ? `${v.avgLead} hari` : '—'}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-400">
+                              {v.sla} hari
+                            </td>
+                            <td className="px-4 py-2 text-center">
+                              {v.hasTrend ? (
+                                <InlineSparkline values={v.series} tone="neutral" />
+                              ) : (
+                                <span className="font-mono text-xs text-slate-600 dark:text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#091432] text-white">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">BRAND</th>
-                    <th className="px-3 py-3 font-semibold text-right">TOTAL UNIT</th>
-                    <th className="px-3 py-3 font-semibold text-right">SIAP PAKAI</th>
-                    <th className="px-3 py-3 font-semibold text-right">RATA² REGRIND</th>
-                    <th className="px-3 py-3 font-semibold text-right">SIKLUS ASAH</th>
-                    <th className="px-3 py-3 font-semibold text-right">SCRAP</th>
-                    <th className="px-4 py-3 font-semibold text-center" title="Volume kirim & selesai asah per bulan">
-                      VOL. ASAH
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+              <>
+                {/* Mobile cards */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
                   {brandOverviewRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
-                        Belum ada data brand.
-                      </td>
-                    </tr>
+                    <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
+                      Belum ada data brand.
+                    </div>
                   ) : (
                     brandOverviewRows.map((b) => (
-                      <tr
-                        key={b.brand}
-                        className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
-                      >
-                        <td className="px-4 py-2.5 font-display font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                          {b.brand}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                          {b.total}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
-                          {b.readyText}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-200">
-                          {b.avgRgText}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-300">
-                          {b.cycle}
-                        </td>
-                        <td
-                          className={`px-3 py-2.5 font-mono text-right tabular-nums ${
-                            b.scrap > 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-400'
-                          }`}
-                        >
-                          {b.scrap}
-                        </td>
-                        <td className="px-4 py-2 text-center">
-                          {b.hasTrend ? (
-                            <InlineSparkline values={b.series} tone="neutral" />
-                          ) : (
-                            <span className="font-mono text-[11px] text-slate-400">—</span>
-                          )}
-                        </td>
-                      </tr>
+                      <div key={b.brand} className="p-3.5 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display font-bold text-slate-900 dark:text-slate-100">
+                            {b.brand}
+                          </span>
+                          <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            {b.readyText} siap
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 font-mono">
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Total</span>
+                            <span className="font-semibold tabular-nums">{b.total}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Avg RG</span>
+                            <span className="tabular-nums">{b.avgRgText}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Asah</span>
+                            <span className="tabular-nums">{b.cycle}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Scrap</span>
+                            <span
+                              className={`tabular-nums ${
+                                b.scrap > 0 ? 'text-rose-700 dark:text-rose-400 font-semibold' : ''
+                              }`}
+                            >
+                              {b.scrap}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     ))
                   )}
-                </tbody>
-              </table>
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#091432] text-white">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">BRAND</th>
+                        <th className="px-3 py-3 font-semibold text-right">TOTAL UNIT</th>
+                        <th className="px-3 py-3 font-semibold text-right">SIAP PAKAI</th>
+                        <th className="px-3 py-3 font-semibold text-right">RATA² REGRIND</th>
+                        <th className="px-3 py-3 font-semibold text-right">SIKLUS ASAH</th>
+                        <th className="px-3 py-3 font-semibold text-right">SCRAP</th>
+                        <th className="px-4 py-3 font-semibold text-center" title="Volume kirim & selesai asah per bulan">
+                          VOL. ASAH
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#111B2E]">
+                      {brandOverviewRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
+                            Belum ada data brand.
+                          </td>
+                        </tr>
+                      ) : (
+                        brandOverviewRows.map((b) => (
+                          <tr
+                            key={b.brand}
+                            className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
+                          >
+                            <td className="px-4 py-2.5 font-display font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                              {b.brand}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                              {b.total}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
+                              {b.readyText}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-200">
+                              {b.avgRgText}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-300">
+                              {b.cycle}
+                            </td>
+                            <td
+                              className={`px-3 py-2.5 font-mono text-right tabular-nums ${
+                                b.scrap > 0 ? 'text-rose-700 dark:text-rose-400 font-semibold' : 'text-slate-600 dark:text-slate-400'
+                              }`}
+                            >
+                              {b.scrap}
+                            </td>
+                            <td className="px-4 py-2 text-center">
+                              {b.hasTrend ? (
+                                <InlineSparkline values={b.series} tone="neutral" />
+                              ) : (
+                                <span className="font-mono text-xs text-slate-600 dark:text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
 
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span>
               {tableMode === 'sku'
                 ? `Menampilkan 6 dari ${skuHealthList.length} kode alat aktif · ${stockoutSkuCount} kritis, ${lowStockSkuCount} tipis.`
@@ -1944,26 +2194,26 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => onNavigate('stock')}
-                className="font-semibold text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                className="exec-touch inline-flex items-center gap-1 font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
               >
-                Lihat Semua Stok →
+                <span>Lihat Semua Stok</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
         </div>
 
-        {/* Right Stacked Column: Compliance & Action Queue + Dynamic Priority Health Card */}
-        <div className="lg:col-span-4 flex flex-col gap-4">
-          {/* Action Queue & Compliance (replaces redundant Location Donut) */}
-          <div className="exec-card p-5 flex-1 flex flex-col">
+        {/* Right Column: Consolidated Compliance, Action Queue & Priority Shortcut */}
+        <div className="lg:col-span-4 exec-card p-5 flex flex-col justify-between gap-4">
+          <div>
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <h2 className="font-display text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100">
-                KEPATUHAN & ANTREAN AKSI
+                KEPATUHAN &amp; ANTREAN AKSI
               </h2>
-              <span className="font-mono text-[10px] text-slate-400">ISO · Exim</span>
+              <span className="font-mono text-xs text-slate-600 dark:text-slate-400">ISO · Exim</span>
             </div>
 
-            <div className="divide-y divide-slate-100 dark:divide-[#1E2D45] flex-1 flex flex-col justify-center">
+            <div className="divide-y divide-slate-100 dark:divide-[#1E2D45]">
               {actionQueueRows.map((row) => {
                 const Icon = row.icon;
                 return (
@@ -1971,7 +2221,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                     key={row.key}
                     type="button"
                     onClick={row.onClick}
-                    className="w-full py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] rounded-lg px-1.5 -mx-1.5 transition-colors cursor-pointer"
+                    className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] rounded-lg px-1.5 -mx-1.5 transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <Icon className={`h-3.5 w-3.5 shrink-0 ${row.tone}`} />
@@ -1981,7 +2231,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                     </span>
                     <span className="flex items-center gap-1.5 shrink-0">
                       {row.sub && (
-                        <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                        <span className="text-xs text-slate-600 dark:text-slate-400 font-mono hidden sm:inline">
                           ({row.sub})
                         </span>
                       )}
@@ -1995,45 +2245,36 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             </div>
           </div>
 
-          {/* Operational Health & Dynamic Priority Shortcut Card */}
-          <div className="exec-card p-5 flex items-center justify-between gap-4 bg-gradient-to-br from-white via-white to-blue-50/70 dark:from-[#111B2E] dark:to-[#0F2142]">
-            <div className="min-w-0 space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 font-display text-sm font-extrabold text-slate-900 dark:text-white">
-                {totalRisks > 0 ? (
-                  <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-                ) : (
-                  <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
-                )}
-                <span>{totalRisks > 0 ? 'Perlu Tindak Lanjut' : 'Operasional Terkendali'}</span>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                {pendingTickets.length} tiket tumpul · {agingAlerts.nearMaxRegrind.length} unit mendekati
-                maks regrind (siapkan PR beli baru).
-              </p>
-              <div className="pt-1 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={primaryAction.onClick}
-                  className="exec-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <PrimaryActionIcon className="h-3.5 w-3.5" />
-                  <span>{primaryAction.label}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate(openProblems.length > 0 ? 'problems' : 'orders')}
-                  className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
-                >
-                  {openProblems.length > 0 ? 'Lihat Problem →' : 'Kontrol Asah →'}
-                </button>
-              </div>
+          <div className="border-t border-slate-200 dark:border-[#1E2D45] pt-3.5 space-y-2.5">
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              <strong className="font-mono text-slate-900 dark:text-white">{pendingTickets.length}</strong> tiket tumpul ·{' '}
+              <strong className="font-mono text-slate-900 dark:text-white">{agingAlerts.nearMaxRegrind.length}</strong> unit mendekati
+              maks regrind.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={primaryAction.onClick}
+                className="exec-touch exec-btn-primary rounded-lg px-3 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <PrimaryActionIcon className="h-3.5 w-3.5" />
+                <span>{primaryAction.label}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate(openProblems.length > 0 ? 'problems' : 'orders')}
+                className="exec-touch exec-btn-secondary rounded-lg px-3 py-2 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>{openProblems.length > 0 ? 'Lihat Problem' : 'Kontrol Asah'}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </div>
       </section>
 
       {/* Quiet Footer */}
-      <footer className="pt-1 text-center text-[11px] text-slate-400 dark:text-slate-500">
+      <footer className="pt-1 text-center text-xs text-slate-600 dark:text-slate-400">
         Sinkron terakhir {lastSyncedAt || '—'} · Cutover {settings.cutoverDate} · Sumber: Cloud Firestore BladeTrack
       </footer>
 
@@ -2046,7 +2287,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           vendorMap={vendorMap}
           settings={settings}
           onClose={() => setJourneyOrder(null)}
-          onOpenOrderPage={() => onNavigate('orders')}
+          onOpenOrderPage={(oid) => onNavigate('orders', undefined, undefined, `ORDER:${oid}`)}
           onInspectUnit={(uid) => onNavigate('scan', uid)}
         />
       )}

@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
-import { LogOut, ShieldAlert } from 'lucide-react';
+import { Check, Copy, ExternalLink, LogOut, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { useApp } from '../context/AppContext';
+import { isSafeHttpUrl } from '../lib/security';
 import { PWAInstallButton } from './PWAControls';
 
 const ICON_SRC = `${import.meta.env.BASE_URL || '/'}icon.svg`;
 
 export const LoginScreen: React.FC = () => {
-  const { fbUser, profile, authError, clearAuthError, loginWithGoogle, logout } = useApp();
+  const { fbUser, profile, authError, clearAuthError, loginWithGoogle, refreshUserProfile, logout } = useApp();
   const [busy, setBusy] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [copiedUid, setCopiedUid] = useState(false);
 
   const handleLogin = async () => {
     setBusy(true);
@@ -18,7 +22,30 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
+  const handleCopyUid = async () => {
+    const uid = profile?.uid || fbUser?.uid || '';
+    if (!uid || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(uid);
+      setCopiedUid(true);
+      window.setTimeout(() => setCopiedUid(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleRefreshStatus = async () => {
+    setCheckingStatus(true);
+    try {
+      await refreshUserProfile();
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
   const isPending = Boolean(fbUser && profile && (!profile.active || profile.role === 'PENDING'));
+  const firestoreDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || '(default)';
+  const consoleUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firestoreDbId}/data`;
 
   return (
     <div className="min-h-screen flex flex-col justify-between exec-sidebar-bg text-white p-6">
@@ -31,8 +58,8 @@ export const LoginScreen: React.FC = () => {
             <div className="font-display text-sm font-extrabold tracking-tight text-white">
               BLADETRACK
             </div>
-            <div className="font-display text-[10px] font-bold tracking-wider text-cyan-400">
-              TOOL DASHBOARD
+            <div className="font-display text-xs font-semibold tracking-wide text-cyan-300">
+              TOOL CONTROL TOWER
             </div>
           </div>
         </div>
@@ -40,51 +67,100 @@ export const LoginScreen: React.FC = () => {
       </div>
 
       <main className="flex-1 flex items-center justify-center py-12">
-        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111B2E] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-[#1E2D45] shadow-2xl p-8">
+        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[var(--surface-bg)] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[var(--surface-border)] shadow-2xl p-6 sm:p-8">
           {isPending ? (
             <>
-              <div className="flex items-center gap-3 text-amber-500">
-                <ShieldAlert className="h-6 w-6 shrink-0" />
+              <div className="flex items-center gap-3 text-amber-700 dark:text-amber-400">
+                <ShieldAlert className="h-6 w-6 shrink-0" aria-hidden="true" />
                 <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
                   Menunggu Aktivasi Akun
                 </h1>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              <p className="mt-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
                 Akun <span className="font-mono font-medium text-slate-900 dark:text-white">{profile?.email}</span> sudah
-                tercatat. Hubungi <strong>Admin Sistem</strong> untuk menetapkan peran (role) dan
-                mengaktifkan akses Anda.
+                tercatat dengan status <span className="font-mono font-semibold">PENDING</span>. Hubungi{' '}
+                <strong>Admin Sistem</strong> untuk menetapkan peran dan mengaktifkan akses Anda.
               </p>
-              <button
-                type="button"
-                onClick={logout}
-                className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                <LogOut className="h-4 w-4" />
-                Keluar & Ganti Akun
-              </button>
+
+              <div className="mt-4 rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-slate-900/60 p-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600 dark:text-slate-400">UID Akun</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyUid}
+                    aria-label="Salin UID akun"
+                    className="inline-flex items-center gap-1 font-mono text-xs font-medium text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
+                  >
+                    <span>{profile?.uid || fbUser?.uid}</span>
+                    {copiedUid ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-[var(--surface-border)] text-slate-700 dark:text-slate-300 leading-relaxed">
+                  <strong>Admin Pertama (Database Baru):</strong> Buka koleksi{' '}
+                  <code className="font-mono">users/{profile?.uid || fbUser?.uid}</code> di Firebase Console proyek{' '}
+                  <code className="font-mono">{firebaseConfig.projectId}</code>, lalu ubah{' '}
+                  <code className="font-mono">role: &quot;ADMIN&quot;</code> dan{' '}
+                  <code className="font-mono">active: true</code>.{' '}
+                  {isSafeHttpUrl(consoleUrl) && (
+                    <a
+                      href={consoleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-blue-700 dark:text-cyan-400 font-semibold hover:underline"
+                    >
+                      <span>Buka Firebase Console</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-5 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  disabled={checkingStatus}
+                  onClick={handleRefreshStatus}
+                  className="w-full exec-btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className={`h-4 w-4 ${checkingStatus ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>{checkingStatus ? 'Memeriksa Status...' : 'Periksa Status Akun'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  <span>Keluar & Ganti Akun</span>
+                </button>
+              </div>
             </>
           ) : (
             <>
               <div className="flex items-center gap-3.5">
-                <div className="h-12 w-12 rounded-2xl bg-[#070D24] flex items-center justify-center shadow-md shrink-0">
+                <div className="h-12 w-12 rounded-xl bg-[#0B1324] flex items-center justify-center shadow-sm shrink-0">
                   <img src={ICON_SRC} alt="BladeTrack Emblem" className="h-9 w-9 rounded-lg" />
                 </div>
                 <div>
                   <h1 className="font-display text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                     Monitoring Saw Blade & Cutter
                   </h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
                     Plant RDJ-01 · Warehouse Tool Control
                   </p>
                 </div>
               </div>
 
-              <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              <p className="mt-5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
                 Sistem pelacakan siklus hidup alat potong berbasis <strong>Unit_ID</strong>, pemindaian
                 QR Code, Movement Log append-only, dan kontrol pengasahan vendor.
               </p>
 
-              <div className="mt-6 border-t border-slate-200 dark:border-[#1E2D45] pt-6">
+              <div className="mt-6 border-t border-slate-200 dark:border-[var(--surface-border)] pt-6">
                 {authError && (
                   <div
                     role="alert"
@@ -94,10 +170,10 @@ export const LoginScreen: React.FC = () => {
                     <button
                       type="button"
                       onClick={clearAuthError}
-                      className="text-rose-500 hover:text-rose-700 dark:hover:text-rose-100 font-bold shrink-0 cursor-pointer"
+                      className="inline-flex items-center justify-center rounded p-1 text-rose-700 hover:text-rose-900 dark:text-rose-300 dark:hover:text-rose-100 shrink-0 cursor-pointer"
                       aria-label="Tutup pesan error"
                     >
-                      ×
+                      <X className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
                 )}
@@ -127,7 +203,7 @@ export const LoginScreen: React.FC = () => {
                   </svg>
                   <span>{busy ? 'Membuka Google Sign-In...' : 'Masuk dengan Akun Google'}</span>
                 </button>
-                <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-3 text-center text-xs text-slate-600 dark:text-slate-400">
                   Gunakan akun individual untuk pencatatan audit trail yang sah.
                 </p>
               </div>
@@ -136,7 +212,7 @@ export const LoginScreen: React.FC = () => {
         </div>
       </main>
 
-      <footer className="max-w-5xl w-full mx-auto text-center text-xs text-slate-400">
+      <footer className="max-w-5xl w-full mx-auto text-center text-xs text-slate-300">
         BladeTrack · 10 Aktivitas Resmi · Cloud Firestore
       </footer>
     </div>

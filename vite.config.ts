@@ -11,6 +11,37 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'safe-dev-sw-stub',
+        apply: 'serve',
+        resolveId(id) {
+          if (id === '/@vite-plugin-pwa/pwa-entry-point-loaded' || id.endsWith('/@vite-plugin-pwa/pwa-entry-point-loaded')) {
+            return '\0safe-dev-sw-stub';
+          }
+          return null;
+        },
+        load(id) {
+          if (id === '\0safe-dev-sw-stub') {
+            return 'export default function registerDevSW() {}';
+          }
+          return null;
+        },
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const url = req.url?.split('?')[0];
+            if (url === '/dev-sw.js' || url === '/sw.js') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(
+                "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', () => self.registration.unregister());\n"
+              );
+              return;
+            }
+            next();
+          });
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],

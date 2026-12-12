@@ -6,16 +6,34 @@ import {
   Download,
   FileSpreadsheet,
   History,
+  Link2,
   RefreshCw,
   Save,
+  Search,
   Shield,
+  Sparkles,
   Trash2,
+  Unlink,
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { useEscapeKey } from '../hooks/useEscapeKey';
+import { Modal } from '../components/Modal';
 import { formatUserError } from '../lib/errors';
 import { buildMultiSheetWorkbookBytes, exportRowsToXlsx } from '../lib/excel';
+import { getSheetsAccessToken } from '../lib/firebase';
+import {
+  extractSpreadsheetId,
+  fetchSheetRangesBatch,
+  fetchSpreadsheetMetadata,
+  GoogleSheetsAuthExpiredError,
+  type SpreadsheetMetadata,
+} from '../lib/googleSheets';
+import {
+  auditAndReconstructLegacySheets,
+  detectLegacySheetMapping,
+  type LegacyAuditResult,
+  type SheetRoleMapping,
+} from '../lib/legacyAudit';
 import {
   deleteUserAccount,
   fetchAllUsers,
@@ -56,6 +74,10 @@ export const AdminPage: React.FC = () => {
     machines,
     toolMachines,
     vendors,
+    sheetsConnected,
+    sheetsAccountEmail,
+    connectGoogleSheets,
+    disconnectGoogleSheets,
     refreshAll,
     refreshSettings,
     notify,
@@ -75,14 +97,31 @@ export const AdminPage: React.FC = () => {
     regrindOrders: 0,
   });
   const [importMode, setImportMode] = useState<'ACTUAL_STATUS' | 'RESET_READY'>('ACTUAL_STATUS');
-  const [importing, setImporting] = useState<'master' | 'full' | null>(null);
-  const [confirmImport, setConfirmImport] = useState<'master' | 'full' | null>(null);
+  const [importing, setImporting] = useState<'master' | 'full' | 'sheets' | null>(null);
+  const [confirmImport, setConfirmImport] = useState<'master' | 'full' | 'sheets' | null>(null);
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfile | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
 
-  useEscapeKey(Boolean(confirmImport) && !importing, () => setConfirmImport(null));
-  useEscapeKey(Boolean(deleteUserTarget) && !deletingUser, () => setDeleteUserTarget(null));
+  // Google Sheets Direct Sync & Audit state
+  const [sheetUrlInput, setSheetUrlInput] = useState('');
+  const [connectingSheets, setConnectingSheets] = useState(false);
+  const [loadingSheetMeta, setLoadingSheetMeta] = useState(false);
+  const [auditingSheets, setAuditingSheets] = useState(false);
+  const [sheetMeta, setSheetMeta] = useState<SpreadsheetMetadata | null>(null);
+  const [sheetMapping, setSheetMapping] = useState<SheetRoleMapping>({
+    movementsTab: '',
+    toolsTab: '',
+    unitsTab: '',
+    regrindTab: '',
+    machinesTab: '',
+    toolMachinesTab: '',
+    vendorsTab: '',
+    dashboardTab: '',
+  });
+  const [sheetsAuditResult, setSheetsAuditResult] = useState<LegacyAuditResult | null>(null);
+  const [auditSearch, setAuditSearch] = useState('');
+
   const [progress, setProgress] = useState<{ done: number; total: number; stage: string } | null>(
     null
   );
@@ -172,6 +211,32 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const handleUserRoleChange = async (u: UserProfile, newRole: UserRole) => {
+    try {
+      await updateUserRole(
+        u.uid,
+        newRole,
+        newRole !== 'PENDING',
+        u.plant || 'RDJ-01',
+        profile?.displayName
+      );
+      notify(`Role ${u.email} diubah ke ${newRole}.`, 'success');
+      setUsers(await fetchAllUsers());
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal mengubah role pengguna.'), 'error');
+    }
+  };
+
+  const handleUserActiveToggle = async (u: UserProfile, active: boolean) => {
+    try {
+      await updateUserRole(u.uid, u.role, active, u.plant || 'RDJ-01', profile?.displayName);
+      notify(`Status akun ${u.email} diperbarui.`, 'info');
+      setUsers(await fetchAllUsers());
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal mengubah status akun.'), 'error');
+    }
+  };
+
   const handleImportSeed = async () => {
     if (!seedInfo || importing) return;
     setImporting('master');
@@ -224,6 +289,166 @@ export const AdminPage: React.FC = () => {
       notify(formatUserError(err, 'Gagal impor Full Clean Migration.'), 'error');
     } finally {
       setImporting(null);
+    }
+  };
+
+  const handleConnectSheets = async () => {
+    if (connectingSheets) return;
+    setConnectingSheets(true);
+    try {
+      const token = await connectGoogleSheets();
+      if (token) {
+        notify('Google Sheets berhasil terhubung (read-only).', 'success');
+      }
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal menghubungkan akun Google Sheets.'), 'error');
+    } finally {
+      setConnectingSheets(false);
+    }
+  };
+
+  const handleLoadSpreadsheetTabs = async () => {
+    const spreadsheetId = extractSpreadsheetId(sheetUrlInput);
+    if (!spreadsheetId) {
+      notify('Masukkan link atau ID Google Spreadsheet yang valid.', 'warning');
+      return;
+    }
+    const token = getSheetsAccessToken();
+    if (!token) {
+      notify('Hubungkan akun Google Sheets terlebih dahulu.', 'warning');
+      return;
+    }
+    setLoadingSheetMeta(true);
+    try {
+      const meta = await fetchSpreadsheetMetadata(spreadsheetId, token);
+      setSheetMeta(meta);
+      setSheetMapping(detectLegacySheetMapping(meta.sheets.map((s) => s.title)));
+      setSheetsAuditResult(null);
+      notify(`Berhasil memuat ${meta.sheets.length} tab dari "${meta.title}".`, 'success');
+    } catch (err) {
+      if (err instanceof GoogleSheetsAuthExpiredError) {
+        disconnectGoogleSheets();
+      }
+      notify(formatUserError(err, 'Gagal membaca metadata Google Spreadsheet.'), 'error');
+    } finally {
+      setLoadingSheetMeta(false);
+    }
+  };
+
+  const handleRunSheetsAudit = async () => {
+    if (!sheetMeta || auditingSheets) return;
+    const token = getSheetsAccessToken();
+    if (!token) {
+      notify('Token akses Google Sheets tidak aktif. Silakan hubungkan ulang.', 'warning');
+      return;
+    }
+    const tabsToFetch = Array.from(
+      new Set(Object.values(sheetMapping).filter((v): v is string => Boolean(v)))
+    );
+    if (!sheetMapping.movementsTab) {
+      notify('Pilih tab "Tool Movements" terlebih dahulu untuk audit transaksi.', 'warning');
+      return;
+    }
+    setAuditingSheets(true);
+    try {
+      const [sheetRows, existingCorrections] = await Promise.all([
+        fetchSheetRangesBatch(sheetMeta.spreadsheetId, tabsToFetch, token),
+        fetchIdentifierCorrections(200).catch(() => []),
+      ]);
+      const result = auditAndReconstructLegacySheets({
+        spreadsheetTitle: `${sheetMeta.title} (Google Sheets)`,
+        sheetRows,
+        mapping: sheetMapping,
+        baseline: {
+          toolTypes: fullInfo?.toolTypes || toolTypes,
+          machines: fullInfo?.machines || machines,
+          toolMachines: fullInfo?.toolMachines || toolMachines,
+          vendors: fullInfo?.vendors || vendors,
+          toolUnits: fullInfo?.toolUnits || toolUnits,
+          identifierCorrections: existingCorrections,
+        },
+      });
+      setSheetsAuditResult(result);
+      notify(
+        `Audit selesai: ${result.payload.counts.movementLogs} log valid, ${result.payload.counts.auditChanges} perubahan tercatat (${result.payload.verifierErrors} error).`,
+        result.payload.verifierErrors === 0 ? 'success' : 'warning'
+      );
+    } catch (err) {
+      if (err instanceof GoogleSheetsAuthExpiredError) {
+        disconnectGoogleSheets();
+      }
+      notify(formatUserError(err, 'Gagal menarik & mengaudit data Google Sheets.'), 'error');
+    } finally {
+      setAuditingSheets(false);
+    }
+  };
+
+  const handleImportSheetsAudit = async () => {
+    if (!sheetsAuditResult || importing) return;
+    if (sheetsAuditResult.payload.verifierErrors > 0) {
+      notify('Hasil audit masih memiliki error verifikasi dan tidak dapat diimpor.', 'error');
+      return;
+    }
+    setImporting('sheets');
+    const p = sheetsAuditResult.payload;
+    const estTotal =
+      p.counts.vendors +
+      p.counts.machines +
+      p.counts.toolTypes +
+      p.counts.toolMachines +
+      p.counts.toolUnits +
+      p.counts.regrindOrders +
+      p.counts.movementLogs +
+      1;
+    setProgress({ done: 0, total: estTotal, stage: 'Mengimpor hasil audit Google Sheets...' });
+    try {
+      const res = await importFullMigrationBatched(
+        p,
+        (done, total, stage) => setProgress({ done, total, stage }),
+        profile?.displayName
+      );
+      notify(
+        `Impor dari Google Sheets selesai: ${res.writtenLogs} movement log ditulis${
+          res.skippedLogs > 0 ? ` (${res.skippedLogs} sudah ada, dilewati)` : ''
+        }.`,
+        'success'
+      );
+      const nextCounts = await fetchMigrationLiveCounts();
+      setLiveCounts(nextCounts);
+      await refreshAll();
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal mengimpor hasil audit Google Sheets.'), 'error');
+    } finally {
+      setImporting(null);
+    }
+  };
+
+  const handleDownloadAuditedExcel = async () => {
+    if (!sheetsAuditResult || downloadingExcel) return;
+    setDownloadingExcel(true);
+    try {
+      const bytes = await buildWorkbookBytesFromPayload(sheetsAuditResult.payload);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const blob = new Blob([copy.buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = sheetsAuditResult.payload.excelFileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      notify(
+        `File ${sheetsAuditResult.payload.excelFileName} berhasil diunduh (${Math.round(bytes.byteLength / 1024)} KB).`,
+        'success'
+      );
+    } catch (err) {
+      notify(formatUserError(err, 'Gagal membuat Excel hasil audit.'), 'error');
+    } finally {
+      setDownloadingExcel(false);
     }
   };
 
@@ -411,12 +636,16 @@ export const AdminPage: React.FC = () => {
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Administrasi, Impor Master & Audit
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Kelola migrasi Master Data, parameter SLA/aging, feature flags, peran pengguna, dan audit trail.
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs overflow-x-auto">
+        <div
+          role="tablist"
+          aria-label="Navigasi Administrasi"
+          className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs"
+        >
           {(
             [
               { id: 'import', label: 'Impor Master' },
@@ -429,11 +658,13 @@ export const AdminPage: React.FC = () => {
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={tab === t.id}
               onClick={() => setTab(t.id as Tab)}
-              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap cursor-pointer ${
+              className={`exec-touch px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer ${
                 tab === t.id
-                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                  : 'text-slate-500'
+                  ? 'bg-slate-100 dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {t.label}
@@ -452,7 +683,7 @@ export const AdminPage: React.FC = () => {
                 Status Koleksi Cloud Firestore Saat Ini
               </div>
               {settings.masterImported && (
-                <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>
                     Terakhir impor: <span className="font-mono">{settings.masterImportMode}</span> ·{' '}
@@ -476,9 +707,12 @@ export const AdminPage: React.FC = () => {
                   key={c.label}
                   className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5"
                 >
-                  <div className="text-slate-500 text-[11px] truncate">{c.label}</div>
+                  <div className="text-slate-600 dark:text-slate-400 text-xs truncate">{c.label}</div>
                   <div className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                    {c.live} <span className="text-[11px] font-normal text-slate-400">/ {c.seed}</span>
+                    {c.live}{' '}
+                    <span className="text-xs font-normal text-slate-600 dark:text-slate-400">
+                      / {c.seed}
+                    </span>
                   </div>
                 </div>
               ))}
@@ -486,16 +720,16 @@ export const AdminPage: React.FC = () => {
 
             {progress && (
               <div className="space-y-1.5 pt-1">
-                <div className="flex justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="flex justify-between font-mono text-xs text-slate-600 dark:text-slate-400">
                   <span>{progress.stage}</span>
-                  <span>
+                  <span className="tabular-nums">
                     {progress.done}/{progress.total} (
                     {Math.round((progress.done / Math.max(1, progress.total)) * 100)}%)
                   </span>
                 </div>
                 <div className="h-2 w-full rounded bg-slate-200 dark:bg-[#0B1220] overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-cyan-500 to-blue-600 transition-all"
+                    className="h-full bg-[var(--accent-primary)] transition-all"
                     style={{
                       width: `${Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))}%`,
                     }}
@@ -505,17 +739,397 @@ export const AdminPage: React.FC = () => {
             )}
           </div>
 
+          {/* Card 0: Tarik & Audit Langsung dari Google Sheets */}
+          <div className="exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Sparkles className="h-5 w-5 text-blue-600 dark:text-cyan-400 mt-0.5 shrink-0" />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                      Tarik & Audit Langsung dari Google Sheets
+                    </h2>
+                    <span className="font-mono text-xs font-semibold text-blue-700 dark:text-cyan-400 border border-blue-500/30 rounded px-1.5 py-0.5">
+                      READ-ONLY
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    Ambil seluruh tab spreadsheet lama langsung dari akun Google Anda, audit bug &amp;
+                    rekonsiliasi urutan status hingga 0 error, lalu unduh Excel bersih atau impor ke
+                    BladeTrack.
+                  </p>
+                </div>
+              </div>
+
+              {sheetsConnected ? (
+                <div className="flex items-center gap-2 text-xs shrink-0">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-emerald-700 dark:text-emerald-300 font-medium">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span className="max-w-[180px] truncate">{sheetsAccountEmail || 'Google Terhubung'}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      disconnectGoogleSheets();
+                      setSheetMeta(null);
+                      setSheetsAuditResult(null);
+                    }}
+                    className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+                    title="Putuskan koneksi Google Sheets"
+                  >
+                    <Unlink className="h-3.5 w-3.5" />
+                    Putuskan
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={connectingSheets}
+                  onClick={handleConnectSheets}
+                  className="exec-touch gsi-material-button inline-flex items-center gap-2.5 rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 shadow-2xs hover:bg-slate-50 dark:hover:bg-[#16233A] disabled:opacity-50 shrink-0 cursor-pointer"
+                >
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                    />
+                  </svg>
+                  <span>
+                    {connectingSheets ? 'Menghubungkan...' : 'Hubungkan Google Sheets (Sign in with Google)'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {sheetsConnected && (
+              <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4 text-xs">
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="text"
+                    aria-label="Link atau ID Google Spreadsheet"
+                    value={sheetUrlInput}
+                    onChange={(e) => setSheetUrlInput(e.target.value)}
+                    placeholder="Tempel link Google Sheets (https://docs.google.com/spreadsheets/d/...) atau ID Spreadsheet"
+                    className="flex-1 rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    disabled={loadingSheetMeta || !sheetUrlInput.trim()}
+                    onClick={handleLoadSpreadsheetTabs}
+                    className="exec-touch inline-flex items-center justify-center gap-2 rounded-xl exec-btn-primary px-4 py-2 font-semibold whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    {loadingSheetMeta ? 'Memuat Tab...' : 'Muat Daftar Tab'}
+                  </button>
+                </div>
+
+                {sheetMeta && (
+                  <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {sheetMeta.title}
+                        </div>
+                        <div className="text-xs text-slate-600 dark:text-slate-400">
+                          {sheetMeta.sheets.length} tab terdeteksi · Sesuaikan pemetaan tab bila diperlukan:
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={auditingSheets || !sheetMapping.movementsTab}
+                        onClick={handleRunSheetsAudit}
+                        className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-4 py-2 font-semibold whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${auditingSheets ? 'animate-spin' : ''}`} />
+                        {auditingSheets ? 'Mengaudit Data...' : 'Tarik & Audit Seluruh Data'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {(
+                        [
+                          { key: 'movementsTab', label: 'Tool Movements *' },
+                          { key: 'toolsTab', label: 'Master Tools' },
+                          { key: 'unitsTab', label: 'Master Tool Units' },
+                          { key: 'regrindTab', label: 'Pengajuan / Kontrol Asah' },
+                          { key: 'machinesTab', label: 'Master Mesin' },
+                          { key: 'toolMachinesTab', label: 'Relasi Tool–Mesin' },
+                          { key: 'vendorsTab', label: 'Master Vendor' },
+                          { key: 'dashboardTab', label: 'Dashboard Stok (Audit Bug)' },
+                        ] as const
+                      ).map((field) => (
+                        <div key={field.key}>
+                          <label
+                            htmlFor={`sheet-map-${field.key}`}
+                            className="block text-xs text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            {field.label}
+                          </label>
+                          <select
+                            id={`sheet-map-${field.key}`}
+                            value={sheetMapping[field.key]}
+                            onChange={(e) =>
+                              setSheetMapping((prev) => ({ ...prev, [field.key]: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">— Tidak Ada / Gunakan Baseline —</option>
+                            {sheetMeta.sheets.map((s) => (
+                              <option key={s.sheetId} value={s.title}>
+                                {s.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {sheetsAuditResult && (() => {
+                  const filteredAuditChanges = (sheetsAuditResult.payload.auditChanges || [])
+                    .filter((row) => {
+                      const q = auditSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        row.unitId.toLowerCase().includes(q) ||
+                        row.category.toLowerCase().includes(q) ||
+                        row.detail.toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 60);
+
+                  return (
+                    <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                          Hasil Audit &amp; Rekonsiliasi Langsung
+                        </div>
+                        <span
+                          className={`font-mono text-xs font-semibold border rounded px-2 py-0.5 ${
+                            sheetsAuditResult.payload.verifierErrors === 0
+                              ? 'text-emerald-700 dark:text-emerald-400 border-emerald-500/40'
+                              : 'text-rose-700 dark:text-rose-400 border-rose-500/40'
+                          }`}
+                        >
+                          VERIFIER: {sheetsAuditResult.payload.verifierErrors} ERROR
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                        {[
+                          {
+                            label: 'Transaksi Mentah',
+                            value: sheetsAuditResult.payload.summary.rawLegacyMovements,
+                          },
+                          {
+                            label: 'Log Bersih',
+                            value: sheetsAuditResult.payload.counts.movementLogs,
+                          },
+                          {
+                            label: 'Unit Fisik',
+                            value: sheetsAuditResult.payload.counts.toolUnits,
+                          },
+                          {
+                            label: 'Master Tools',
+                            value: sheetsAuditResult.payload.counts.toolTypes,
+                          },
+                          {
+                            label: 'Order Asah',
+                            value: sheetsAuditResult.payload.counts.regrindOrders,
+                          },
+                          {
+                            label: 'Catatan Audit',
+                            value: sheetsAuditResult.payload.counts.auditChanges,
+                          },
+                        ].map((stat) => (
+                          <div
+                            key={stat.label}
+                            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5"
+                          >
+                            <div className="text-xs text-slate-600 dark:text-slate-400">{stat.label}</div>
+                            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                              {stat.value}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {sheetsAuditResult.findings.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                            Ringkasan Temuan Audit
+                          </div>
+                          <div className="divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70">
+                            {sheetsAuditResult.findings.map((f) => (
+                              <div key={f.id} className="px-3.5 py-2.5 flex items-start gap-2.5">
+                                <span
+                                  className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
+                                    f.severity === 'warning'
+                                      ? 'bg-amber-500'
+                                      : f.severity === 'fixed'
+                                      ? 'bg-emerald-500'
+                                      : 'bg-sky-500'
+                                  }`}
+                                />
+                                <div>
+                                  <div className="font-semibold text-slate-900 dark:text-slate-100">
+                                    {f.title}
+                                  </div>
+                                  <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                                    {f.detail}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {(sheetsAuditResult.payload.auditChanges?.length || 0) > 0 && (
+                        <div className="space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                              Pratinjau Audit Perubahan (
+                              {sheetsAuditResult.payload.auditChanges?.length || 0} baris)
+                            </div>
+                            <div className="relative w-full sm:w-64">
+                              <Search className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="text"
+                                aria-label="Cari perubahan audit Google Sheets"
+                                value={auditSearch}
+                                onChange={(e) => setAuditSearch(e.target.value)}
+                                placeholder="Cari Unit_ID atau kategori..."
+                                className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] pl-8 pr-3 py-1.5 text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Mobile cards */}
+                          <div className="md:hidden max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45]">
+                            {filteredAuditChanges.map((row, idx) => (
+                              <div key={`${row.category}-${row.unitId}-${idx}`} className="p-3 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                    {row.unitId}
+                                  </span>
+                                  <span className="font-mono text-xs text-slate-600 dark:text-slate-400">
+                                    {row.action}
+                                  </span>
+                                </div>
+                                <div className="font-mono text-xs text-slate-600 dark:text-slate-400">
+                                  {row.category}
+                                </div>
+                                <p className="text-xs text-slate-700 dark:text-slate-300">{row.detail}</p>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Desktop table */}
+                          <div className="hidden md:block max-h-60 overflow-auto rounded-xl border border-slate-200 dark:border-[#1E2D45]">
+                            <table className="w-full text-left text-xs">
+                              <thead className="sticky top-0 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#1E2D45] text-slate-600 dark:text-slate-300">
+                                <tr>
+                                  <th className="px-3 py-2 font-medium">Kategori</th>
+                                  <th className="px-3 py-2 font-medium">Unit / Kode</th>
+                                  <th className="px-3 py-2 font-medium">Aksi</th>
+                                  <th className="px-3 py-2 font-medium">Detail Perbaikan</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
+                                {filteredAuditChanges.map((row, idx) => (
+                                  <tr
+                                    key={`${row.category}-${row.unitId}-${idx}`}
+                                    className="hover:bg-slate-50 dark:hover:bg-[#16233A]"
+                                  >
+                                    <td className="px-3 py-1.5 font-mono text-xs whitespace-nowrap">
+                                      {row.category}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono text-xs font-semibold whitespace-nowrap">
+                                      {row.unitId}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono text-xs whitespace-nowrap">
+                                      {row.action}
+                                    </td>
+                                    <td className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300">
+                                      {row.detail}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          disabled={downloadingExcel}
+                          onClick={handleDownloadAuditedExcel}
+                          className="exec-touch inline-flex items-center gap-2 rounded-xl border border-emerald-500/60 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Download className="h-4 w-4" />
+                          {downloadingExcel
+                            ? 'Menyiapkan Excel...'
+                            : 'Download Excel (.xlsx) Hasil Audit (9 Sheet)'}
+                        </button>
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={
+                              Boolean(importing) || sheetsAuditResult.payload.verifierErrors > 0
+                            }
+                            onClick={() => setConfirmImport('sheets')}
+                            className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                          >
+                            <History className="h-4 w-4" />
+                            {importing === 'sheets'
+                              ? 'Mengimpor Hasil Audit ke Firestore...'
+                              : `Impor Hasil Audit ke Firestore (${
+                                  sheetsAuditResult.payload.counts.toolTypes +
+                                  sheetsAuditResult.payload.counts.toolUnits +
+                                  sheetsAuditResult.payload.counts.machines +
+                                  sheetsAuditResult.payload.counts.toolMachines +
+                                  sheetsAuditResult.payload.counts.vendors +
+                                  sheetsAuditResult.payload.counts.regrindOrders +
+                                  sheetsAuditResult.payload.counts.movementLogs
+                                } record)`}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+
           {/* Card 1: Download Excel Bersih + Impor Full Clean */}
           <div className="exec-card border-emerald-500/40 bg-white dark:bg-[#111B2E] p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <FileSpreadsheet className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
+                <FileSpreadsheet className="h-5 w-5 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" />
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                       Paket Migrasi Full Clean (Terverifikasi 0 Error)
                     </h2>
-                    <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/40 rounded px-1.5 py-0.5">
+                    <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-500/40 rounded px-1.5 py-0.5">
                       VERIFIER: {fullInfo?.verifierErrors ?? 0} ERROR
                     </span>
                   </div>
@@ -535,26 +1149,26 @@ export const AdminPage: React.FC = () => {
             {fullInfo && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                 <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-[11px] text-slate-500">MIGRASI_ASLI</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">MIGRASI_ASLI</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                     {fullInfo.summary.bySource.MIGRASI_ASLI ?? 0}
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-[11px] text-slate-500">MIGRASI_DILENGKAPI</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums text-amber-500">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">MIGRASI_DILENGKAPI</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-300">
                     {fullInfo.summary.bySource.MIGRASI_DILENGKAPI ?? 0}
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-[11px] text-slate-500">MIGRASI_REKONSTRUKSI</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums text-sky-500">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">MIGRASI_REKONSTRUKSI</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-sky-700 dark:text-sky-400">
                     {fullInfo.summary.bySource.MIGRASI_REKONSTRUKSI ?? 0}
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-[11px] text-slate-500">Catatan Audit</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">Catatan Audit</div>
+                  <div className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                     {fullInfo.counts.auditChanges} baris
                   </div>
                 </div>
@@ -566,7 +1180,7 @@ export const AdminPage: React.FC = () => {
                 type="button"
                 disabled={downloadingExcel}
                 onClick={handleDownloadExcel}
-                className="inline-flex items-center gap-2 rounded-md border border-emerald-500/60 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                className="exec-touch inline-flex items-center gap-2 rounded-md border border-emerald-500/60 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
               >
                 <Download className="h-4 w-4" />
                 {downloadingExcel
@@ -579,7 +1193,7 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   disabled={Boolean(importing) || !fullInfo}
                   onClick={() => setConfirmImport('full')}
-                  className="inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <History className="h-4 w-4" />
                   {importing === 'full'
@@ -599,7 +1213,7 @@ export const AdminPage: React.FC = () => {
               )}
             </div>
 
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Catatan: Karena koleksi <span className="font-mono">movementLogs</span> bersifat
               append-only (tidak bisa ditimpa/dihapus), jika impor dijalankan ulang, transaksi yang
               sudah tersimpan otomatis dilewati dengan aman.
@@ -609,7 +1223,7 @@ export const AdminPage: React.FC = () => {
           {/* Card 2: Opsi Alternatif — Impor Master Saja */}
           <div className="exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4">
             <div className="flex items-start gap-3">
-              <Database className="h-5 w-5 text-slate-400 mt-0.5 shrink-0" />
+              <Database className="h-5 w-5 text-slate-600 dark:text-slate-400 mt-0.5 shrink-0" />
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                   Opsi Alternatif: Impor Master Saja (777 record)
@@ -642,8 +1256,8 @@ export const AdminPage: React.FC = () => {
                       />
                       Status Aktual Sheet
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 pl-5">
-                      Membawa status terakhir (435 SIAP PAKAI, 101 DIPAKAI, 37 DIASAH, 37 MENUNGGU
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 pl-5">
+                      Membawa status terakhir (434 SIAP PAKAI, 102 DIPAKAI, 37 DIASAH, 37 MENUNGGU
                       ASAH), jumlah Regrind, dan mesin/vendor terakhir.
                     </p>
                   </label>
@@ -664,7 +1278,7 @@ export const AdminPage: React.FC = () => {
                       />
                       Reset Semua ke SIAP PAKAI
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 pl-5">
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 pl-5">
                       Semua 610 unit dimulai di GUDANG (SIAP PAKAI, Regrind 0) — cocok untuk stock
                       opname ulang dari awal.
                     </p>
@@ -675,7 +1289,7 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   disabled={Boolean(importing) || !seedInfo}
                   onClick={() => setConfirmImport('master')}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-blue-500 disabled:opacity-50 cursor-pointer"
+                  className="exec-touch exec-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <Database className="h-4 w-4" />
                   {importing === 'master'
@@ -684,7 +1298,7 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Hanya Admin Sistem yang dapat menjalankan impor massal ke Firestore.
               </p>
             )}
@@ -704,45 +1318,53 @@ export const AdminPage: React.FC = () => {
               Feature Flags (Aktifkan Bertahap)
             </h2>
 
-            <label className="flex items-start justify-between gap-4 rounded-md border border-slate-200 dark:border-[#1E2D45] p-3.5 cursor-pointer">
+            <label
+              htmlFor="setting-require-spv"
+              className="flex items-start justify-between gap-4 rounded-md border border-slate-200 dark:border-[#1E2D45] p-3.5 cursor-pointer"
+            >
               <div>
                 <div className="font-semibold text-slate-900 dark:text-slate-100">
                   Wajib Approval Warehouse SPV (Keputusan B)
                 </div>
-                <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-slate-600 dark:text-slate-400 mt-0.5">
                   Jika aktif, transaksi SCRAP / RUSAK, LOLOS CEK KARAT, dan DIALIHKAN KE ASAH dari
                   operator akan masuk ke Antrean Approval SPV sebelum mengubah status resmi.
                 </p>
               </div>
               <input
+                id="setting-require-spv"
                 type="checkbox"
                 disabled={!isSpv}
                 checked={formSettings.requireSpvApproval}
                 onChange={(e) =>
                   setFormSettings({ ...formSettings, requireSpvApproval: e.target.checked })
                 }
-                className="h-4 w-4 mt-1 accent-blue-600"
+                className="h-4 w-4 mt-1 shrink-0 accent-blue-600"
               />
             </label>
 
-            <label className="flex items-start justify-between gap-4 rounded-md border border-slate-200 dark:border-[#1E2D45] p-3.5 cursor-pointer">
+            <label
+              htmlFor="setting-enable-offline"
+              className="flex items-start justify-between gap-4 rounded-md border border-slate-200 dark:border-[#1E2D45] p-3.5 cursor-pointer"
+            >
               <div>
                 <div className="font-semibold text-slate-900 dark:text-slate-100">
                   Izinkan Antrean Transaksi Offline — PENDING_SYNC (Keputusan C)
                 </div>
-                <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-slate-600 dark:text-slate-400 mt-0.5">
                   Jika aktif, operator dapat menyimpan draft transaksi ke IndexedDB saat internet
                   terputus. Status resmi baru berubah setelah sinkronisasi & validasi server.
                 </p>
               </div>
               <input
+                id="setting-enable-offline"
                 type="checkbox"
                 disabled={!isSpv}
                 checked={formSettings.enableOfflineQueue}
                 onChange={(e) =>
                   setFormSettings({ ...formSettings, enableOfflineQueue: e.target.checked })
                 }
-                className="h-4 w-4 mt-1 accent-blue-600"
+                className="h-4 w-4 mt-1 shrink-0 accent-blue-600"
               />
             </label>
           </div>
@@ -751,8 +1373,14 @@ export const AdminPage: React.FC = () => {
             <h2 className="font-display text-sm font-semibold">Parameter Operasional (Master Configuration)</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-500 mb-1">Batas Aging Menunggu Asah (hari)</label>
+                <label
+                  htmlFor="setting-waiting-aging"
+                  className="block text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Batas Aging Menunggu Asah (hari)
+                </label>
                 <input
+                  id="setting-waiting-aging"
                   type="number"
                   disabled={!isSpv}
                   value={formSettings.waitingAgingLimitDays}
@@ -763,8 +1391,14 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Batas Aging di Vendor (hari)</label>
+                <label
+                  htmlFor="setting-vendor-aging"
+                  className="block text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Batas Aging di Vendor (hari)
+                </label>
                 <input
+                  id="setting-vendor-aging"
                   type="number"
                   disabled={!isSpv}
                   value={formSettings.vendorAgingLimitDays}
@@ -775,8 +1409,14 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Window Pemakaian (hari)</label>
+                <label
+                  htmlFor="setting-usage-window"
+                  className="block text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Window Pemakaian (hari)
+                </label>
                 <input
+                  id="setting-usage-window"
                   type="number"
                   disabled={!isSpv}
                   value={formSettings.usageWindowDays}
@@ -787,8 +1427,14 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Z Service Level (95% = 1.65)</label>
+                <label
+                  htmlFor="setting-z-service"
+                  className="block text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Z Service Level (95% = 1.65)
+                </label>
                 <input
+                  id="setting-z-service"
                   type="number"
                   step="0.01"
                   disabled={!isSpv}
@@ -800,8 +1446,14 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Minimum Safety Stock (unit)</label>
+                <label
+                  htmlFor="setting-min-safety"
+                  className="block text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Minimum Safety Stock (unit)
+                </label>
                 <input
+                  id="setting-min-safety"
                   type="number"
                   disabled={!isSpv}
                   value={formSettings.minSafetyStock}
@@ -812,8 +1464,14 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Tanggal Cutover</label>
+                <label
+                  htmlFor="setting-cutover-date"
+                  className="block text-slate-600 dark:text-slate-400 mb-1"
+                >
+                  Tanggal Cutover
+                </label>
                 <input
+                  id="setting-cutover-date"
                   type="date"
                   disabled={!isSpv}
                   value={formSettings.cutoverDate}
@@ -830,13 +1488,13 @@ export const AdminPage: React.FC = () => {
             <button
               type="submit"
               disabled={savingSettings}
-              className="inline-flex items-center gap-2 rounded-xl exec-btn-primary px-4 py-2 font-semibold cursor-pointer"
+              className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-4 py-2 font-semibold cursor-pointer"
             >
               <Save className="h-3.5 w-3.5" />
               {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
             </button>
           ) : (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Hanya Admin Sistem atau Warehouse SPV yang dapat mengubah pengaturan & feature flags.
             </p>
           )}
@@ -845,7 +1503,7 @@ export const AdminPage: React.FC = () => {
 
       {/* Tab: Users & Roles */}
       {tab === 'users' && isAdmin && (
-        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1E2D45] flex items-center justify-between text-xs">
             <span className="font-semibold flex items-center gap-2">
               <Users className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
@@ -853,6 +1511,7 @@ export const AdminPage: React.FC = () => {
             </span>
             <button
               type="button"
+              aria-label="Segarkan daftar pengguna"
               onClick={() => {
                 setLoadingSub(true);
                 fetchAllUsers()
@@ -860,108 +1519,148 @@ export const AdminPage: React.FC = () => {
                   .catch((err) => notify(formatUserError(err, 'Gagal memuat daftar pengguna.'), 'error'))
                   .finally(() => setLoadingSub(false));
               }}
-              className="text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"
+              className="exec-touch inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-cyan-400 cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingSub ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${loadingSub ? 'animate-spin' : ''}`} />
             </button>
           </div>
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Nama / Email</th>
-                <th className="px-4 py-2.5 font-medium">Plant</th>
-                <th className="px-4 py-2.5 font-medium">Role</th>
-                <th className="px-4 py-2.5 font-medium">Aktif</th>
-                <th className="px-4 py-2.5 font-medium text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-              {users.map((u) => (
-                <tr key={u.uid}>
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium text-slate-900 dark:text-slate-100">{u.displayName}</div>
-                    <div className="font-mono text-[11px] text-slate-500">{u.email}</div>
-                  </td>
-                  <td className="px-4 py-2.5 font-mono">{u.plant || 'RDJ-01'}</td>
-                  <td className="px-4 py-2.5">
-                    <select
-                      value={u.role}
-                      disabled={u.uid === profile?.uid}
-                      onChange={async (e) => {
-                        const newRole = e.target.value as UserRole;
-                        try {
-                          await updateUserRole(
-                            u.uid,
-                            newRole,
-                            newRole !== 'PENDING',
-                            u.plant || 'RDJ-01',
-                            profile?.displayName
-                          );
-                          notify(`Role ${u.email} diubah ke ${newRole}.`, 'success');
-                          setUsers(await fetchAllUsers());
-                        } catch (err) {
-                          notify(formatUserError(err, 'Gagal mengubah role pengguna.'), 'error');
-                        }
-                      }}
-                      className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1 text-xs disabled:opacity-50"
-                    >
-                      {(Object.keys(ROLE_LABELS) as UserRole[]).map((rk) => (
-                        <option key={rk} value={rk}>
-                          {ROLE_LABELS[rk]}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="checkbox"
-                      disabled={u.uid === profile?.uid}
-                      checked={u.active}
-                      onChange={async (e) => {
-                        try {
-                          await updateUserRole(
-                            u.uid,
-                            u.role,
-                            e.target.checked,
-                            u.plant || 'RDJ-01',
-                            profile?.displayName
-                          );
-                          notify(`Status akun ${u.email} diperbarui.`, 'info');
-                          setUsers(await fetchAllUsers());
-                        } catch (err) {
-                          notify(formatUserError(err, 'Gagal mengubah status akun.'), 'error');
-                        }
-                      }}
-                      className="accent-blue-600"
-                    />
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
+
+          {/* Mobile cards */}
+          <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
+            {users.map((u) => (
+              <div key={u.uid} className="p-4 space-y-3 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {u.displayName}
+                    </div>
+                    <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
+                      {u.email}
+                    </div>
+                  </div>
+                  <span className="font-mono text-xs text-slate-600 dark:text-slate-400 shrink-0">
+                    {u.plant || 'RDJ-01'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                  <select
+                    aria-label={`Ubah role ${u.displayName || u.email}`}
+                    value={u.role}
+                    disabled={u.uid === profile?.uid}
+                    onChange={(e) => void handleUserRoleChange(u, e.target.value as UserRole)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-xs disabled:opacity-50"
+                  >
+                    {(Object.keys(ROLE_LABELS) as UserRole[]).map((rk) => (
+                      <option key={rk} value={rk}>
+                        {ROLE_LABELS[rk]}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center justify-between gap-3">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        aria-label={`Aktifkan akun ${u.displayName || u.email}`}
+                        disabled={u.uid === profile?.uid}
+                        checked={u.active}
+                        onChange={(e) => void handleUserActiveToggle(u, e.target.checked)}
+                        className="h-4 w-4 accent-blue-600"
+                      />
+                      <span className="text-slate-700 dark:text-slate-300">Akun Aktif</span>
+                    </label>
                     {u.uid !== profile?.uid && !u.active ? (
                       <button
                         type="button"
                         onClick={() => setDeleteUserTarget(u)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] font-medium text-red-600 dark:text-red-400 hover:bg-red-500/20 cursor-pointer"
-                        title="Hapus akun nonaktif / duplikat"
+                        className="exec-touch inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-500/20 cursor-pointer"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                         Hapus
                       </button>
                     ) : (
-                      <span className="text-[11px] text-slate-400">
+                      <span className="text-xs text-slate-600 dark:text-slate-400">
                         {u.uid === profile?.uid ? 'Anda' : 'Aktif'}
                       </span>
                     )}
-                  </td>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">Nama / Email</th>
+                  <th className="px-4 py-2.5 font-medium">Plant</th>
+                  <th className="px-4 py-2.5 font-medium">Role</th>
+                  <th className="px-4 py-2.5 font-medium">Aktif</th>
+                  <th className="px-4 py-2.5 font-medium text-right">Aksi</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
+                {users.map((u) => (
+                  <tr key={u.uid}>
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-slate-900 dark:text-slate-100">{u.displayName}</div>
+                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400">{u.email}</div>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono">{u.plant || 'RDJ-01'}</td>
+                    <td className="px-4 py-2.5">
+                      <select
+                        aria-label={`Ubah role ${u.displayName || u.email}`}
+                        value={u.role}
+                        disabled={u.uid === profile?.uid}
+                        onChange={(e) => void handleUserRoleChange(u, e.target.value as UserRole)}
+                        className="rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1 text-xs disabled:opacity-50"
+                      >
+                        {(Object.keys(ROLE_LABELS) as UserRole[]).map((rk) => (
+                          <option key={rk} value={rk}>
+                            {ROLE_LABELS[rk]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`Aktifkan akun ${u.displayName || u.email}`}
+                        disabled={u.uid === profile?.uid}
+                        checked={u.active}
+                        onChange={(e) => void handleUserActiveToggle(u, e.target.checked)}
+                        className="accent-blue-600"
+                      />
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      {u.uid !== profile?.uid && !u.active ? (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteUserTarget(u)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2 py-1 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-500/20 cursor-pointer"
+                          title="Hapus akun nonaktif / duplikat"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Hapus
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-600 dark:text-slate-400">
+                          {u.uid === profile?.uid ? 'Anda' : 'Aktif'}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {/* Tab: Audit Logs */}
       {tab === 'audit' && canViewAudit && (
-        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
+        <div className="exec-card bg-white dark:bg-[#111B2E] overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1E2D45] flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold flex items-center gap-2">
               <History className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
@@ -988,13 +1687,14 @@ export const AdminPage: React.FC = () => {
                     notify(formatUserError(err, 'Gagal mengekspor audit log.'), 'error');
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#1E2D45] px-2.5 py-1 text-xs font-medium disabled:opacity-40 cursor-pointer"
+                className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium disabled:opacity-40 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 Ekspor XLSX
               </button>
               <button
                 type="button"
+                aria-label="Segarkan audit log"
                 onClick={() => {
                   setLoadingSub(true);
                   fetchAuditLogs(150)
@@ -1002,55 +1702,96 @@ export const AdminPage: React.FC = () => {
                     .catch((err) => notify(formatUserError(err, 'Gagal memuat audit log.'), 'error'))
                     .finally(() => setLoadingSub(false));
                 }}
-                className="text-slate-400 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"
+                className="exec-touch inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-cyan-400 cursor-pointer"
                 title="Segarkan audit log"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingSub ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-4 w-4 ${loadingSub ? 'animate-spin' : ''}`} />
               </button>
             </div>
           </div>
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
-              <tr>
-                <th className="px-3 py-2.5 font-medium">Audit_ID</th>
-                <th className="px-3 py-2.5 font-medium">Actor</th>
-                <th className="px-3 py-2.5 font-medium">Action</th>
-                <th className="px-3 py-2.5 font-medium">Target</th>
-                <th className="px-3 py-2.5 font-medium">Outcome</th>
-                <th className="px-3 py-2.5 font-medium">Ringkasan</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-              {audits.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    {loadingSub ? 'Memuat audit log...' : 'Belum ada catatan audit.'}
-                  </td>
-                </tr>
-              ) : (
-                audits.map((a) => (
-                  <tr key={a.auditId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
-                    <td className="px-3 py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                      {a.auditId}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">{a.actorName}</td>
-                    <td className="px-3 py-2 font-mono whitespace-nowrap">{a.action}</td>
-                    <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">
-                      {a.targetCollection}/{a.targetId}
-                    </td>
-                    <td
-                      className={`px-3 py-2 font-mono whitespace-nowrap ${
-                        a.outcome === 'SUCCESS' ? 'text-emerald-500' : 'text-red-500'
+
+          {/* Mobile cards */}
+          <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
+            {audits.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
+                {loadingSub ? 'Memuat audit log...' : 'Belum ada catatan audit.'}
+              </div>
+            ) : (
+              audits.map((a) => (
+                <div key={a.auditId} className="p-4 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {a.action}
+                    </span>
+                    <span
+                      className={`font-mono font-semibold shrink-0 ${
+                        a.outcome === 'SUCCESS'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-red-700 dark:text-red-400'
                       }`}
                     >
                       {a.outcome}
+                    </span>
+                  </div>
+                  <div className="text-slate-700 dark:text-slate-300">
+                    {a.actorName} ·{' '}
+                    <span className="font-mono text-slate-600 dark:text-slate-400">
+                      {a.targetCollection}/{a.targetId}
+                    </span>
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-400">{a.summary}</p>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                <tr>
+                  <th className="px-3 py-2.5 font-medium">Audit_ID</th>
+                  <th className="px-3 py-2.5 font-medium">Actor</th>
+                  <th className="px-3 py-2.5 font-medium">Action</th>
+                  <th className="px-3 py-2.5 font-medium">Target</th>
+                  <th className="px-3 py-2.5 font-medium">Outcome</th>
+                  <th className="px-3 py-2.5 font-medium">Ringkasan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
+                {audits.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
+                      {loadingSub ? 'Memuat audit log...' : 'Belum ada catatan audit.'}
                     </td>
-                    <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{a.summary}</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  audits.map((a) => (
+                    <tr key={a.auditId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
+                      <td className="px-3 py-2 font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        {a.auditId}
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">{a.actorName}</td>
+                      <td className="px-3 py-2 font-mono whitespace-nowrap">{a.action}</td>
+                      <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">
+                        {a.targetCollection}/{a.targetId}
+                      </td>
+                      <td
+                        className={`px-3 py-2 font-mono font-medium whitespace-nowrap ${
+                          a.outcome === 'SUCCESS'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-red-400'
+                        }`}
+                      >
+                        {a.outcome}
+                      </td>
+                      <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{a.summary}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -1063,8 +1804,11 @@ export const AdminPage: React.FC = () => {
               className="exec-card bg-white dark:bg-[#111B2E] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs items-end"
             >
               <div>
-                <label className="block text-slate-500 mb-1">Unit_ID Lama *</label>
+                <label htmlFor="corr-old-id" className="block text-slate-600 dark:text-slate-400 mb-1">
+                  Unit_ID Lama *
+                </label>
                 <input
+                  id="corr-old-id"
                   type="text"
                   required
                   value={corrOldId}
@@ -1074,8 +1818,11 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Unit_ID Kanonik (Baru) *</label>
+                <label htmlFor="corr-new-id" className="block text-slate-600 dark:text-slate-400 mb-1">
+                  Unit_ID Kanonik (Baru) *
+                </label>
                 <input
+                  id="corr-new-id"
                   type="text"
                   required
                   value={corrNewId}
@@ -1085,8 +1832,11 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Alasan Koreksi *</label>
+                <label htmlFor="corr-reason" className="block text-slate-600 dark:text-slate-400 mb-1">
+                  Alasan Koreksi *
+                </label>
                 <input
+                  id="corr-reason"
                   type="text"
                   required
                   maxLength={200}
@@ -1099,162 +1849,192 @@ export const AdminPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={savingCorr}
-                className="rounded-xl exec-btn-primary px-4 py-2 font-semibold disabled:opacity-50 cursor-pointer"
+                className="exec-touch rounded-xl exec-btn-primary px-4 py-2 font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {savingCorr ? 'Menyimpan...' : 'Simpan Koreksi ID'}
               </button>
             </form>
           )}
 
-          <div className="exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-[#1E2D45]">
-                <tr>
-                  <th className="px-3 py-2.5 font-medium">ID Lama</th>
-                  <th className="px-3 py-2.5 font-medium">ID Kanonik</th>
-                  <th className="px-3 py-2.5 font-medium">Alasan</th>
-                  <th className="px-3 py-2.5 font-medium">Tanggal</th>
-                  <th className="px-3 py-2.5 font-medium">Disetujui Oleh</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {idCorrections.length === 0 ? (
+          <div className="exec-card bg-white dark:bg-[#111B2E] overflow-hidden">
+            {/* Mobile cards */}
+            <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
+              {idCorrections.length === 0 ? (
+                <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
+                  {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi Unit_ID.'}
+                </div>
+              ) : (
+                idCorrections.map((c) => (
+                  <div key={c.oldId} className="p-4 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-mono">
+                        <span className="text-slate-500 dark:text-slate-400 line-through">{c.oldId}</span>
+                        <span className="font-semibold text-blue-700 dark:text-cyan-400">
+                          {c.canonicalId}
+                        </span>
+                      </div>
+                      <span className="font-mono text-slate-600 dark:text-slate-400">
+                        {c.correctedDate || '—'}
+                      </span>
+                    </div>
+                    <p className="text-slate-700 dark:text-slate-200">{c.reason}</p>
+                    <div className="text-slate-600 dark:text-slate-400">
+                      Disetujui: {c.approvedBy || '—'}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-300">
                   <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                      {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi Unit_ID.'}
-                    </td>
+                    <th className="px-3 py-2.5 font-medium">ID Lama</th>
+                    <th className="px-3 py-2.5 font-medium">ID Kanonik</th>
+                    <th className="px-3 py-2.5 font-medium">Alasan</th>
+                    <th className="px-3 py-2.5 font-medium">Tanggal</th>
+                    <th className="px-3 py-2.5 font-medium">Disetujui Oleh</th>
                   </tr>
-                ) : (
-                  idCorrections.map((c) => (
-                    <tr key={c.oldId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
-                      <td className="px-3 py-2 font-mono text-slate-500 line-through whitespace-nowrap">{c.oldId}</td>
-                      <td className="px-3 py-2 font-mono font-semibold text-blue-600 dark:text-cyan-400 whitespace-nowrap">{c.canonicalId}</td>
-                      <td className="px-3 py-2 text-slate-700 dark:text-slate-200">{c.reason}</td>
-                      <td className="px-3 py-2 font-mono text-slate-500 whitespace-nowrap">{c.correctedDate || '—'}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{c.approvedBy || '—'}</td>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
+                  {idCorrections.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
+                        {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi Unit_ID.'}
+                      </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-      {confirmImport && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !importing && setConfirmImport(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
-          >
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                  {confirmImport === 'full'
-                    ? 'Konfirmasi Impor Full Clean'
-                    : 'Konfirmasi Impor Master Data'}
-                </h3>
-                <p className="mt-1 text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {confirmImport === 'full'
-                    ? 'Aksi ini akan menulis batch master data, order asah, dan log migrasi ke Firestore (log yang sudah ada akan dilewati).'
-                    : `Aksi ini akan menimpa 777 record master data dengan mode "${
-                        importMode === 'RESET_READY' ? 'Reset Semua ke SIAP PAKAI' : 'Status Aktual'
-                      }".`}
-                </p>
-                {confirmImport === 'master' && importMode === 'RESET_READY' && (
-                  <p className="mt-2 rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-rose-700 dark:text-rose-300 font-medium">
-                    Peringatan: seluruh 610 unit akan direset menjadi SIAP PAKAI (Regrind 0) di gudang.
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmImport(null)}
-                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = confirmImport;
-                  setConfirmImport(null);
-                  if (target === 'full') void handleImportFullClean();
-                  else void handleImportSeed();
-                }}
-                className="rounded-xl exec-btn-primary px-4 py-2 font-semibold cursor-pointer"
-              >
-                Ya, Jalankan Impor
-              </button>
+                  ) : (
+                    idCorrections.map((c) => (
+                      <tr key={c.oldId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
+                        <td className="px-3 py-2 font-mono text-slate-500 dark:text-slate-400 line-through whitespace-nowrap">{c.oldId}</td>
+                        <td className="px-3 py-2 font-mono font-semibold text-blue-700 dark:text-cyan-400 whitespace-nowrap">{c.canonicalId}</td>
+                        <td className="px-3 py-2 text-slate-700 dark:text-slate-200">{c.reason}</td>
+                        <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">{c.correctedDate || '—'}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{c.approvedBy || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
       )}
-      {deleteUserTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !deletingUser && setDeleteUserTarget(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
-          >
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              Hapus Akun Nonaktif?
-            </h3>
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              Profil <strong>{deleteUserTarget.displayName}</strong> (
-              <span className="font-mono">{deleteUserTarget.email}</span>) akan dihapus dari daftar pengguna BladeTrack. Histori transaksi & audit log lama tetap aman tersimpan.
+
+      <Modal
+        open={Boolean(confirmImport)}
+        onClose={() => setConfirmImport(null)}
+        closeDisabled={Boolean(importing)}
+        size="md"
+        title={
+          confirmImport === 'full'
+            ? 'Konfirmasi Impor Full Clean'
+            : confirmImport === 'sheets'
+            ? 'Konfirmasi Impor Hasil Audit Google Sheets'
+            : 'Konfirmasi Impor Master Data'
+        }
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmImport(null)}
+              className="exec-touch exec-btn-secondary rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = confirmImport;
+                setConfirmImport(null);
+                if (target === 'full') void handleImportFullClean();
+                else if (target === 'sheets') void handleImportSheetsAudit();
+                else void handleImportSeed();
+              }}
+              className="exec-touch rounded-xl exec-btn-primary px-4 py-2 text-xs font-semibold cursor-pointer"
+            >
+              Ya, Jalankan Impor
+            </button>
+          </div>
+        }
+      >
+        <div className="flex items-start gap-3 text-xs">
+          <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-slate-700 dark:text-slate-200 leading-relaxed">
+              {confirmImport === 'full'
+                ? 'Aksi ini akan menulis batch master data, order asah, dan log migrasi ke Firestore (log yang sudah ada akan dilewati).'
+                : confirmImport === 'sheets'
+                ? `Aksi ini akan mengimpor hasil audit langsung dari "${
+                    sheetsAuditResult?.spreadsheetTitle || 'Google Sheets'
+                  }" ke Firestore (movementLog yang sudah ada otomatis dilewati).`
+                : `Aksi ini akan menimpa 777 record master data dengan mode "${
+                    importMode === 'RESET_READY' ? 'Reset Semua ke SIAP PAKAI' : 'Status Aktual'
+                  }".`}
             </p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={deletingUser}
-                onClick={() => setDeleteUserTarget(null)}
-                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-2 font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deletingUser}
-                onClick={async () => {
-                  setDeletingUser(true);
-                  try {
-                    await deleteUserAccount(
-                      deleteUserTarget.uid,
-                      deleteUserTarget.email,
-                      profile?.displayName
-                    );
-                    notify(`Akun ${deleteUserTarget.email} dihapus.`, 'info');
-                    setDeleteUserTarget(null);
-                    setUsers(await fetchAllUsers());
-                  } catch (err) {
-                    notify(
-                      err instanceof Error ? err.message : 'Gagal menghapus akun.',
-                      'error'
-                    );
-                  } finally {
-                    setDeletingUser(false);
-                  }
-                }}
-                className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                {deletingUser ? 'Menghapus...' : 'Ya, Hapus Akun'}
-              </button>
-            </div>
+            {confirmImport === 'master' && importMode === 'RESET_READY' && (
+              <p className="mt-2 rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-rose-700 dark:text-rose-300 font-medium">
+                Peringatan: seluruh 610 unit akan direset menjadi SIAP PAKAI (Regrind 0) di gudang.
+              </p>
+            )}
           </div>
         </div>
-      )}
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteUserTarget)}
+        onClose={() => setDeleteUserTarget(null)}
+        closeDisabled={deletingUser}
+        size="md"
+        title="Hapus Akun Nonaktif?"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={deletingUser}
+              onClick={() => setDeleteUserTarget(null)}
+              className="exec-touch exec-btn-secondary rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deletingUser}
+              onClick={async () => {
+                if (!deleteUserTarget) return;
+                setDeletingUser(true);
+                try {
+                  await deleteUserAccount(
+                    deleteUserTarget.uid,
+                    deleteUserTarget.email,
+                    profile?.displayName
+                  );
+                  notify(`Akun ${deleteUserTarget.email} dihapus.`, 'info');
+                  setDeleteUserTarget(null);
+                  setUsers(await fetchAllUsers());
+                } catch (err) {
+                  notify(
+                    err instanceof Error ? err.message : 'Gagal menghapus akun.',
+                    'error'
+                  );
+                } finally {
+                  setDeletingUser(false);
+                }
+              }}
+              className="exec-touch rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {deletingUser ? 'Menghapus...' : 'Ya, Hapus Akun'}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+          Profil <strong>{deleteUserTarget?.displayName}</strong> (
+          <span className="font-mono">{deleteUserTarget?.email}</span>) akan dihapus dari daftar pengguna BladeTrack. Histori transaksi &amp; audit log lama tetap aman tersimpan.
+        </p>
+      </Modal>
     </div>
   );
 };

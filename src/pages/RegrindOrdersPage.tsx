@@ -15,13 +15,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { Modal } from '../components/Modal';
 import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { PurchaseRequisitionModal } from '../components/PurchaseRequisitionModal';
 import { useApp } from '../context/AppContext';
-import { useEscapeKey } from '../hooks/useEscapeKey';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
-import { classifyOrderSopStage } from '../lib/regrindJourney';
+import {
+  classifyOrderSopStage,
+  isOrderNonBc,
+  type OrderSopStage,
+} from '../lib/regrindJourney';
 import {
   batchReceiveRegrindUnits,
   batchSendRegrindUnits,
@@ -45,12 +49,20 @@ type OrderFilterMode = 'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI';
 
 interface Props {
   initialFilter?: OrderFilterMode;
+  initialStageFilter?: 'ALL' | OrderSopStage;
+  initialSearch?: string;
+  onNavigate?: (page: string, unitId?: string) => void;
 }
 
 const PAGE_SIZE = 20;
 const MAX_ORDER_UNITS = 100;
 
-export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
+export const RegrindOrdersPage: React.FC<Props> = ({
+  initialFilter,
+  initialStageFilter,
+  initialSearch,
+  onNavigate,
+}) => {
   const {
     loadingData,
     profile,
@@ -86,7 +98,8 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
   }, [toolUnits, toolTypeMap]);
 
   const [statusFilter, setStatusFilter] = useState<OrderFilterMode>(initialFilter ?? 'ALL');
-  const [search, setSearch] = useState('');
+  const [stageFilter, setStageFilter] = useState<'ALL' | OrderSopStage>(initialStageFilter ?? 'ALL');
+  const [search, setSearch] = useState(initialSearch ?? '');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
@@ -97,6 +110,20 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       setPage(1);
     }
   }, [initialFilter]);
+
+  useEffect(() => {
+    if (initialStageFilter !== undefined) {
+      setStageFilter(initialStageFilter);
+      setPage(1);
+    }
+  }, [initialStageFilter]);
+
+  useEffect(() => {
+    if (initialSearch !== undefined) {
+      setSearch(initialSearch);
+      setPage(1);
+    }
+  }, [initialSearch]);
 
   // Create modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -178,28 +205,10 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           if (active) setJourneyLogsLoaded(true);
         });
     }
-    return () => {
+  return () => {
       active = false;
     };
   }, [journeyOrder, journeyLogsLoaded]);
-
-  useEscapeKey(
-    (createOpen ||
-      Boolean(editOrder) ||
-      Boolean(discOrder) ||
-      Boolean(sendOrder) ||
-      Boolean(recvOrder) ||
-      Boolean(deleteDraftTarget)) &&
-      !busy,
-    () => {
-      setCreateOpen(false);
-      setEditOrder(null);
-      setDiscOrder(null);
-      setSendOrder(null);
-      setRecvOrder(null);
-      setDeleteDraftTarget(null);
-    }
-  );
 
   const waitingUnits = useMemo(
     () => toolUnits.filter((u) => u.currentStatus === 'MENUNGGU ASAH'),
@@ -285,6 +294,10 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           (o.status === 'DI_VENDOR' && !String(o.noBc || '').trim());
         if (!isFlagged) return false;
       }
+      if (stageFilter !== 'ALL') {
+        const sla = vendorMap[o.vendorId]?.slaProcessDays ?? 56;
+        if (classifyOrderSopStage(o, sla).stage !== stageFilter) return false;
+      }
       if (dateFrom || dateTo) {
         const refDate = (o.tglKirim || o.tglPr || o.tglBc || '').slice(0, 10);
         if (dateFrom && (!refDate || refDate < dateFrom)) return false;
@@ -309,7 +322,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
         matchUnit
       );
     });
-  }, [regrindOrders, statusFilter, search, dateFrom, dateTo, unitMap]);
+  }, [regrindOrders, statusFilter, stageFilter, vendorMap, search, dateFrom, dateTo, unitMap]);
 
   const handleConfirmDeleteDraft = async () => {
     if (!deleteDraftTarget) return;
@@ -591,7 +604,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Kontrol Asah / Regrind Orders ({filteredOrders.length.toLocaleString('id-ID')})
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             {waitingUnits.length} unit MENUNGGU ASAH siap dikirim · Mendukung penerimaan parsial per Unit_ID & edit dokumen BC/SJ.
           </p>
         </div>
@@ -599,19 +612,19 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           <button
             type="button"
             onClick={() => setPrModal({ open: true, order: null })}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer whitespace-nowrap"
+            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium hover:border-blue-500 cursor-pointer whitespace-nowrap"
             title="Buat & cetak Purchase Requisition (RDI-A-CG-01) pengajuan asah"
           >
-            <FileText className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+            <FileText className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
             PR Asah
           </button>
           <button
             type="button"
             onClick={exportXlsx}
             disabled={filteredOrders.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
+            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
             XLSX
           </button>
           {operable && (
@@ -634,9 +647,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 setCreatePlanSearch('');
                 setCreateOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Buat Order Asah
             </button>
           )}
@@ -644,8 +657,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       </div>
 
       {/* Tabs + Search */}
-      <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center">
-        <div className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start">
+      <div className="flex flex-col xl:flex-row gap-2.5 xl:items-center">
+        <div
+          role="tablist"
+          aria-label="Filter status order"
+          className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start"
+        >
           {(
             [
               { id: 'ALL', label: 'Semua' },
@@ -657,14 +674,17 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
             <button
               key={s.id}
               type="button"
+              role="tab"
+              aria-selected={statusFilter === s.id}
               onClick={() => {
                 setStatusFilter(s.id);
+                if (s.id === 'SELESAI') setStageFilter('ALL');
                 setPage(1);
               }}
-              className={`px-3 py-1 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap ${
+              className={`exec-touch px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap transition-colors ${
                 statusFilter === s.id
-                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                  : 'text-slate-500'
+                  ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-2xs'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               {s.label}
@@ -672,18 +692,53 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           ))}
         </div>
 
+        <select
+          aria-label="Filter tahap SOP"
+          value={stageFilter}
+          onChange={(e) => {
+            const next = e.target.value as 'ALL' | OrderSopStage;
+            setStageFilter(next);
+            if (next !== 'ALL' && next !== 'RETURNED_PT' && statusFilter === 'SELESAI') {
+              setStatusFilter('OPEN');
+            }
+            setPage(1);
+          }}
+          className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 shrink-0"
+        >
+          <option value="ALL">Semua Tahap SOP</option>
+          <option value="PR_TO_PO">Tahap 2 · PR → PO Purchasing</option>
+          <option value="EXIM_BC">Tahap 3 · EXIM / Bea Cukai</option>
+          <option value="READY_PICKUP">Tahap 4 · Jadwal & Pickup</option>
+          <option value="AT_VENDOR">Tahap 5 · Proses Asah Vendor</option>
+          <option value="RETURNED_PT">Tahap 6 · Kembali ke PT</option>
+        </select>
+
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
+            aria-label="Cari order pengasahan"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setPage(1);
             }}
             placeholder="Cari Order_ID, No. BC, No. SJ, Vendor, Unit_ID, atau Ukuran..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-10 py-2 text-xs text-slate-900 dark:text-slate-100"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setPage(1);
+              }}
+              aria-label="Bersihkan pencarian"
+              className="exec-touch inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -698,7 +753,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
             }}
             className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2.5 py-2 font-mono text-xs"
           />
-          <span className="text-slate-400">–</span>
+          <span className="text-slate-600 dark:text-slate-400">–</span>
           <input
             type="date"
             aria-label="Tanggal order sampai"
@@ -718,7 +773,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 setDateTo('');
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-200 dark:border-[#1E2D45] px-2.5 py-2 text-[11px] text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+              className="exec-touch exec-btn-secondary rounded-lg px-2.5 py-2 text-xs cursor-pointer"
             >
               Reset
             </button>
@@ -727,11 +782,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       </div>
 
       {loadingData && regrindOrders.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-400">
+        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
           Memuat daftar Kontrol Asah...
         </div>
       ) : filteredOrders.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
           Tidak ada Regrind Order yang cocok dengan filter.
         </div>
       ) : (
@@ -771,39 +826,39 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                       <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
                         {o.vendorId} — {o.vendorName}
                       </span>
-                      <span className="text-xs text-slate-500">·</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">·</span>
                       <span
                         className={`font-mono text-xs font-semibold ${
                           o.status === 'SELESAI'
-                            ? 'text-emerald-500'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : o.status === 'DISCREPANCY'
-                            ? 'text-red-500'
+                            ? 'text-red-700 dark:text-red-400'
                             : o.status === 'PARSIAL'
-                            ? 'text-amber-500'
-                            : 'text-indigo-500 dark:text-cyan-400'
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-blue-700 dark:text-cyan-400'
                         }`}
                       >
                         {o.status}
                       </span>
                       {o.status !== 'SELESAI' && (
                         <span
-                          className={`font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                          className={`font-mono text-xs font-semibold px-2 py-0.5 rounded border ${
                             stageOverdue
-                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                              : 'border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] text-slate-600 dark:text-slate-300'
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                              : 'border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {sop.stageLabel}
-                          {stageAge !== null ? ` · ${stageAge} hr` : ''}
+                          {stageAge !== null ? ` · ${stageAge} hari` : ''}
                         </span>
                       )}
                       {missingBc && (
-                        <span className="font-mono text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                        <span className="font-mono text-xs font-semibold text-amber-800 dark:text-amber-400">
                           · Belum ada No. BC
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 font-mono text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
+                    <div className="mt-1 font-mono text-xs text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
                       <span>PR: {o.tglPr || '—'}</span>
                       {(o.noPo || o.tglPo) && (
                         <span>
@@ -821,8 +876,8 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                       <span>Kirim: {o.tglKirim || '—'}</span>
                       {o.tglVendorSelesai && <span>Vendor Selesai: {o.tglVendorSelesai}</span>}
                       <span>Terima: {o.tglTerima || '—'}</span>
-                      <span className={overdue ? 'text-red-500 font-semibold' : ''}>
-                        LT: {lt !== null ? `${lt} hr` : '—'} (SLA {sla} hr)
+                      <span className={overdue ? 'text-red-700 dark:text-red-400 font-semibold' : ''}>
+                        LT: {lt !== null ? `${lt} hari` : '—'} (SLA {sla} hari)
                       </span>
                       {o.totalCost > 0 && (
                         <span>Rp {o.totalCost.toLocaleString('id-ID')}</span>
@@ -831,7 +886,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    <div className="font-mono text-xs tabular-nums text-slate-700 dark:text-slate-200 mr-1">
+                    <div className="font-mono text-xs tabular-nums text-slate-800 dark:text-slate-200 mr-1">
                       {o.qtySent > 0 ? (
                         <>
                           Terima <strong>{o.qtyReceived}</strong> / {o.qtySent}
@@ -845,29 +900,29 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                     <button
                       type="button"
                       onClick={() => setJourneyOrder(o)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/5 px-2.5 py-1.5 text-xs font-semibold text-blue-600 dark:text-cyan-400 hover:bg-blue-500/15 cursor-pointer"
+                      className="exec-touch inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/10 px-2.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:bg-blue-500/15 cursor-pointer"
                       title="Lihat diagram 7 fase SOP, tanggal, qty, dan durasi perjalanan order"
                     >
-                      <GitBranch className="h-3 w-3" />
+                      <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
                       Alur & Durasi
                     </button>
                     <button
                       type="button"
                       onClick={() => setPrModal({ open: true, order: o })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
+                      className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:border-blue-500 cursor-pointer"
                       title="Cetak / Export Purchase Requisition (RDI-A-CG-01)"
                     >
-                      <FileText className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
+                      <FileText className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
                       PR Asah
                     </button>
                     {canEditDocs && (o.status !== 'SELESAI' || userIsSpv) && (
                       <button
                         type="button"
                         onClick={() => openEditMeta(o)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 cursor-pointer"
+                        className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:border-blue-500 cursor-pointer"
                         title="Update PR, PO, BC, Jadwal Pickup, SJ, atau Rencana Unit"
                       >
-                        <Pencil className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
+                        <Pencil className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
                         Dokumen / Alur
                       </button>
                     )}
@@ -899,9 +954,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                                 ? `Batas maksimal ${MAX_ORDER_UNITS} unit per order telah tercapai`
                                 : 'Pilih unit MENUNGGU ASAH untuk dikirim ke vendor'
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-[#16233A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                           >
-                            <Send className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
+                            <Send className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
                             Kirim Unit
                           </button>
                         )}
@@ -917,9 +972,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                               setRecvDate(todayISO());
                               setRecvRemark('');
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg exec-btn-primary px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
+                            className="exec-touch inline-flex items-center gap-1 rounded-lg exec-btn-primary px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
                           >
-                            <PackageCheck className="h-3.5 w-3.5" />
+                            <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
                             Terima ({outstanding.length})
                           </button>
                         )}
@@ -931,9 +986,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                               setDiscOrder(o);
                               setDiscNote('');
                             }}
-                            className="inline-flex items-center gap-1 text-xs text-red-500 hover:underline disabled:opacity-40 cursor-pointer"
+                            className="exec-touch inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-red-700 dark:text-red-400 hover:underline disabled:opacity-40 cursor-pointer"
                           >
-                            <AlertTriangle className="h-3 w-3" />
+                            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                             Discrepancy
                           </button>
                         )}
@@ -944,16 +999,16 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                         type="button"
                         disabled={busy}
                         onClick={() => setDeleteDraftTarget(o)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/20 disabled:opacity-40 cursor-pointer"
+                        className="exec-touch inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-500/20 disabled:opacity-40 cursor-pointer"
                         title="Hapus order draft kosong"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Hapus Draft
                       </button>
                     )}
                     {o.status === 'SELESAI' && (
-                      <span className="inline-flex items-center gap-1 text-xs text-emerald-500">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Lengkap
                       </span>
                     )}
@@ -961,7 +1016,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 </div>
 
                 {(o.unitIdsSent?.length ?? 0) > 0 ? (
-                  <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-xs font-mono text-slate-600 dark:text-slate-400">
                     Unit:{' '}
                     {o.unitIdsSent.map((uid, idx) => {
                       const back = (o.unitIdsReceived || []).includes(uid);
@@ -969,11 +1024,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                       return (
                         <span key={uid} title={unitSpec || uid}>
                           {idx > 0 ? ' · ' : ''}
-                          <span className={back ? 'text-emerald-500 line-through' : 'text-slate-900 dark:text-slate-200'}>
+                          <span className={back ? 'text-emerald-700 dark:text-emerald-400 line-through' : 'text-slate-900 dark:text-slate-200'}>
                             {uid}
                           </span>
                           {unitSpec && (
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            <span className="text-xs text-slate-600 dark:text-slate-400">
                               {' '}({unitSpec})
                             </span>
                           )}
@@ -982,7 +1037,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                     })}
                   </div>
                 ) : plannedList.length > 0 ? (
-                  <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-xs font-mono text-slate-600 dark:text-slate-400">
                     Rencana PR ({plannedList.length}):{' '}
                     {plannedList.map((uid, idx) => {
                       const unitSpec = unitMap[uid]?.spec || '';
@@ -991,7 +1046,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                           {idx > 0 ? ' · ' : ''}
                           <span className="text-slate-800 dark:text-slate-200">{uid}</span>
                           {unitSpec && (
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            <span className="text-xs text-slate-600 dark:text-slate-400">
                               {' '}({unitSpec})
                             </span>
                           )}
@@ -1005,26 +1060,28 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           })}
 
           {totalPages > 1 && (
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
               <span className="font-mono tabular-nums">
                 Halaman {currentPage} / {totalPages} · {filteredOrders.length.toLocaleString('id-ID')} order
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+                  aria-label="Halaman sebelumnya"
+                  className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-lg p-1.5 disabled:opacity-40 cursor-pointer"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+                  aria-label="Halaman berikutnya"
+                  className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-lg p-1.5 disabled:opacity-40 cursor-pointer"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -1033,434 +1090,107 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
       )}
 
       {/* Create Order Modal */}
-      {createOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !busy && setCreateOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleCreate}
-            className="w-full max-w-2xl max-h-[90vh] flex flex-col exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-base font-semibold">Buat Order Pengasahan (PR / Rencana)</h3>
-                <p className="text-[11px] text-slate-500">
-                  Isi oleh Warehouse. Rencana Unit Tumpul & PO/BC/Pickup bisa diisi sekarang atau menyusul lewat Dokumen / Alur.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setCreateOpen(false)}
-                className="cursor-pointer disabled:opacity-40"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-slate-500 mb-1">Vendor Aktif *</label>
-              <select
-                required
-                value={vendorId}
-                onChange={(e) => setVendorId(e.target.value)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2"
-              >
-                {activeVendors.map((v) => (
-                  <option key={v.vendorId} value={v.vendorId}>
-                    {v.vendorId} — {v.vendorName} (SLA {v.slaProcessDays} hari)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-slate-500 mb-1">Tanggal PR *</label>
-                <input
-                  required
-                  type="date"
-                  value={tglPr}
-                  onChange={(e) => setTglPr(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">No. PO Purchasing (opsional)</label>
-                <input
-                  type="text"
-                  value={noPo}
-                  onChange={(e) => setNoPo(e.target.value)}
-                  placeholder="Nomor PO"
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Tanggal PO (opsional)</label>
-                <input
-                  type="date"
-                  value={tglPo}
-                  onChange={(e) => setTglPo(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Jenis Dokumen BC</label>
-                <select
-                  value={bcType}
-                  onChange={(e) => setBcType(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
-                >
-                  <option value="Non-BC">Non-BC (Lokal / SJ)</option>
-                  <option value="BC 2.6.1">BC 2.6.1 (Keluar Subkon)</option>
-                  <option value="BC 2.6.2">BC 2.6.2 (Masuk Kembali)</option>
-                  <option value="BC 4.0">BC 4.0 / Lainnya</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">No. BC (opsional)</label>
-                <input
-                  type="text"
-                  value={noBc}
-                  onChange={(e) => setNoBc(e.target.value)}
-                  placeholder="Nomor pendaftaran BC"
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Tanggal BC Terbit (opsional)</label>
-                <input
-                  type="date"
-                  value={tglBc}
-                  onChange={(e) => setTglBc(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Jadwal Pickup (opsional)</label>
-                <input
-                  type="date"
-                  value={tglJadwalPickup}
-                  onChange={(e) => setTglJadwalPickup(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">No. Surat Jalan</label>
-                <input
-                  type="text"
-                  value={noSj}
-                  onChange={(e) => setNoSj(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Estimasi Biaya (Rp)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={totalCost}
-                  onChange={(e) => setTotalCost(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-            </div>
-
-            {/* Planned Dull Units Selector */}
-            <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  Rencana Unit Tumpul / PR ({createPlannedIds.length} dipilih dari {waitingUnits.length} MENUNGGU ASAH)
-                </span>
-                <div className="flex items-center gap-2">
-                  {filteredCreatePlanUnits.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const free = filteredCreatePlanUnits
-                          .filter((u) => !plannedElsewhereMap[u.unitId])
-                          .map((u) => u.unitId);
-                        setCreatePlannedIds(free.slice(0, MAX_ORDER_UNITS));
-                      }}
-                      className="text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        closeDisabled={busy}
+        size="xl"
+        title="Buat Order Pengasahan (PR / Rencana)"
+        subtitle="Diisi oleh Warehouse. Kolom PO, BC & Jadwal Pickup bisa diisi sekarang atau menyusul lewat Dokumen / Alur."
+      >
+        {(() => {
+          const createIsNonBc = isOrderNonBc(bcType);
+          return (
+            <form onSubmit={handleCreate} className="space-y-4 text-xs">
+              {/* Phase 1: Vendor & PR */}
+              <div className="space-y-2.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
+                  1. Vendor Tujuan & PR Gudang
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label htmlFor="ord-create-vendor" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Vendor Aktif *
+                    </label>
+                    <select
+                      id="ord-create-vendor"
+                      required
+                      value={vendorId}
+                      onChange={(e) => setVendorId(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2"
                     >
-                      Pilih Unit Bebas
-                    </button>
-                  )}
-                  {createPlannedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setCreatePlannedIds([])}
-                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      Kosongkan
-                    </button>
-                  )}
+                      {activeVendors.map((v) => (
+                        <option key={v.vendorId} value={v.vendorId}>
+                          {v.vendorId} — {v.vendorName} (SLA {v.slaProcessDays} hari)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="ord-create-tgl-pr" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tanggal PR *
+                    </label>
+                    <input
+                      id="ord-create-tgl-pr"
+                      required
+                      type="date"
+                      value={tglPr}
+                      onChange={(e) => setTglPr(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono"
+                    />
+                  </div>
                 </div>
               </div>
-              <input
-                type="text"
-                value={createPlanSearch}
-                onChange={(e) => setCreatePlanSearch(e.target.value)}
-                placeholder="Cari Unit_ID atau spesifikasi MENUNGGU ASAH..."
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
-              />
-              <div className="max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
-                {filteredCreatePlanUnits.length === 0 ? (
-                  <div className="p-3 text-center text-slate-400">
-                    Tidak ada unit berstatus MENUNGGU ASAH.
-                  </div>
-                ) : (
-                  filteredCreatePlanUnits.map((u) => {
-                    const checked = createPlannedIds.includes(u.unitId);
-                    const otherOrder = plannedElsewhereMap[u.unitId];
-                    return (
-                      <label
-                        key={u.unitId}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setCreatePlannedIds((prev) =>
-                                checked
-                                  ? prev.filter((x) => x !== u.unitId)
-                                  : prev.length < MAX_ORDER_UNITS
-                                  ? [...prev, u.unitId]
-                                  : prev
-                              )
-                            }
-                            className="accent-blue-600 shrink-0"
-                          />
-                          <span className="font-mono font-semibold truncate">{u.unitId}</span>
-                          <span className="font-mono text-[10px] text-slate-500 truncate">
-                            {toolTypeMap[u.toolCode]?.specification || u.toolCode}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[10px] shrink-0 text-slate-400">
-                          {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hr`}
-                        </span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
 
-            <div>
-              <label className="block text-slate-500 mb-1">Catatan</label>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setCreateOpen(false)}
-                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer disabled:opacity-40"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                {busy ? 'Menyimpan...' : 'Buat Order'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Edit Order Dokumen & SOP Milestone Metadata Modal */}
-      {editOrder && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !busy && setEditOrder(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveEditMeta}
-            className="w-full max-w-2xl max-h-[90vh] flex flex-col exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-base font-semibold">
-                  Update Dokumen & Alur — {editOrder.orderId}
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  {editOrder.vendorId} — {editOrder.vendorName} (input oleh Warehouse · tidak mengubah Movement Log)
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setEditOrder(null)}
-                className="cursor-pointer disabled:opacity-40"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-slate-500 mb-1">Tanggal PR</label>
-                <input
-                  type="date"
-                  value={editTglPr}
-                  onChange={(e) => setEditTglPr(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">No. PO Purchasing</label>
-                <input
-                  type="text"
-                  value={editNoPo}
-                  onChange={(e) => setEditNoPo(e.target.value)}
-                  placeholder="Nomor PO"
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Tanggal PO Terbit</label>
-                <input
-                  type="date"
-                  value={editTglPo}
-                  onChange={(e) => setEditTglPo(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Jenis Dokumen BC</label>
-                <select
-                  value={editBcType}
-                  onChange={(e) => setEditBcType(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
-                >
-                  <option value="Non-BC">Non-BC (Lokal / SJ)</option>
-                  <option value="BC 2.6.1">BC 2.6.1 (Keluar Subkon)</option>
-                  <option value="BC 2.6.2">BC 2.6.2 (Masuk Kembali)</option>
-                  <option value="BC 4.0">BC 4.0 / Lainnya</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Tgl Pengajuan BC</label>
-                <input
-                  type="date"
-                  value={editTglAjukanBc}
-                  onChange={(e) => setEditTglAjukanBc(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">No. BC</label>
-                <input
-                  type="text"
-                  value={editNoBc}
-                  onChange={(e) => setEditNoBc(e.target.value)}
-                  placeholder="Nomor pendaftaran BC"
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Tanggal BC Terbit</label>
-                <input
-                  type="date"
-                  value={editTglBc}
-                  onChange={(e) => setEditTglBc(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Jadwal Pickup Vendor</label>
-                <input
-                  type="date"
-                  value={editTglJadwalPickup}
-                  onChange={(e) => setEditTglJadwalPickup(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">No. Surat Jalan</label>
-                <input
-                  type="text"
-                  value={editNoSj}
-                  onChange={(e) => setEditNoSj(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-500 mb-1">Info Vendor Selesai Asah</label>
-                <input
-                  type="date"
-                  value={editTglVendorSelesai}
-                  onChange={(e) => setEditTglVendorSelesai(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-slate-500 mb-1">Total Biaya (Rp)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={editTotalCost}
-                  onChange={(e) => setEditTotalCost(e.target.value)}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
-                />
-              </div>
-            </div>
-
-            {editOrder.qtySent === 0 && (
+              {/* Planned Dull Units Selector */}
               <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    Rencana Unit Tumpul / PR ({editPlannedIds.length} dipilih)
-                  </span>
-                  {editPlannedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setEditPlannedIds([])}
-                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      Kosongkan
-                    </button>
-                  )}
+                  <label htmlFor="ord-create-plan-search" className="font-semibold text-slate-800 dark:text-slate-200">
+                    Rencana Unit Tumpul / PR ({createPlannedIds.length} dipilih dari {waitingUnits.length} MENUNGGU ASAH)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {filteredCreatePlanUnits.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const free = filteredCreatePlanUnits
+                            .filter((u) => !plannedElsewhereMap[u.unitId])
+                            .map((u) => u.unitId);
+                          setCreatePlannedIds(free.slice(0, MAX_ORDER_UNITS));
+                        }}
+                        className="text-blue-700 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
+                      >
+                        Pilih Unit Bebas
+                      </button>
+                    )}
+                    {createPlannedIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCreatePlannedIds([])}
+                        className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <input
+                  id="ord-create-plan-search"
                   type="text"
-                  value={editPlanSearch}
-                  onChange={(e) => setEditPlanSearch(e.target.value)}
+                  value={createPlanSearch}
+                  onChange={(e) => setCreatePlanSearch(e.target.value)}
                   placeholder="Cari Unit_ID atau spesifikasi MENUNGGU ASAH..."
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                 />
-                <div className="max-h-28 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
-                  {filteredEditPlanUnits.length === 0 ? (
-                    <div className="p-3 text-center text-slate-400">
-                      Tidak ada unit MENUNGGU ASAH.
+                <div className="max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
+                  {filteredCreatePlanUnits.length === 0 ? (
+                    <div className="p-3 text-center text-slate-600 dark:text-slate-400">
+                      Tidak ada unit berstatus MENUNGGU ASAH.
                     </div>
                   ) : (
-                    filteredEditPlanUnits.map((u) => {
-                      const checked = editPlannedIds.includes(u.unitId);
-                      const otherOrder =
-                        plannedElsewhereMap[u.unitId] &&
-                        plannedElsewhereMap[u.unitId] !== editOrder.orderId
-                          ? plannedElsewhereMap[u.unitId]
-                          : '';
+                    filteredCreatePlanUnits.map((u) => {
+                      const checked = createPlannedIds.includes(u.unitId);
+                      const otherOrder = plannedElsewhereMap[u.unitId];
                       return (
                         <label
                           key={u.unitId}
@@ -1471,7 +1201,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                               type="checkbox"
                               checked={checked}
                               onChange={() =>
-                                setEditPlannedIds((prev) =>
+                                setCreatePlannedIds((prev) =>
                                   checked
                                     ? prev.filter((x) => x !== u.unitId)
                                     : prev.length < MAX_ORDER_UNITS
@@ -1479,15 +1209,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                                     : prev
                                 )
                               }
-                              className="accent-blue-600 shrink-0"
+                              className="h-4 w-4 accent-blue-600 shrink-0"
                             />
                             <span className="font-mono font-semibold truncate">{u.unitId}</span>
-                            <span className="font-mono text-[10px] text-slate-500 truncate">
+                            <span className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
                               {toolTypeMap[u.toolCode]?.specification || u.toolCode}
                             </span>
                           </div>
-                          <span className="font-mono text-[10px] shrink-0 text-slate-400">
-                            {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hr`}
+                          <span className="font-mono text-xs shrink-0 text-slate-600 dark:text-slate-400">
+                            {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hari`}
                           </span>
                         </label>
                       );
@@ -1495,73 +1225,517 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   )}
                 </div>
               </div>
-            )}
 
-            <div>
-              <label className="block text-slate-500 mb-1">Catatan</label>
-              <textarea
-                rows={2}
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
-              />
-            </div>
+              {/* Phase 2: PO Purchasing */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
+                  2. PO Purchasing (Opsional / Menyusul)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="ord-create-no-po" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      No. PO Purchasing
+                    </label>
+                    <input
+                      id="ord-create-no-po"
+                      type="text"
+                      value={noPo}
+                      onChange={(e) => setNoPo(e.target.value)}
+                      placeholder="Nomor PO"
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-create-tgl-po" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tanggal PO Terbit
+                    </label>
+                    <input
+                      id="ord-create-tgl-po"
+                      type="date"
+                      value={tglPo}
+                      onChange={(e) => setTglPo(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setEditOrder(null)}
-                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                {busy ? 'Menyimpan...' : 'Simpan Perubahan'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              {/* Phase 3: EXIM / Bea Cukai */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                    3. EXIM & Bea Cukai
+                  </span>
+                  {createIsNonBc && (
+                    <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
+                      Jalur lokal Non-BC — kolom BC dinonaktifkan
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label htmlFor="ord-create-bc-type" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Jenis Dokumen BC
+                    </label>
+                    <select
+                      id="ord-create-bc-type"
+                      value={bcType}
+                      onChange={(e) => setBcType(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                    >
+                      <option value="Non-BC">Non-BC (Lokal / SJ)</option>
+                      <option value="BC 2.6.1">BC 2.6.1 (Keluar Subkon)</option>
+                      <option value="BC 2.6.2">BC 2.6.2 (Masuk Kembali)</option>
+                      <option value="BC 4.0">BC 4.0 / Lainnya</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="ord-create-tgl-ajukan-bc" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tgl Pengajuan BC
+                    </label>
+                    <input
+                      id="ord-create-tgl-ajukan-bc"
+                      type="date"
+                      disabled={createIsNonBc}
+                      value={createIsNonBc ? '' : tglAjukanBc}
+                      onChange={(e) => setTglAjukanBc(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono disabled:opacity-45 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-create-no-bc" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      No. BC
+                    </label>
+                    <input
+                      id="ord-create-no-bc"
+                      type="text"
+                      disabled={createIsNonBc}
+                      value={createIsNonBc ? '' : noBc}
+                      onChange={(e) => setNoBc(e.target.value)}
+                      placeholder={createIsNonBc ? 'Tidak perlu (Non-BC)' : 'Nomor pendaftaran BC'}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono disabled:opacity-45 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-create-tgl-bc" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tanggal BC Terbit
+                    </label>
+                    <input
+                      id="ord-create-tgl-bc"
+                      type="date"
+                      disabled={createIsNonBc}
+                      value={createIsNonBc ? '' : tglBc}
+                      onChange={(e) => setTglBc(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono disabled:opacity-45 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Phase 4 & 5: Pickup, SJ, Biaya & Catatan */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
+                  4. Jadwal Pickup, Surat Jalan & Biaya
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="ord-create-pickup" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Jadwal Pickup Vendor
+                    </label>
+                    <input
+                      id="ord-create-pickup"
+                      type="date"
+                      value={tglJadwalPickup}
+                      onChange={(e) => setTglJadwalPickup(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-create-no-sj" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      No. Surat Jalan
+                    </label>
+                    <input
+                      id="ord-create-no-sj"
+                      type="text"
+                      value={noSj}
+                      onChange={(e) => setNoSj(e.target.value)}
+                      placeholder="Nomor SJ keluar RDI"
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-create-cost" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Estimasi Biaya (Rp)
+                    </label>
+                    <input
+                      id="ord-create-cost"
+                      type="number"
+                      min={0}
+                      value={totalCost}
+                      onChange={(e) => setTotalCost(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="ord-create-notes" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  Catatan
+                </label>
+                <textarea
+                  id="ord-create-notes"
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-[#1E2D45]">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setCreateOpen(false)}
+                  className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="exec-touch rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {busy ? 'Menyimpan...' : 'Buat Order'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </Modal>
+
+      {/* Edit Order Dokumen & SOP Milestone Metadata Modal */}
+      <Modal
+        open={Boolean(editOrder)}
+        onClose={() => setEditOrder(null)}
+        closeDisabled={busy}
+        size="xl"
+        title={editOrder ? `Update Dokumen & Alur — ${editOrder.orderId}` : undefined}
+        subtitle={
+          editOrder
+            ? `${editOrder.vendorId} — ${editOrder.vendorName} (input oleh Warehouse · tidak mengubah Movement Log)`
+            : undefined
+        }
+      >
+        {editOrder && (() => {
+          const editIsNonBc = isOrderNonBc(editBcType);
+          return (
+            <form onSubmit={handleSaveEditMeta} className="space-y-4 text-xs">
+              {/* Phase 1 & 2: PR & PO */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
+                  1–2. PR Gudang & PO Purchasing
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="ord-edit-tgl-pr" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tanggal PR
+                    </label>
+                    <input
+                      id="ord-edit-tgl-pr"
+                      type="date"
+                      value={editTglPr}
+                      onChange={(e) => setEditTglPr(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-no-po" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      No. PO Purchasing
+                    </label>
+                    <input
+                      id="ord-edit-no-po"
+                      type="text"
+                      value={editNoPo}
+                      onChange={(e) => setEditNoPo(e.target.value)}
+                      placeholder="Nomor PO"
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-tgl-po" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tanggal PO Terbit
+                    </label>
+                    <input
+                      id="ord-edit-tgl-po"
+                      type="date"
+                      value={editTglPo}
+                      onChange={(e) => setEditTglPo(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Phase 3: EXIM / BC */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                    3. EXIM & Bea Cukai
+                  </span>
+                  {editIsNonBc && (
+                    <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
+                      Jalur lokal Non-BC — kolom BC dinonaktifkan
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label htmlFor="ord-edit-bc-type" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Jenis Dokumen BC
+                    </label>
+                    <select
+                      id="ord-edit-bc-type"
+                      value={editBcType}
+                      onChange={(e) => setEditBcType(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                    >
+                      <option value="Non-BC">Non-BC (Lokal / SJ)</option>
+                      <option value="BC 2.6.1">BC 2.6.1 (Keluar Subkon)</option>
+                      <option value="BC 2.6.2">BC 2.6.2 (Masuk Kembali)</option>
+                      <option value="BC 4.0">BC 4.0 / Lainnya</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-tgl-ajukan-bc" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tgl Pengajuan BC
+                    </label>
+                    <input
+                      id="ord-edit-tgl-ajukan-bc"
+                      type="date"
+                      disabled={editIsNonBc}
+                      value={editIsNonBc ? '' : editTglAjukanBc}
+                      onChange={(e) => setEditTglAjukanBc(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono disabled:opacity-45 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-no-bc" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      No. BC
+                    </label>
+                    <input
+                      id="ord-edit-no-bc"
+                      type="text"
+                      disabled={editIsNonBc}
+                      value={editIsNonBc ? '' : editNoBc}
+                      onChange={(e) => setEditNoBc(e.target.value)}
+                      placeholder={editIsNonBc ? 'Tidak perlu (Non-BC)' : 'Nomor pendaftaran BC'}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono disabled:opacity-45 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-tgl-bc" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Tanggal BC Terbit
+                    </label>
+                    <input
+                      id="ord-edit-tgl-bc"
+                      type="date"
+                      disabled={editIsNonBc}
+                      value={editIsNonBc ? '' : editTglBc}
+                      onChange={(e) => setEditTglBc(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono disabled:opacity-45 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Phase 4 & 5: Pickup, SJ, Vendor & Cost */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
+                  4–5. Pickup, Surat Jalan, Vendor Selesai & Biaya
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label htmlFor="ord-edit-pickup" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Jadwal Pickup Vendor
+                    </label>
+                    <input
+                      id="ord-edit-pickup"
+                      type="date"
+                      value={editTglJadwalPickup}
+                      onChange={(e) => setEditTglJadwalPickup(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-no-sj" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      No. Surat Jalan
+                    </label>
+                    <input
+                      id="ord-edit-no-sj"
+                      type="text"
+                      value={editNoSj}
+                      onChange={(e) => setEditNoSj(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-vendor-selesai" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Info Vendor Selesai Asah
+                    </label>
+                    <input
+                      id="ord-edit-vendor-selesai"
+                      type="date"
+                      value={editTglVendorSelesai}
+                      onChange={(e) => setEditTglVendorSelesai(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ord-edit-cost" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                      Total Biaya (Rp)
+                    </label>
+                    <input
+                      id="ord-edit-cost"
+                      type="number"
+                      min={0}
+                      value={editTotalCost}
+                      onChange={(e) => setEditTotalCost(e.target.value)}
+                      className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {editOrder.qtySent === 0 && (
+                <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="ord-edit-plan-search" className="font-semibold text-slate-800 dark:text-slate-200">
+                      Rencana Unit Tumpul / PR ({editPlannedIds.length} dipilih)
+                    </label>
+                    {editPlannedIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEditPlannedIds([])}
+                        className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="ord-edit-plan-search"
+                    type="text"
+                    value={editPlanSearch}
+                    onChange={(e) => setEditPlanSearch(e.target.value)}
+                    placeholder="Cari Unit_ID atau spesifikasi MENUNGGU ASAH..."
+                    className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                  />
+                  <div className="max-h-28 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
+                    {filteredEditPlanUnits.length === 0 ? (
+                      <div className="p-3 text-center text-slate-600 dark:text-slate-400">
+                        Tidak ada unit MENUNGGU ASAH.
+                      </div>
+                    ) : (
+                      filteredEditPlanUnits.map((u) => {
+                        const checked = editPlannedIds.includes(u.unitId);
+                        const otherOrder =
+                          plannedElsewhereMap[u.unitId] &&
+                          plannedElsewhereMap[u.unitId] !== editOrder.orderId
+                            ? plannedElsewhereMap[u.unitId]
+                            : '';
+                        return (
+                          <label
+                            key={u.unitId}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setEditPlannedIds((prev) =>
+                                    checked
+                                      ? prev.filter((x) => x !== u.unitId)
+                                      : prev.length < MAX_ORDER_UNITS
+                                      ? [...prev, u.unitId]
+                                      : prev
+                                  )
+                                }
+                                className="h-4 w-4 accent-blue-600 shrink-0"
+                              />
+                              <span className="font-mono font-semibold truncate">{u.unitId}</span>
+                              <span className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
+                                {toolTypeMap[u.toolCode]?.specification || u.toolCode}
+                              </span>
+                            </div>
+                            <span className="font-mono text-xs shrink-0 text-slate-600 dark:text-slate-400">
+                              {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hari`}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="ord-edit-notes" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  Catatan
+                </label>
+                <textarea
+                  id="ord-edit-notes"
+                  rows={2}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-[#1E2D45]">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEditOrder(null)}
+                  className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="exec-touch rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {busy ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
+      </Modal>
 
       {/* Discrepancy Confirmation Modal */}
-      {discOrder && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !busy && setDiscOrder(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleConfirmDiscrepancy}
-            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold text-rose-600 dark:text-rose-400">
-                Tandai Discrepancy — {discOrder.orderId}
-              </h3>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setDiscOrder(null)}
-                className="cursor-pointer disabled:opacity-40"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-slate-600 dark:text-slate-300">
+      <Modal
+        open={Boolean(discOrder)}
+        onClose={() => setDiscOrder(null)}
+        closeDisabled={busy}
+        size="md"
+        title={discOrder ? `Tandai Discrepancy — ${discOrder.orderId}` : undefined}
+      >
+        {discOrder && (
+          <form onSubmit={handleConfirmDiscrepancy} className="space-y-3 text-xs">
+            <p className="text-slate-700 dark:text-slate-300">
               Order ini sudah diterima <strong>{discOrder.qtyReceived}</strong> dari{' '}
               <strong>{discOrder.qtySent}</strong> unit. Menandai <strong>DISCREPANCY</strong> akan
               otomatis membuat 1 tiket investigasi di menu <strong>Problem & Action</strong>.
             </p>
             <div>
-              <label className="block text-slate-500 mb-1">Catatan Tambahan (opsional)</label>
+              <label htmlFor="ord-disc-note" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                Catatan Tambahan (opsional)
+              </label>
               <textarea
+                id="ord-disc-note"
                 rows={2}
                 value={discNote}
                 onChange={(e) => setDiscNote(e.target.value)}
@@ -1569,66 +1743,82 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 className="w-full rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-[#1E2D45]">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => setDiscOrder(null)}
-                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer"
+                className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 cursor-pointer disabled:opacity-40"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+                className="exec-touch rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {busy ? 'Memproses...' : 'Konfirmasi Discrepancy'}
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Batch Send Modal */}
-      {sendOrder && (() => {
-        const alreadySentCount = sendOrder.unitIdsSent?.length ?? 0;
-        const remainingQuota = Math.max(0, MAX_ORDER_UNITS - alreadySentCount);
-        const quotaFull = selectedToSend.length >= remainingQuota;
-        return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            onClick={() => !busy && setSendOrder(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg max-h-[85vh] flex flex-col exec-card bg-white dark:bg-[#111B2E] p-5 text-xs"
-            >
-              <div className="flex items-center justify-between mb-3">
+      <Modal
+        open={Boolean(sendOrder)}
+        onClose={() => setSendOrder(null)}
+        closeDisabled={busy}
+        size="lg"
+        title={sendOrder ? `Kirim Unit ke ${sendOrder.vendorId} (${sendOrder.orderId})` : undefined}
+        subtitle={
+          sendOrder
+            ? `Pilih unit berstatus MENUNGGU ASAH (${waitingUnits.length} tersedia) · Sisa kuota order: ${Math.max(
+                0,
+                MAX_ORDER_UNITS - (sendOrder.unitIdsSent?.length ?? 0)
+              )}/${MAX_ORDER_UNITS} unit`
+            : undefined
+        }
+        footer={
+          sendOrder ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setSendOrder(null)}
+                className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 text-xs cursor-pointer disabled:opacity-40"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={
+                  busy ||
+                  selectedToSend.length === 0 ||
+                  selectedToSend.length > Math.max(0, MAX_ORDER_UNITS - (sendOrder.unitIdsSent?.length ?? 0))
+                }
+                onClick={handleBatchSend}
+                className="exec-touch rounded-xl exec-btn-primary px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Mengirim...' : `Kirim ${selectedToSend.length} Unit`}
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {sendOrder && (() => {
+          const alreadySentCount = sendOrder.unitIdsSent?.length ?? 0;
+          const remainingQuota = Math.max(0, MAX_ORDER_UNITS - alreadySentCount);
+          const quotaFull = selectedToSend.length >= remainingQuota;
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <h3 className="font-display text-base font-semibold">
-                    Kirim Unit ke {sendOrder.vendorId} ({sendOrder.orderId})
-                  </h3>
-                  <p className="text-slate-500">
-                    Pilih unit berstatus MENUNGGU ASAH ({waitingUnits.length} tersedia) · Sisa kuota order: {remainingQuota}/{MAX_ORDER_UNITS} unit
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setSendOrder(null)}
-                  className="cursor-pointer disabled:opacity-40"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-2.5">
-                <div>
-                  <label className="block text-slate-500 mb-1">Tanggal Kirim</label>
+                  <label htmlFor="ord-send-date" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                    Tanggal Kirim
+                  </label>
                   <input
+                    id="ord-send-date"
                     type="date"
                     value={sendDate}
                     onChange={(e) => setSendDate(e.target.value)}
@@ -1636,8 +1826,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-500 mb-1">Cari Unit / Ukuran</label>
+                  <label htmlFor="ord-send-search" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                    Cari Unit / Ukuran
+                  </label>
                   <input
+                    id="ord-send-search"
                     type="text"
                     value={sendSearch}
                     onChange={(e) => setSendSearch(e.target.value)}
@@ -1648,8 +1841,8 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
               </div>
 
               {filteredWaitingUnits.length > 0 && (
-                <div className="flex items-center justify-between text-[11px] mb-1.5 px-0.5">
-                  <span className="text-slate-500">
+                <div className="flex items-center justify-between text-xs px-0.5">
+                  <span className="text-slate-600 dark:text-slate-400">
                     Menampilkan {filteredWaitingUnits.length} unit · Dipilih {selectedToSend.length}/{remainingQuota}
                   </span>
                   <div className="flex items-center gap-2.5">
@@ -1668,7 +1861,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                         }
                         setSelectedToSend(merged.slice(0, remainingQuota));
                       }}
-                      className="text-blue-600 dark:text-cyan-400 hover:underline font-medium disabled:opacity-40 cursor-pointer"
+                      className="text-blue-700 dark:text-cyan-400 hover:underline font-medium disabled:opacity-40 cursor-pointer"
                     >
                       Pilih Semua
                     </button>
@@ -1676,7 +1869,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                       <button
                         type="button"
                         onClick={() => setSelectedToSend([])}
-                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
                       >
                         Bersihkan
                       </button>
@@ -1685,9 +1878,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-lg">
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-lg">
                 {filteredWaitingUnits.length === 0 ? (
-                  <div className="p-6 text-center text-slate-500">
+                  <div className="p-6 text-center text-slate-600 dark:text-slate-400">
                     Tidak ada unit MENUNGGU ASAH yang cocok.
                   </div>
                 ) : (
@@ -1723,97 +1916,86 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                                 checked ? prev.filter((x) => x !== u.unitId) : [...prev, u.unitId]
                               );
                             }}
-                            className="accent-blue-600 shrink-0"
+                            className="h-4 w-4 accent-blue-600 shrink-0"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-mono font-semibold truncate">{u.unitId}</span>
                               {isPlanned && (
-                                <span className="font-mono text-[10px] font-semibold text-blue-600 dark:text-cyan-400">
+                                <span className="font-mono text-xs font-semibold text-blue-700 dark:text-cyan-400">
                                   · Rencana Order
                                 </span>
                               )}
                               {atMax && (
-                                <span className="font-mono text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                                  ⚠ Max Regrind ({u.regrindCount}/{maxR})
+                                <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-rose-700 dark:text-rose-400">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  Max Regrind ({u.regrindCount}/{maxR})
                                 </span>
                               )}
                             </div>
-                            <div className="font-mono text-[10px] text-slate-600 dark:text-slate-300 truncate">
+                            <div className="font-mono text-xs text-slate-600 dark:text-slate-300 truncate">
                               {toolTypeMap[u.toolCode]?.specification || u.toolCode}
                               {!atMax ? ` · RG ${u.regrindCount}/${maxR}` : ''}
                             </div>
                           </div>
                         </div>
-                        <span className="font-mono text-amber-600 dark:text-amber-400 shrink-0">{daysBetween(u.lastEventDate) ?? 0} hr</span>
+                        <span className="font-mono text-amber-800 dark:text-amber-400 shrink-0">
+                          {daysBetween(u.lastEventDate) ?? 0} hari
+                        </span>
                       </label>
                     );
                   })
                 )}
               </div>
-
-              <div className="mt-4 flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setSendOrder(null)}
-                  className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer disabled:opacity-40"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || selectedToSend.length === 0 || selectedToSend.length > remainingQuota}
-                  onClick={handleBatchSend}
-                  className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  {busy ? 'Mengirim...' : `Kirim ${selectedToSend.length} Unit`}
-                </button>
-              </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
+      </Modal>
 
       {/* Partial Receive Modal */}
-      {recvOrder && (() => {
-        const outstandingRecv = (recvOrder.unitIdsSent || []).filter(
-          (id) => !(recvOrder.unitIdsReceived || []).includes(id)
-        );
-        return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            onClick={() => !busy && setRecvOrder(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-xl max-h-[85vh] flex flex-col exec-card bg-white dark:bg-[#111B2E] p-5 text-xs"
-            >
-              <div className="flex items-center justify-between mb-3">
+      <Modal
+        open={Boolean(recvOrder)}
+        onClose={() => setRecvOrder(null)}
+        closeDisabled={busy}
+        size="xl"
+        title={recvOrder ? `Terima Hasil Asah — ${recvOrder.orderId} (Parsial OK)` : undefined}
+        subtitle="Centang hanya unit yang sudah datang. Unit yang tidak dicentang tetap berstatus DIASAH."
+        footer={
+          recvOrder ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRecvOrder(null)}
+                className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 text-xs cursor-pointer disabled:opacity-40"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy || selectedToRecv.length === 0}
+                onClick={handlePartialReceive}
+                className="exec-touch rounded-xl exec-btn-primary px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Memproses...' : `Konfirmasi Terima (${selectedToRecv.length})`}
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {recvOrder && (() => {
+          const outstandingRecv = (recvOrder.unitIdsSent || []).filter(
+            (id) => !(recvOrder.unitIdsReceived || []).includes(id)
+          );
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <h3 className="font-display text-base font-semibold">
-                    Terima Hasil Asah — {recvOrder.orderId} (Parsial OK)
-                  </h3>
-                  <p className="text-slate-500">
-                    Centang hanya unit yang sudah datang. Unit yang tidak dicentang tetap berstatus DIASAH.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setRecvOrder(null)}
-                  className="cursor-pointer disabled:opacity-40"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 mb-3">
-                <div>
-                  <label className="block text-slate-500 mb-1">Tanggal Terima</label>
+                  <label htmlFor="ord-recv-date" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                    Tanggal Terima
+                  </label>
                   <input
+                    id="ord-recv-date"
                     type="date"
                     value={recvDate}
                     onChange={(e) => setRecvDate(e.target.value)}
@@ -1821,8 +2003,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-500 mb-1">Catatan Kedatangan</label>
+                  <label htmlFor="ord-recv-remark" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                    Catatan Kedatangan
+                  </label>
                   <input
+                    id="ord-recv-remark"
                     type="text"
                     value={recvRemark}
                     onChange={(e) => setRecvRemark(e.target.value)}
@@ -1833,15 +2018,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
               </div>
 
               {outstandingRecv.length > 0 && (
-                <div className="flex items-center justify-between text-[11px] mb-1.5 px-0.5">
-                  <span className="text-slate-500">
+                <div className="flex items-center justify-between text-xs px-0.5">
+                  <span className="text-slate-600 dark:text-slate-400">
                     {outstandingRecv.length} unit menunggu diterima · Dipilih {selectedToRecv.length}
                   </span>
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => setSelectedToRecv(outstandingRecv)}
-                      className="text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
+                      className="text-blue-700 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                     >
                       Pilih Semua
                     </button>
@@ -1849,7 +2034,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                       <button
                         type="button"
                         onClick={() => setSelectedToRecv([])}
-                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
                       >
                         Kosongkan
                       </button>
@@ -1858,12 +2043,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-lg">
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-lg">
                 {outstandingRecv.map((uid) => {
                   const checked = selectedToRecv.includes(uid);
                   const unitSpec = unitMap[uid]?.spec || '';
                   return (
-                    <div key={uid} className="flex items-center justify-between gap-2 px-3 py-2">
+                    <div key={uid} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2">
                       <label className="flex items-center gap-2 cursor-pointer min-w-0">
                         <input
                           type="checkbox"
@@ -1873,18 +2058,19 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                               checked ? prev.filter((x) => x !== uid) : [...prev, uid]
                             )
                           }
-                          className="accent-blue-600 shrink-0"
+                          className="h-4 w-4 accent-blue-600 shrink-0"
                         />
                         <div className="min-w-0">
                           <div className="font-mono font-semibold truncate">{uid}</div>
                           {unitSpec && (
-                            <div className="font-mono text-[10px] text-slate-600 dark:text-slate-300 truncate">
+                            <div className="font-mono text-xs text-slate-600 dark:text-slate-300 truncate">
                               {unitSpec}
                             </div>
                           )}
                         </div>
                       </label>
                       <select
+                        aria-label={`Hasil pemeriksaan untuk ${uid}`}
                         disabled={!checked}
                         value={recvOutcomes[uid] || 'SIAP PAKAI'}
                         onChange={(e) =>
@@ -1893,7 +2079,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                             [uid]: e.target.value as 'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP',
                           }))
                         }
-                        className="rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1 font-mono text-[11px] disabled:opacity-40"
+                        className="rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1.5 font-mono text-xs disabled:opacity-40"
                       >
                         <option value="SIAP PAKAI">Layak → SIAP PAKAI (+1)</option>
                         <option value="PERLU CEK">Tidak cocok → PERLU CEK</option>
@@ -1903,79 +2089,45 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
                   );
                 })}
               </div>
+            </div>
+          );
+        })()}
+      </Modal>
 
-              <div className="mt-4 flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setRecvOrder(null)}
-                  className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer disabled:opacity-40"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || selectedToRecv.length === 0}
-                  onClick={handlePartialReceive}
-                  className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  {busy ? 'Memproses...' : `Konfirmasi Terima (${selectedToRecv.length})`}
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {deleteDraftTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !busy && setDeleteDraftTarget(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4 text-xs"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                Hapus Order Draft Kosong?
-              </h3>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setDeleteDraftTarget(null)}
-                className="text-slate-400 hover:text-slate-200 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-              Order <strong className="font-mono">{deleteDraftTarget.orderId}</strong> ({deleteDraftTarget.vendorName}) berstatus{' '}
-              <strong className="font-mono">DRAFT</strong> dengan 0 unit terkirim akan dihapus permanen dan dicatat di Audit Log.
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setDeleteDraftTarget(null)}
-                className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleConfirmDeleteDraft}
-                className="rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                {busy ? 'Menghapus...' : 'Ya, Hapus Draft'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={Boolean(deleteDraftTarget)}
+        onClose={() => setDeleteDraftTarget(null)}
+        closeDisabled={busy}
+        size="md"
+        title="Hapus Order Draft Kosong?"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setDeleteDraftTarget(null)}
+              className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 text-xs cursor-pointer disabled:opacity-40"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleConfirmDeleteDraft}
+              className="exec-touch rounded-xl bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {busy ? 'Menghapus...' : 'Ya, Hapus Draft'}
+            </button>
+          </>
+        }
+      >
+        {deleteDraftTarget && (
+          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+            Order <strong className="font-mono">{deleteDraftTarget.orderId}</strong> ({deleteDraftTarget.vendorName}) berstatus{' '}
+            <strong className="font-mono">DRAFT</strong> dengan 0 unit terkirim akan dihapus permanen dan dicatat di Audit Log.
+          </p>
+        )}
+      </Modal>
 
       {prModal.open && (
         <PurchaseRequisitionModal
@@ -1996,6 +2148,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({ initialFilter }) => {
           vendorMap={vendorMap}
           settings={settings}
           onClose={() => setJourneyOrder(null)}
+          onInspectUnit={onNavigate ? (uid) => onNavigate('scan', uid) : undefined}
         />
       )}
     </div>

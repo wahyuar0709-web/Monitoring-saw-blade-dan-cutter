@@ -453,7 +453,20 @@ describe('regrindJourney & SOP milestone flow', () => {
     expect(detail.qcCount).toBe(0);
     // From 2026-11-08 (Tumpul) to 2026-12-02 (Lolos QC / Siap Pakai) = 24 days
     expect(detail.totalElapsedDays).toBe(24);
+    expect(detail.cycleStartSource).toBe('TUMPUL');
     expect(detail.unitTraces[0].outcomeLabel).toBe('Siap Pakai (Lolos QC)');
+
+    const detailNoLogs = buildOrderJourneyDetail({
+      order: qcOrder,
+      units: [qcUnit],
+      toolTypeMap,
+      logs: [],
+      vendorMap,
+      settings: DEFAULT_SETTINGS,
+      today: '2026-12-06',
+    });
+    expect(detailNoLogs.cycleStartSource).toBe('PR');
+    expect(detailNoLogs.cycleStartDate).toBe('2026-11-10');
   });
 
   it('falls back to completed orders when no SELESAI DIASAH logs exist in window', () => {

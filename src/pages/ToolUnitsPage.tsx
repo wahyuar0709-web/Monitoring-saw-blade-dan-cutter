@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -7,11 +8,10 @@ import {
   Plus,
   QrCode,
   Search,
-  X,
 } from 'lucide-react';
+import { Modal } from '../components/Modal';
 import { QrLabelModal } from '../components/QrLabelModal';
 import { useApp } from '../context/AppContext';
-import { useEscapeKey } from '../hooks/useEscapeKey';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
 import { buildRegisterUnitInputs } from '../lib/toolRegistration';
@@ -107,12 +107,6 @@ export const ToolUnitsPage: React.FC<Props> = ({
   const [newRemark, setNewRemark] = useState('');
   const [autoPrintQr, setAutoPrintQr] = useState(true);
   const [savingNew, setSavingNew] = useState(false);
-
-  useEscapeKey((Boolean(detailUnit) || registerOpen) && !savingNew && !savingMeta && !qrItems, () => {
-    setDetailUnit(null);
-    setEditingMeta(false);
-    setRegisterOpen(false);
-  });
 
   const canCreate = canEditMaster(profile?.role);
 
@@ -365,7 +359,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Tool Unit ({filtered.length})
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Satu Unit_ID mewakili satu alat fisik. Status terkini hanya berubah melalui transaksi resmi.
           </p>
         </div>
@@ -374,9 +368,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => openBatchQr(selectedIds)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1E2D45] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+              className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
             >
-              <QrCode className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+              <QrCode className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
               Cetak QR ({selectedIds.length})
             </button>
           )}
@@ -384,9 +378,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
             type="button"
             onClick={exportXlsx}
             disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
+            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
             XLSX
           </button>
           {canCreate && (
@@ -404,9 +398,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 setAutoPrintQr(true);
                 setRegisterOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Registrasi Unit Baru
             </button>
           )}
@@ -416,25 +410,27 @@ export const ToolUnitsPage: React.FC<Props> = ({
       {/* Filters */}
       <div className="flex flex-col md:flex-row gap-2.5">
         <div className="relative flex-1">
-          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
+            aria-label="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setPage(1);
             }}
             placeholder="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi..."
-            className="w-full rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-blue-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100"
           />
         </div>
         <select
+          aria-label="Filter status unit"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value as 'ALL' | ToolStatus);
             setPage(1);
           }}
-          className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+          className="exec-touch rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
         >
           <option value="ALL">Semua Status</option>
           <option value="SIAP PAKAI">SIAP PAKAI</option>
@@ -445,12 +441,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
           <option value="SCRAP">SCRAP</option>
         </select>
         <select
+          aria-label="Filter kategori alat"
           value={categoryFilter}
           onChange={(e) => {
             setCategoryFilter(e.target.value as 'ALL' | 'Saw Blade' | 'Cutter');
             setPage(1);
           }}
-          className="rounded-md border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+          className="exec-touch rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
         >
           <option value="ALL">Semua Kategori</option>
           <option value="Saw Blade">Saw Blade</option>
@@ -458,29 +455,114 @@ export const ToolUnitsPage: React.FC<Props> = ({
         </select>
         <button
           type="button"
+          aria-pressed={agingOnly}
           onClick={() => {
             setAgingOnly((v) => !v);
             setPage(1);
           }}
-          className={`rounded-md border px-3 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+          className={`exec-touch rounded-xl border px-3 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
             agingOnly
-              ? 'border-amber-500 bg-amber-500/15 text-amber-500'
-              : 'border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] text-slate-600 dark:text-slate-300'
+              ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold'
+              : 'border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] text-slate-700 dark:text-slate-300'
           }`}
         >
           Aging Overdue
         </button>
       </div>
 
-      {/* Table */}
+      {/* Mobile card list */}
+      <div className="md:hidden space-y-2.5">
+        {loadingData && toolUnits.length === 0 ? (
+          <div className="exec-card bg-white dark:bg-[#111B2E] p-8 text-center text-xs text-slate-600 dark:text-slate-400">
+            Memuat daftar Tool Unit...
+          </div>
+        ) : pageRows.length === 0 ? (
+          <div className="exec-card bg-white dark:bg-[#111B2E] p-8 text-center text-xs text-slate-600 dark:text-slate-400">
+            Tidak ada Tool Unit yang cocok dengan filter.
+          </div>
+        ) : (
+          pageRows.map((u) => {
+            const tt = toolTypeMap[u.toolCode];
+            const maxR = tt?.maxRegrind ?? 4;
+            const days = daysBetween(u.lastEventDate);
+            const isOverdue = isUnitAgingOverdue(u, vendorMap, settings);
+            return (
+              <div key={u.unitId} className="exec-card bg-white dark:bg-[#111B2E] p-3.5 text-xs space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      aria-label={`Pilih unit ${u.unitId}`}
+                      checked={selectedIds.includes(u.unitId)}
+                      onChange={() => toggleSelect(u.unitId)}
+                      className="accent-blue-600 h-4 w-4 mt-0.5 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => openDetail(u)}
+                        className="font-mono font-bold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-cyan-400 hover:underline cursor-pointer text-left"
+                      >
+                        {u.unitId}
+                      </button>
+                      <div className="text-xs text-slate-600 dark:text-slate-400">
+                        <span className="font-mono">{u.toolCode}</span> · {tt?.toolType || '—'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className={`font-mono font-semibold shrink-0 ${STATUS_META[u.currentStatus].textClass}`}>
+                    {u.currentStatus}
+                  </span>
+                </div>
+                <div className="font-mono text-xs text-slate-800 dark:text-slate-200 break-words">
+                  {tt?.specification || '—'}
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-slate-600 dark:text-slate-400">
+                  <span>
+                    {u.currentLocation}
+                    {u.currentMachineId ? ` · ${u.currentMachineId}` : ''}
+                    {u.currentVendorId ? ` · ${u.currentVendorId}` : ''}
+                  </span>
+                  <span className={u.regrindCount >= maxR ? 'text-red-700 dark:text-red-400 font-semibold' : ''}>
+                    Asah: {u.regrindCount}/{maxR}
+                  </span>
+                  <span className={isOverdue ? 'text-amber-800 dark:text-amber-300 font-semibold' : ''}>
+                    Aging: {days !== null ? `${days} hari` : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 dark:border-[#1E2D45] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => openBatchQr([u.unitId])}
+                    className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer"
+                  >
+                    <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                    QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('scan', u.unitId)}
+                    className="exec-touch rounded-lg exec-btn-primary px-3 py-1 text-xs font-semibold cursor-pointer"
+                  >
+                    Transaksi
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Table */}
       <div className="exec-card bg-white dark:bg-[#111B2E] overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 dark:text-slate-400">
+            <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-400">
               <tr>
                 <th className="px-3 py-2.5 w-8">
                   <input
                     type="checkbox"
+                    aria-label="Pilih semua unit di halaman ini"
                     checked={
                       pageRows.length > 0 && pageRows.every((r) => selectedIds.includes(r.unitId))
                     }
@@ -494,7 +576,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                         setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
                       }
                     }}
-                    className="accent-blue-600"
+                    className="accent-blue-600 h-4 w-4"
                   />
                 </th>
                 <th className="px-3 py-2.5 font-medium">Unit_ID</th>
@@ -510,13 +592,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
             <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
               {loadingData && toolUnits.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-600 dark:text-slate-400">
                     Memuat daftar Tool Unit...
                   </td>
                 </tr>
               ) : pageRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-600 dark:text-slate-400">
                     Tidak ada Tool Unit yang cocok dengan filter.
                   </td>
                 </tr>
@@ -535,23 +617,24 @@ export const ToolUnitsPage: React.FC<Props> = ({
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
+                          aria-label={`Pilih unit ${u.unitId}`}
                           checked={selectedIds.includes(u.unitId)}
                           onChange={() => toggleSelect(u.unitId)}
-                          className="accent-blue-600"
+                          className="accent-blue-600 h-4 w-4"
                         />
                       </td>
                       <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openDetail(u)}
-                          className="hover:text-blue-600 dark:hover:text-cyan-400 hover:underline cursor-pointer"
+                          className="hover:text-blue-700 dark:hover:text-cyan-400 hover:underline cursor-pointer"
                         >
                           {u.unitId}
                         </button>
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-700 dark:text-slate-300">
                         <span className="font-mono">{u.toolCode}</span>
-                        <span className="text-slate-400"> · {tt?.toolType || '—'}</span>
+                        <span className="text-slate-600 dark:text-slate-400"> · {tt?.toolType || '—'}</span>
                       </td>
                       <td
                         className="px-3 py-2 font-mono text-xs font-medium text-slate-800 dark:text-slate-100 max-w-[240px] truncate"
@@ -562,28 +645,28 @@ export const ToolUnitsPage: React.FC<Props> = ({
                       <td className={`px-3 py-2 font-mono font-medium whitespace-nowrap ${STATUS_META[u.currentStatus].textClass}`}>
                         {u.currentStatus}
                       </td>
-                      <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      <td className="px-3 py-2 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {u.currentLocation}
                         {u.currentMachineId ? ` · ${u.currentMachineId}` : ''}
                         {u.currentVendorId ? ` · ${u.currentVendorId}` : ''}
                       </td>
                       <td className="px-3 py-2 font-mono text-right tabular-nums whitespace-nowrap">
-                        <span className={u.regrindCount >= maxR ? 'text-red-500 font-semibold' : ''}>
+                        <span className={u.regrindCount >= maxR ? 'text-red-700 dark:text-red-400 font-semibold' : ''}>
                           {u.regrindCount}/{maxR}
                         </span>
                       </td>
                       <td
                         className={`px-3 py-2 font-mono text-right tabular-nums whitespace-nowrap ${
-                          isOverdue ? 'text-amber-500 font-semibold' : 'text-slate-500 dark:text-slate-400'
+                          isOverdue ? 'text-amber-800 dark:text-amber-300 font-semibold' : 'text-slate-600 dark:text-slate-400'
                         }`}
                       >
-                        {days !== null ? `${days} hr` : '—'}
+                        {days !== null ? `${days} hari` : '—'}
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
                         <button
                           type="button"
                           onClick={() => openBatchQr([u.unitId])}
-                          className="text-slate-500 hover:text-blue-600 dark:hover:text-cyan-400 cursor-pointer"
+                          className="text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-cyan-400 cursor-pointer"
                           title="Label QR"
                         >
                           QR
@@ -591,7 +674,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => onNavigate('scan', u.unitId)}
-                          className="text-blue-600 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
+                          className="text-blue-700 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                         >
                           Transaksi
                         </button>
@@ -605,91 +688,70 @@ export const ToolUnitsPage: React.FC<Props> = ({
         </div>
 
         {/* Pagination */}
-        <div className="flex items-center justify-between border-t border-slate-200 dark:border-[#1E2D45] px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex items-center justify-between border-t border-slate-200 dark:border-[#1E2D45] px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
           <span className="font-mono tabular-nums">
             Halaman {currentPage} / {totalPages} · {filtered.length} unit
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={currentPage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="rounded border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+              aria-label="Halaman sebelumnya"
+              className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
             <button
               type="button"
               disabled={currentPage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="rounded border border-slate-200 dark:border-[#1E2D45] p-1 disabled:opacity-40 cursor-pointer"
+              aria-label="Halaman berikutnya"
+              className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
       </div>
 
       {/* Unit Detail Drawer */}
-      {detailUnit && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => {
-            if (!savingMeta) {
-              setDetailUnit(null);
-              setEditingMeta(false);
-            }
-          }}
-          className="fixed inset-0 z-50 flex justify-end bg-black/60"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg h-full overflow-y-auto border-l border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-6 space-y-5"
-          >
-            <div className="flex items-start justify-between gap-2">
+      <Modal
+        open={Boolean(detailUnit)}
+        onClose={() => {
+          setDetailUnit(null);
+          setEditingMeta(false);
+        }}
+        closeDisabled={savingMeta}
+        size="drawer-right"
+        title={detailUnit ? <span className="font-mono">{detailUnit.unitId}</span> : ''}
+        subtitle={
+          detailUnit ? toolTypeMap[detailUnit.toolCode]?.toolName || detailUnit.toolCode : undefined
+        }
+        headerExtra={
+          detailUnit && canCreate && !editingMeta ? (
+            <button
+              type="button"
+              onClick={() => startEditMeta(detailUnit)}
+              className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+              Edit Info
+            </button>
+          ) : undefined
+        }
+      >
+        {detailUnit && (
+          <div className="space-y-5">
+            <dl className="grid grid-cols-2 gap-3 text-xs border-b border-slate-200 dark:border-[#1E2D45] pb-4">
               <div>
-                <h2 className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
-                  {detailUnit.unitId}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {toolTypeMap[detailUnit.toolCode]?.toolName || detailUnit.toolCode}
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {canCreate && !editingMeta && (
-                  <button
-                    type="button"
-                    onClick={() => startEditMeta(detailUnit)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500/60 dark:hover:border-cyan-400/60 cursor-pointer"
-                  >
-                    <Pencil className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
-                    Edit Info
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={savingMeta}
-                  onClick={() => {
-                    setDetailUnit(null);
-                    setEditingMeta(false);
-                  }}
-                  className="rounded p-1 text-slate-400 hover:text-slate-200 disabled:opacity-40 cursor-pointer"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            <dl className="grid grid-cols-2 gap-3 text-xs border-y border-slate-200 dark:border-[#1E2D45] py-4">
-              <div>
-                <dt className="text-slate-500">Status Terkini</dt>
+                <dt className="text-slate-600 dark:text-slate-400">Status Terkini</dt>
                 <dd className={`font-mono font-semibold mt-0.5 ${STATUS_META[detailUnit.currentStatus].textClass}`}>
                   {detailUnit.currentStatus}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Lokasi</dt>
+                <dt className="text-slate-600 dark:text-slate-400">Lokasi</dt>
                 <dd className="font-mono mt-0.5">
                   {detailUnit.currentLocation}
                   {detailUnit.currentMachineId ? ` · ${detailUnit.currentMachineId}` : ''}
@@ -697,36 +759,36 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Spesifikasi</dt>
+                <dt className="text-slate-600 dark:text-slate-400">Spesifikasi</dt>
                 <dd className="font-mono mt-0.5">{toolTypeMap[detailUnit.toolCode]?.specification || '—'}</dd>
               </div>
               <div>
-                <dt className="text-slate-500">Regrind / Life</dt>
+                <dt className="text-slate-600 dark:text-slate-400">Regrind / Life</dt>
                 <dd className="font-mono mt-0.5 tabular-nums">
                   {detailUnit.regrindCount}/{toolTypeMap[detailUnit.toolCode]?.maxRegrind ?? 4} (Life #{detailUnit.lifeNo})
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Ident Nr / Rak</dt>
+                <dt className="text-slate-600 dark:text-slate-400">Ident Nr / Rak</dt>
                 <dd className="font-mono mt-0.5">
                   {detailUnit.identNr || '—'} · Rak {detailUnit.storageArea || toolTypeMap[detailUnit.toolCode]?.defaultRack || '—'}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Tanggal Masuk / Sumber</dt>
+                <dt className="text-slate-600 dark:text-slate-400">Tanggal Masuk / Sumber</dt>
                 <dd className="font-mono mt-0.5">
                   {detailUnit.purchaseDate || '—'} · {detailUnit.source}
                 </dd>
               </div>
               {detailUnit.currentCycleId && (
                 <div className="col-span-2">
-                  <dt className="text-slate-500">Cycle_ID Aktif</dt>
-                  <dd className="font-mono mt-0.5 text-blue-600 dark:text-cyan-400 font-semibold">{detailUnit.currentCycleId}</dd>
+                  <dt className="text-slate-600 dark:text-slate-400">Cycle_ID Aktif</dt>
+                  <dd className="font-mono mt-0.5 text-blue-700 dark:text-cyan-400 font-semibold">{detailUnit.currentCycleId}</dd>
                 </div>
               )}
               {detailUnit.notes && (
                 <div className="col-span-2">
-                  <dt className="text-slate-500">Catatan Unit</dt>
+                  <dt className="text-slate-600 dark:text-slate-400">Catatan Unit</dt>
                   <dd className="mt-0.5 text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">
                     {detailUnit.notes}
                   </dd>
@@ -743,42 +805,45 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   Edit Metadata Minor (tanpa ubah status/log)
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  <label htmlFor="tu-meta-ident" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
                     Ident Nr / No. Seri (maks. 60)
                   </label>
                   <input
+                    id="tu-meta-ident"
                     type="text"
                     maxLength={60}
                     value={editIdentNr}
                     onChange={(e) => setEditIdentNr(e.target.value)}
                     placeholder="Kosongkan jika belum ada"
-                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  <label htmlFor="tu-meta-rack" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
                     Lokasi Rak / Area Simpan (maks. 40)
                   </label>
                   <input
+                    id="tu-meta-rack"
                     type="text"
                     maxLength={40}
                     value={editStorageArea}
                     onChange={(e) => setEditStorageArea(e.target.value)}
                     placeholder={`Default: ${toolTypeMap[detailUnit.toolCode]?.defaultRack || '—'}`}
-                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-slate-100"
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  <label htmlFor="tu-meta-notes" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
                     Catatan Unit (maks. 240)
                   </label>
                   <textarea
+                    id="tu-meta-notes"
                     rows={2}
                     maxLength={240}
                     value={editNotes}
                     onChange={(e) => setEditNotes(e.target.value)}
                     placeholder="Keterangan fisik, nomor rak lama, dll."
-                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 resize-none"
+                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 resize-none"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
@@ -786,14 +851,14 @@ export const ToolUnitsPage: React.FC<Props> = ({
                     type="button"
                     disabled={savingMeta}
                     onClick={() => setEditingMeta(false)}
-                    className="rounded-lg border border-slate-300 dark:border-[#1E2D45] px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer"
+                    className="exec-touch exec-btn-secondary rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={savingMeta}
-                    className="rounded-lg exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                    className="exec-touch rounded-lg exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                   >
                     {savingMeta ? 'Menyimpan...' : 'Simpan'}
                   </button>
@@ -805,9 +870,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => openBatchQr([detailUnit.unitId])}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-[#1E2D45] py-2 text-xs font-medium cursor-pointer"
+                className="exec-touch exec-btn-secondary flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium cursor-pointer"
               >
-                <QrCode className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+                <QrCode className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
                 Label QR
               </button>
               <button
@@ -818,7 +883,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   setEditingMeta(false);
                   onNavigate('scan', id);
                 }}
-                className="flex-1 rounded-xl exec-btn-primary py-2 text-xs font-semibold cursor-pointer"
+                className="exec-touch flex-1 rounded-xl exec-btn-primary py-2 text-xs font-semibold cursor-pointer"
               >
                 Jalankan Transaksi
               </button>
@@ -829,9 +894,9 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 Histori Movement Log (Sejak Cutover)
               </h3>
               {loadingLogs ? (
-                <p className="text-xs text-slate-400">Memuat histori...</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Memuat histori...</p>
               ) : detailLogs.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   Belum ada transaksi baru sejak saldo awal ({detailUnit.openingDate || settings.cutoverDate}).
                 </p>
               ) : (
@@ -842,239 +907,259 @@ export const ToolUnitsPage: React.FC<Props> = ({
                         <span className="font-semibold text-slate-900 dark:text-slate-100">
                           {l.activity}
                         </span>
-                        <span className="font-mono text-[11px] text-slate-400">{l.eventDate}</span>
+                        <span className="font-mono text-xs text-slate-600 dark:text-slate-400">{l.eventDate}</span>
                       </div>
-                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                        {l.fromStatus} → {l.toStatus} · PIC {l.pic}
+                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400">
+                        {l.fromStatus} &rarr; {l.toStatus} · PIC {l.pic}
                         {l.machineId ? ` · ${l.machineId}` : ''}
                         {l.orderId ? ` · ${l.orderId}` : ''}
                       </div>
-                      {l.remark && <p className="text-slate-600 dark:text-slate-300">{l.remark}</p>}
+                      {l.remark && <p className="text-slate-700 dark:text-slate-300">{l.remark}</p>}
                     </div>
                   ))}
                 </div>
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Register Unit Modal */}
-      {registerOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !savingNew && setRegisterOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleRegister}
-            className="w-full max-w-lg exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                Registrasi Unit Baru (PEMBELIAN BARU)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setRegisterOpen(false)}
-                className="text-slate-400 hover:text-slate-200 cursor-pointer"
+      <Modal
+        open={registerOpen}
+        onClose={() => setRegisterOpen(false)}
+        closeDisabled={savingNew}
+        title="Registrasi Unit Baru (PEMBELIAN BARU)"
+        size="lg"
+      >
+        <form onSubmit={handleRegister} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-6">
+              <label htmlFor="tu-reg-toolcode" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+                Kode Alat (Master Tool) *
+              </label>
+              <select
+                id="tu-reg-toolcode"
+                required
+                value={newToolCode}
+                onChange={(e) => {
+                  setNewToolCode(e.target.value);
+                  if (e.target.value) setNewUnitId(suggestNextUnitId(e.target.value));
+                }}
+                className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-6">
-                <label className="block text-xs text-slate-500 mb-1">Kode Alat (Master Tool) *</label>
-                <select
-                  required
-                  value={newToolCode}
-                  onChange={(e) => {
-                    setNewToolCode(e.target.value);
-                    if (e.target.value) setNewUnitId(suggestNextUnitId(e.target.value));
-                  }}
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
-                >
-                  <option value="">— Pilih Kode Alat —</option>
-                  {toolTypes.map((t) => (
-                    <option key={t.toolCode} value={t.toolCode}>
-                      {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-4">
-                <label className="block text-xs text-slate-500 mb-1">
-                  {newQty > 1 ? 'Unit_ID Awal *' : 'Unit_ID Unik *'}
-                </label>
-                <input
-                  required
-                  type="text"
-                  value={newUnitId}
-                  onChange={(e) => setNewUnitId(e.target.value.toUpperCase())}
-                  placeholder="AKE-SB-01-015"
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-xs text-slate-500 mb-1">Qty</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={newQty}
-                  onChange={(e) =>
-                    setNewQty(Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1)))
-                  }
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-xs text-center tabular-nums"
-                />
-              </div>
-            </div>
-
-            {batchPreviewIds.length > 1 && (
-              <div className="rounded-md border border-blue-500/30 dark:border-cyan-500/30 bg-blue-50/70 dark:bg-cyan-950/20 px-3 py-2 text-[11px] font-mono text-slate-700 dark:text-slate-200">
-                <div>
-                  Registrasi batch <strong>{batchPreviewIds.length} unit</strong>:{' '}
-                  {batchPreviewIds[0]} → {batchPreviewIds[batchPreviewIds.length - 1]}
-                </div>
-                {collidingIds.length > 0 && (
-                  <div className="text-red-600 dark:text-red-400 mt-0.5 font-semibold">
-                    Bentrok dengan ID existing: {collidingIds.slice(0, 4).join(', ')}
-                    {collidingIds.length > 4 ? ` (+${collidingIds.length - 4})` : ''}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {batchPreviewIds.length === 1 && collidingIds.length > 0 && (
-              <div className="text-[11px] text-red-600 dark:text-red-400 font-medium">
-                Unit_ID {collidingIds[0]} sudah terdaftar. Gunakan ID lain.
-              </div>
-            )}
-
-            {newToolCode && toolTypeMap[newToolCode] && (
-              <div className="rounded-md bg-slate-100 dark:bg-[#0B1220] px-3 py-2 text-xs font-mono text-slate-600 dark:text-slate-300">
-                Spek Master: {toolTypeMap[newToolCode].specification} ·{' '}
-                {toolTypeMap[newToolCode].material} · Max Regrind {toolTypeMap[newToolCode].maxRegrind}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Ident Nr / Serial (opsional)</label>
-                <input
-                  type="text"
-                  disabled={batchPreviewIds.length > 1}
-                  value={batchPreviewIds.length > 1 ? '' : newIdentNr}
-                  onChange={(e) => setNewIdentNr(e.target.value)}
-                  placeholder={
-                    batchPreviewIds.length > 1
-                      ? 'Dikosongkan otomatis untuk batch (>1 unit)'
-                      : 'Opsional, khusus unit tunggal'
-                  }
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs disabled:opacity-60"
-                />
-                {batchPreviewIds.length > 1 && (
-                  <p className="mt-1 text-[10px] text-slate-500">
-                    Registrasi batch tidak menyalin satu Ident Nr ke banyak unit (isi per unit via Edit Info).
-                  </p>
-                )}
-              </div>
-              <div>
-                <label className="block text-xs text-slate-500 mb-1">Tanggal Terima *</label>
-                <input
-                  required
-                  type="date"
-                  value={newPurchaseDate}
-                  onChange={(e) => setNewPurchaseDate(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs"
-                />
-              </div>
-            </div>
-
-            {/* Spec Verification Gate (Decision A) */}
-            <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
-              <div className="text-xs font-medium text-slate-900 dark:text-slate-100">
-                Pemeriksaan Kesesuaian Spesifikasi Fisik
-              </div>
-              <div className="flex gap-3 text-xs">
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="radio"
-                    checked={specMatches}
-                    onChange={() => setSpecMatches(true)}
-                    className="accent-emerald-500"
-                  />
-                  Sesuai Master → <strong>SIAP PAKAI</strong>
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="radio"
-                    checked={!specMatches}
-                    onChange={() => setSpecMatches(false)}
-                    className="accent-orange-500"
-                  />
-                  Tidak Sesuai (Mismatch) → <strong>PERLU CEK</strong>
-                </label>
-              </div>
-              {!specMatches && (
-                <input
-                  type="text"
-                  required
-                  value={mismatchDetail}
-                  onChange={(e) => setMismatchDetail(e.target.value)}
-                  placeholder="Contoh: Pesan TCT Z72, datang Diamond / bore beda..."
-                  className="w-full rounded-md border border-orange-500/50 bg-slate-50 dark:bg-[#0B1220] px-3 py-1.5 text-xs"
-                />
+                <option value="">— Pilih Kode Alat —</option>
+                {toolTypes.map((t) => (
+                  <option key={t.toolCode} value={t.toolCode}>
+                    {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
+                  </option>
+                ))}
+              </select>
+              {canCreate && (
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Belum ada ukuran ini?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegisterOpen(false);
+                      onNavigate('master');
+                    }}
+                    className="inline-flex items-center gap-0.5 font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
+                  >
+                    <span>Tambah di Master Data</span>
+                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </p>
               )}
             </div>
+            <div className="sm:col-span-4">
+              <label htmlFor="tu-reg-unitid" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+                {newQty > 1 ? 'Unit_ID Awal *' : 'Unit_ID Unik *'}
+              </label>
+              <input
+                id="tu-reg-unitid"
+                required
+                type="text"
+                value={newUnitId}
+                onChange={(e) => setNewUnitId(e.target.value.toUpperCase())}
+                placeholder="AKE-SB-01-015"
+                className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="tu-reg-qty" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+                Qty
+              </label>
+              <input
+                id="tu-reg-qty"
+                type="number"
+                min={1}
+                max={50}
+                value={newQty}
+                onChange={(e) =>
+                  setNewQty(Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1)))
+                }
+                className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-xs text-center tabular-nums text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          </div>
 
+          {batchPreviewIds.length > 1 && (
+            <div className="rounded-md border border-blue-500/30 dark:border-cyan-500/30 bg-blue-50/70 dark:bg-cyan-950/20 px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200">
+              <div>
+                Registrasi batch <strong>{batchPreviewIds.length} unit</strong>:{' '}
+                {batchPreviewIds[0]} <ArrowRight className="h-3 w-3 inline mx-0.5" aria-hidden="true" /> {batchPreviewIds[batchPreviewIds.length - 1]}
+              </div>
+              {collidingIds.length > 0 && (
+                <div className="text-red-700 dark:text-red-400 mt-0.5 font-semibold">
+                  Bentrok dengan ID existing: {collidingIds.slice(0, 4).join(', ')}
+                  {collidingIds.length > 4 ? ` (+${collidingIds.length - 4})` : ''}
+                </div>
+              )}
+            </div>
+          )}
+
+          {batchPreviewIds.length === 1 && collidingIds.length > 0 && (
+            <div role="alert" className="text-xs text-red-700 dark:text-red-400 font-medium">
+              Unit_ID {collidingIds[0]} sudah terdaftar. Gunakan ID lain.
+            </div>
+          )}
+
+          {newToolCode && toolTypeMap[newToolCode] && (
+            <div className="rounded-md bg-slate-100 dark:bg-[#0B1220] px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-300">
+              Spek Master: {toolTypeMap[newToolCode].specification} ·{' '}
+              {toolTypeMap[newToolCode].material} · Max Regrind {toolTypeMap[newToolCode].maxRegrind}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-slate-500 mb-1">Catatan / No. PO (opsional)</label>
+              <label htmlFor="tu-reg-ident" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+                Ident Nr / Serial (opsional)
+              </label>
+              <input
+                id="tu-reg-ident"
+                type="text"
+                disabled={batchPreviewIds.length > 1}
+                value={batchPreviewIds.length > 1 ? '' : newIdentNr}
+                onChange={(e) => setNewIdentNr(e.target.value)}
+                placeholder={
+                  batchPreviewIds.length > 1
+                    ? 'Dikosongkan otomatis untuk batch (>1 unit)'
+                    : 'Opsional, khusus unit tunggal'
+                }
+                className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 disabled:opacity-60"
+              />
+              {batchPreviewIds.length > 1 && (
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Registrasi batch tidak menyalin satu Ident Nr ke banyak unit (isi per unit via Edit Info).
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="tu-reg-date" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+                Tanggal Terima *
+              </label>
+              <input
+                id="tu-reg-date"
+                required
+                type="date"
+                value={newPurchaseDate}
+                onChange={(e) => setNewPurchaseDate(e.target.value)}
+                className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          </div>
+
+          {/* Spec Verification Gate (Decision A) */}
+          <div className="rounded-md border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
+            <div className="text-xs font-medium text-slate-900 dark:text-slate-100">
+              Pemeriksaan Kesesuaian Spesifikasi Fisik
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs">
+              <label htmlFor="tu-reg-spec-ok" className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  id="tu-reg-spec-ok"
+                  type="radio"
+                  name="tu-reg-spec-match"
+                  checked={specMatches}
+                  onChange={() => setSpecMatches(true)}
+                  className="accent-emerald-500 h-4 w-4"
+                />
+                <span>Sesuai Master &rarr; <strong>SIAP PAKAI</strong></span>
+              </label>
+              <label htmlFor="tu-reg-spec-bad" className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  id="tu-reg-spec-bad"
+                  type="radio"
+                  name="tu-reg-spec-match"
+                  checked={!specMatches}
+                  onChange={() => setSpecMatches(false)}
+                  className="accent-orange-500 h-4 w-4"
+                />
+                <span>Tidak Sesuai (Mismatch) &rarr; <strong>PERLU CEK</strong></span>
+              </label>
+            </div>
+            {!specMatches && (
               <input
                 type="text"
-                value={newRemark}
-                onChange={(e) => setNewRemark(e.target.value)}
-                className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs"
+                aria-label="Detail ketidaksesuaian spesifikasi"
+                required
+                value={mismatchDetail}
+                onChange={(e) => setMismatchDetail(e.target.value)}
+                placeholder="Contoh: Pesan TCT Z72, datang Diamond / bore beda..."
+                className="w-full rounded-md border border-orange-500/50 bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
               />
-            </div>
+            )}
+          </div>
 
-            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoPrintQr}
-                onChange={(e) => setAutoPrintQr(e.target.checked)}
-                className="accent-blue-600"
-              />
-              Langsung buka cetak stiker QR setelah registrasi berhasil
+          <div>
+            <label htmlFor="tu-reg-remark" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+              Catatan / No. PO (opsional)
             </label>
+            <input
+              id="tu-reg-remark"
+              type="text"
+              value={newRemark}
+              onChange={(e) => setNewRemark(e.target.value)}
+              className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={savingNew}
-                onClick={() => setRegisterOpen(false)}
-                className="rounded-md border border-slate-300 dark:border-[#1E2D45] px-4 py-2 text-xs font-medium cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={savingNew || collidingIds.length > 0}
-                className="rounded-xl exec-btn-primary px-4 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
-              >
-                {savingNew
-                  ? `Menyimpan (${batchPreviewIds.length})...`
-                  : autoPrintQr
-                  ? `Simpan${batchPreviewIds.length > 1 ? ` ${batchPreviewIds.length} Unit` : ''} & Cetak QR`
-                  : `Simpan${batchPreviewIds.length > 1 ? ` ${batchPreviewIds.length} Unit` : ''}`}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <label htmlFor="tu-reg-autoqr" className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input
+              id="tu-reg-autoqr"
+              type="checkbox"
+              checked={autoPrintQr}
+              onChange={(e) => setAutoPrintQr(e.target.checked)}
+              className="accent-blue-600 h-4 w-4"
+            />
+            Langsung buka cetak stiker QR setelah registrasi berhasil
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={savingNew}
+              onClick={() => setRegisterOpen(false)}
+              className="exec-touch exec-btn-secondary rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingNew || collidingIds.length > 0}
+              className="exec-touch rounded-xl exec-btn-primary px-4 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              {savingNew
+                ? `Menyimpan (${batchPreviewIds.length})...`
+                : autoPrintQr
+                ? `Simpan${batchPreviewIds.length > 1 ? ` ${batchPreviewIds.length} Unit` : ''} & Cetak QR`
+                : `Simpan${batchPreviewIds.length > 1 ? ` ${batchPreviewIds.length} Unit` : ''}`}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {qrItems && <QrLabelModal items={qrItems} onClose={() => setQrItems(null)} />}
     </div>

@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import { Download, Printer, Search, Sparkles, X } from 'lucide-react';
-import { useEscapeKey } from '../hooks/useEscapeKey';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { exportAoaSheetToXlsx } from '../lib/excel';
 import { sanitizeExcelCell } from '../lib/security';
 import { todayISO, type RegrindOrder, type ToolType, type ToolUnit } from '../types/domain';
@@ -37,7 +37,16 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
   defaultPreparedBy = '',
   onClose,
 }) => {
-  useEscapeKey(true, onClose);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
+  const deptId = useId();
+  const reqDateId = useId();
+  const docCodeId = useId();
+  const prepId = useId();
+  const apprId = useId();
+  const pickerSearchId = useId();
+
+  useDialogA11y({ open: true, onClose, containerRef: panelRef });
 
   const unitById = useMemo(() => {
     const map: Record<string, ToolUnit> = {};
@@ -325,7 +334,6 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
       { s: { r: 2, c: 1 }, e: { r: 2, c: 9 } },
       { s: { r: 2, c: 10 }, e: { r: 2, c: 11 } },
       { s: { r: 2, c: 12 }, e: { r: 2, c: 13 } },
-      // Signature headers
       { s: { r: sigStart, c: 0 }, e: { r: sigStart, c: 5 } },
       { s: { r: sigStart, c: 8 }, e: { r: sigStart, c: 11 } },
       { s: { r: sigStart, c: 12 }, e: { r: sigStart, c: 13 } },
@@ -341,7 +349,6 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
       { s: { r: sigStart + 3, c: 8 }, e: { r: sigStart + 3, c: 9 } },
       { s: { r: sigStart + 3, c: 10 }, e: { r: sigStart + 3, c: 11 } },
       { s: { r: sigStart + 3, c: 12 }, e: { r: sigStart + 3, c: 13 } },
-      // Footer notes
       { s: { r: noteStart, c: 0 }, e: { r: noteStart, c: 13 } },
       ...FOOTER_REMARKS.map((_, i) => ({
         s: { r: noteStart + 1 + i, c: 0 },
@@ -364,28 +371,37 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
     <div
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-4 pr-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-2 sm:p-4 pr-modal-backdrop"
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[1280px] max-h-[94vh] flex flex-col rounded-2xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] overflow-hidden pr-modal-container"
+        className="w-full max-w-[1280px] max-h-[94vh] flex flex-col rounded-2xl border border-slate-200 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] overflow-hidden pr-modal-container outline-none"
       >
         {/* Toolbar (hidden on print) */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-[#1E2D45] px-5 py-3.5">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-[var(--surface-border)] px-5 py-3.5">
           <div>
-            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h2
+              id={titleId}
+              className="font-display text-base font-bold text-slate-900 dark:text-slate-100"
+            >
               Purchase Requisition / 请购单 — Pengajuan Asah ({rows.length} unit)
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Format standar {docCode}. {order ? `Referensi order: ${order.orderId} (${order.vendorName}).` : 'Pilih unit MENUNGGU ASAH untuk dicetak atau diunduh ke Excel.'}
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Format standar {docCode}.{' '}
+              {order
+                ? `Referensi order: ${order.orderId} (${order.vendorName}).`
+                : 'Pilih unit MENUNGGU ASAH untuk dicetak atau diunduh ke Excel.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setPickerOpen((v) => !v)}
-              className="rounded-lg border border-slate-300 dark:border-[#1E2D45] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+              className="exec-btn-secondary exec-touch rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer"
             >
               {pickerOpen ? 'Sembunyikan Pilihan Unit' : `Pilih Unit (${selectedIds.length})`}
             </button>
@@ -393,37 +409,37 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
               type="button"
               onClick={autoFillStockRemarks}
               disabled={rows.length === 0}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] disabled:opacity-40 cursor-pointer"
+              className="exec-btn-secondary exec-touch inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
               title="Isi otomatis kolom Purpose & Remarks dengan stok SIAP PAKAI terkini"
             >
-              <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-cyan-400" />
+              <Sparkles className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
               Isi Info Stok
             </button>
             <button
               type="button"
               onClick={exportPrXlsx}
               disabled={rows.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#16233A] disabled:opacity-40 cursor-pointer"
+              className="exec-btn-secondary exec-touch inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Export XLSX
             </button>
             <button
               type="button"
               onClick={() => window.print()}
               disabled={rows.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40 cursor-pointer"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
               Cetak (A4 Landscape)
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-              aria-label="Tutup"
+              className="exec-touch inline-flex items-center justify-center rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+              aria-label="Tutup dialog Purchase Requisition"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -431,56 +447,71 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-100 dark:bg-[#0B1220] pr-modal-scroll">
           {/* Quick form metadata controls (hidden on print) */}
-          <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-3 text-xs">
+          <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] p-3 text-xs">
             <div className="lg:col-span-2">
-              <label className="block text-[11px] text-slate-500 mb-0.5">Department / 申请部门</label>
+              <label htmlFor={deptId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Department / 申请部门
+              </label>
               <input
+                id={deptId}
                 type="text"
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
+                className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-500 mb-0.5">Request Date</label>
+              <label htmlFor={reqDateId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Request Date
+              </label>
               <input
+                id={reqDateId}
                 type="date"
                 value={requestDate}
                 onChange={(e) => setRequestDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-mono"
+                className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-mono"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-500 mb-0.5">Kode Dokumen</label>
+              <label htmlFor={docCodeId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Kode Dokumen
+              </label>
               <input
+                id={docCodeId}
                 type="text"
                 value={docCode}
                 onChange={(e) => setDocCode(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-mono"
+                className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-mono"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-500 mb-0.5">Prepare By</label>
+              <label htmlFor={prepId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Prepare By
+              </label>
               <input
+                id={prepId}
                 type="text"
                 value={preparedBy}
                 onChange={(e) => setPreparedBy(e.target.value)}
                 placeholder="Nama pembuat"
-                className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
+                className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
               />
             </div>
             <div className="flex flex-col justify-between">
-              <label className="block text-[11px] text-slate-500 mb-0.5">Approved By (Dept)</label>
+              <label htmlFor={apprId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Approved By (Dept)
+              </label>
               <input
+                id={apprId}
                 type="text"
                 value={approvedByDept}
                 onChange={(e) => setApprovedByDept(e.target.value)}
                 placeholder="Nama SPV/Mgr"
-                className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
+                className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
               />
             </div>
-            <div className="sm:col-span-2 lg:col-span-6 flex items-center justify-between pt-1 border-t border-slate-100 dark:border-[#1E2D45]">
-              <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+            <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-[var(--surface-border)]">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={showPrice}
@@ -488,45 +519,49 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                 />
                 Tampilkan estimasi biaya asah di kolom Price/单价 (dari Master Tool)
               </label>
-              <span className="text-[11px] text-slate-500">
-                Kolom Purpose & Remarks dapat langsung diketik di dalam tabel di bawah.
+              <span className="text-xs text-slate-600 dark:text-slate-400">
+                Kolom Purpose &amp; Remarks dapat langsung diketik di dalam tabel di bawah.
               </span>
             </div>
           </div>
 
           {/* Unit Picker (hidden on print) */}
           {pickerOpen && (
-            <div className="no-print rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-3 space-y-2 text-xs">
+            <div className="no-print rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] p-3 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="relative flex-1 min-w-[200px]">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <label htmlFor={pickerSearchId} className="sr-only">
+                    Cari unit untuk Purchase Requisition
+                  </label>
+                  <Search className="h-3.5 w-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                   <input
+                    id={pickerSearchId}
                     type="text"
                     value={pickerSearch}
                     onChange={(e) => setPickerSearch(e.target.value)}
                     placeholder="Cari Unit_ID, Ident Nr, Brand, atau Spesifikasi..."
-                    className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] pl-8 pr-3 py-1.5 text-xs"
+                    className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] pl-8 pr-3 py-1.5 text-xs"
                   />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => setSelectedIds(filteredPool.map((u) => u.unitId))}
-                    className="text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                    className="text-blue-700 dark:text-cyan-400 font-medium hover:underline cursor-pointer"
                   >
                     Pilih semua ({filteredPool.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedIds([])}
-                    className="text-slate-500 hover:underline cursor-pointer"
+                    className="text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
                   >
                     Kosongkan
                   </button>
                 </div>
               </div>
               {filteredPool.length === 0 ? (
-                <p className="text-slate-400 py-2">Tidak ada unit yang cocok.</p>
+                <p className="text-slate-600 dark:text-slate-400 py-2">Tidak ada unit yang cocok.</p>
               ) : (
                 <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 pt-1">
                   {filteredPool.map((u) => {
@@ -535,10 +570,10 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                     return (
                       <label
                         key={u.unitId}
-                        className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer ${
+                        className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 cursor-pointer ${
                           checked
-                            ? 'border-blue-500/60 bg-blue-50/70 dark:border-cyan-500/50 dark:bg-cyan-950/30'
-                            : 'border-slate-200 dark:border-[#1E2D45]'
+                            ? 'border-blue-600/60 bg-blue-50/70 dark:border-cyan-500/50 dark:bg-cyan-950/30'
+                            : 'border-slate-200 dark:border-[var(--surface-border)]'
                         }`}
                       >
                         <input
@@ -550,11 +585,11 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                         <div className="min-w-0 leading-tight">
                           <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
                             {u.unitId}{' '}
-                            <span className="font-normal text-[10px] text-slate-500">
+                            <span className="font-normal text-xs text-slate-600 dark:text-slate-400">
                               ({tt?.brand || u.toolCode})
                             </span>
                           </div>
-                          <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
                             {tt?.specification || '—'}
                           </div>
                         </div>
@@ -566,6 +601,10 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
             </div>
           )}
 
+          <p className="no-print md:hidden text-xs font-medium text-slate-700 dark:text-slate-300">
+            Geser tabel formulir A4 ke samping untuk memeriksa seluruh kolom, atau tekan Cetak / Export XLSX.
+          </p>
+
           {/* Printable Purchase Requisition Sheet (RDI-A-CG-01) */}
           <div className="pr-print-sheet overflow-x-auto rounded-lg border border-slate-300 bg-white p-5 text-black shadow-xs">
             <div className="min-w-[1020px]">
@@ -576,9 +615,9 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                     Rayard
                   </div>
                 </div>
-                <h1 className="flex-1 text-center text-xl font-bold tracking-wide text-black">
+                <div className="flex-1 text-center text-xl font-bold tracking-wide text-black">
                   PURCHASE REQUISITION / 请购单
-                </h1>
+                </div>
                 <div className="w-36 text-right text-[10px] font-semibold text-black self-end">
                   {docCode}
                 </div>
@@ -625,7 +664,7 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={14} className="border border-black py-6 text-center text-slate-500">
+                      <td colSpan={14} className="border border-black py-6 text-center text-slate-600">
                         Belum ada unit dipilih. Pilih minimal 1 unit di atas.
                       </td>
                     </tr>
@@ -667,21 +706,23 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                         <td className="border border-black p-0.5">
                           <input
                             type="text"
+                            aria-label={`Purpose untuk ${r.unitId}`}
                             value={r.purpose}
                             onChange={(e) =>
                               setPurposes((prev) => ({ ...prev, [r.unitId]: e.target.value }))
                             }
-                            className="w-full bg-transparent px-1 py-0.5 text-[10px] text-black focus:outline-none focus:bg-blue-50"
+                            className="w-full bg-transparent px-1 py-0.5 text-[10px] text-black focus:bg-blue-50"
                           />
                         </td>
                         <td className="border border-black p-0.5">
                           <input
                             type="text"
+                            aria-label={`Remarks untuk ${r.unitId}`}
                             value={r.remark}
                             onChange={(e) =>
                               setRemarks((prev) => ({ ...prev, [r.unitId]: e.target.value }))
                             }
-                            className="w-full bg-transparent px-1 py-0.5 text-[10px] text-black focus:outline-none focus:bg-blue-50"
+                            className="w-full bg-transparent px-1 py-0.5 text-[10px] text-black focus:bg-blue-50"
                           />
                         </td>
                       </tr>
@@ -709,7 +750,6 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
 
               {/* Signature blocks */}
               <div className="mt-4 grid grid-cols-12 gap-4 text-[10px] text-black">
-                {/* Demand department */}
                 <div className="col-span-5 border border-black">
                   <div className="border-b border-black py-1 text-center font-bold leading-tight">
                     <div>Demand department</div>
@@ -741,7 +781,6 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
 
                 <div className="col-span-1" />
 
-                {/* Purchasing department + General manager */}
                 <div className="col-span-6 grid grid-cols-3 border border-black">
                   <div className="col-span-2 border-r border-black">
                     <div className="border-b border-black py-1 text-center font-bold leading-tight">

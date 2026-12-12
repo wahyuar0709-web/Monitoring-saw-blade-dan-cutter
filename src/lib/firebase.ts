@@ -4,10 +4,41 @@ import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const firestoreDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const GOOGLE_SHEETS_SCOPES = [
+  'https://www.googleapis.com/auth/spreadsheets.readonly',
+] as const;
+
+export const googleSheetsProvider = new GoogleAuthProvider();
+GOOGLE_SHEETS_SCOPES.forEach((scope) => googleSheetsProvider.addScope(scope));
+googleSheetsProvider.setCustomParameters({ prompt: 'consent select_account' });
+
+// In-memory cache only for Workspace OAuth access token (never localStorage/sessionStorage)
+let cachedSheetsAccessToken: string | null = null;
+let cachedSheetsAccountEmail: string | null = null;
+
+export function getSheetsAccessToken(): string | null {
+  return cachedSheetsAccessToken;
+}
+
+export function getSheetsAccountEmail(): string | null {
+  return cachedSheetsAccountEmail;
+}
+
+export function setSheetsAccessToken(token: string | null, email?: string | null): void {
+  cachedSheetsAccessToken = token;
+  cachedSheetsAccountEmail = token ? email || null : null;
+}
+
+export function clearSheetsAccessToken(): void {
+  cachedSheetsAccessToken = null;
+  cachedSheetsAccountEmail = null;
+}
 
 export enum OperationType {
   CREATE = 'create',

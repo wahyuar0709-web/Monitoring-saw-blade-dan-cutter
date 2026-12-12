@@ -140,7 +140,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Problem & Action ({rows.length})
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Pelacakan kasus karat, mismatch spesifikasi, discrepancy vendor, aging, dan investigasi unit hilang.
           </p>
         </div>
@@ -173,9 +173,9 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 notify(formatUserError(err, 'Gagal mengekspor Excel.'), 'error');
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
+            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
             XLSX
           </button>
           {operable && (
@@ -185,9 +185,9 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 setPic(profile?.displayName || '');
                 setOpenNew(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Catat Masalah
             </button>
           )}
@@ -195,7 +195,11 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
       </div>
 
       <div className="flex flex-col md:flex-row gap-2.5 md:items-center">
-        <div className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start">
+        <div
+          role="tablist"
+          aria-label="Filter status masalah"
+          className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start"
+        >
           {(
             [
               { id: 'ACTIVE', label: 'Terbuka / Proses' },
@@ -206,11 +210,13 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
             <button
               key={s.id}
               type="button"
+              role="tab"
+              aria-selected={statusFilter === s.id}
               onClick={() => setStatusFilter(s.id)}
-              className={`px-3 py-1 text-xs font-medium rounded-lg cursor-pointer ${
+              className={`exec-touch px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
                 statusFilter === s.id
-                  ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                  : 'text-slate-500'
+                  ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               {s.label}
@@ -219,20 +225,22 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         </div>
 
         <div className="relative flex-1">
-          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
+            aria-label="Cari Issue_ID, Unit_ID, Ukuran/Spesifikasi, Order_ID, atau PIC"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari Issue_ID, Unit_ID, Ukuran/Spesifikasi, Order_ID, PIC..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs"
+            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100"
           />
         </div>
 
         <select
+          aria-label="Filter kategori masalah"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value as 'ALL' | IssueCategory)}
-          className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs"
+          className="exec-touch rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
         >
           <option value="ALL">Semua Kategori</option>
           <option value="HILANG">HILANG</option>
@@ -245,11 +253,11 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
       </div>
 
       {loadingData && problemActions.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-400">
+        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
           Memuat catatan Problem & Action...
         </div>
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-500">
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
           Tidak ada catatan Problem & Action pada filter ini.
         </div>
       ) : (
@@ -265,7 +273,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 <div className="flex items-center gap-2 flex-wrap font-mono">
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{p.issueId}</span>
                   <span className="text-slate-400">·</span>
-                  <span className="text-orange-500 font-semibold">{p.category}</span>
+                  <span className="text-orange-700 dark:text-orange-400 font-semibold">{p.category}</span>
                   {p.unitId && (() => {
                     const matched = toolUnits.find((u) => u.unitId === p.unitId);
                     const unitSpec = matched ? toolTypeMap[matched.toolCode]?.specification : '';
@@ -275,12 +283,12 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                         <button
                           type="button"
                           onClick={() => onNavigate('scan', p.unitId)}
-                          className="text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                          className="text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer py-0.5"
                         >
                           {p.unitId}
                         </button>
                         {unitSpec && (
-                          <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                          <span className="text-xs text-slate-600 dark:text-slate-300">
                             ({unitSpec})
                           </span>
                         )}
@@ -295,12 +303,12 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   )}
                 </div>
                 <p className="text-slate-700 dark:text-slate-200">{p.description}</p>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="text-xs text-slate-600 dark:text-slate-400">
                   PIC: <strong>{p.pic}</strong> · Due: <span className="font-mono">{p.dueDate || '—'}</span>
                   {p.actionPlan ? ` · Rencana: ${p.actionPlan}` : ''}
                 </div>
                 {p.resolution && (
-                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                  <div className="text-xs text-emerald-700 dark:text-emerald-400">
                     Penyelesaian: {p.resolution}
                   </div>
                 )}
@@ -310,10 +318,10 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 <span
                   className={`font-mono font-semibold ${
                     p.status === 'CLOSED'
-                      ? 'text-emerald-600 dark:text-emerald-400'
+                      ? 'text-emerald-700 dark:text-emerald-400'
                       : p.status === 'IN_PROGRESS'
                       ? 'text-sky-700 dark:text-sky-400'
-                      : 'text-orange-600 dark:text-orange-400'
+                      : 'text-orange-700 dark:text-orange-400'
                   }`}
                 >
                   {p.status}
@@ -322,7 +330,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => setEditItem({ ...p })}
-                    className="rounded-xl border border-slate-300 dark:border-[#1E2D45] px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                    className="exec-touch exec-btn-secondary rounded-xl px-3 py-1.5 font-medium cursor-pointer"
                   >
                     Update
                   </button>
@@ -337,7 +345,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
         const currentPage = Math.min(page, totalPages);
         return (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
             <span className="font-mono">
               Halaman {currentPage} / {totalPages} · {rows.length} catatan
             </span>
@@ -346,19 +354,19 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 type="button"
                 disabled={currentPage <= 1}
                 onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+                className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
                 aria-label="Halaman sebelumnya"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 disabled={currentPage >= totalPages}
                 onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-                className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1.5 disabled:opacity-40 cursor-pointer"
+                className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
                 aria-label="Halaman berikutnya"
               >
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -367,20 +375,22 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
 
       <Modal
         open={openNew}
-        onClose={() => {
-          if (!saving) setOpenNew(false);
-        }}
+        onClose={() => setOpenNew(false)}
+        closeDisabled={saving}
         title="Catat Problem & Action"
-        maxWidthClass="max-w-lg"
+        size="lg"
       >
         <form onSubmit={handleCreate} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-500 mb-1">Kategori *</label>
+              <label htmlFor="pa-new-category" className="block text-slate-600 dark:text-slate-400 mb-1">
+                Kategori *
+              </label>
               <select
+                id="pa-new-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as IssueCategory)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-slate-900 dark:text-slate-100"
               >
                 <option value="HILANG">HILANG / TIDAK KEMBALI</option>
                 <option value="KARAT">KARAT</option>
@@ -391,12 +401,15 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
               </select>
             </div>
             <div className="relative">
-              <label className="block text-slate-500 mb-1">Unit_ID / Cari Ukuran (opsional)</label>
+              <label htmlFor="pa-new-unit" className="block text-slate-600 dark:text-slate-400 mb-1">
+                Unit_ID / Cari Ukuran (opsional)
+              </label>
               <input
+                id="pa-new-unit"
                 value={unitId}
                 onChange={(e) => setUnitId(e.target.value.toUpperCase())}
                 placeholder="Ketik ukuran atau Unit_ID..."
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
               {unitSuggestions.length > 0 && (
                 <div className="absolute z-20 left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] shadow-lg divide-y divide-slate-100 dark:divide-[#1E2D45]">
@@ -405,10 +418,10 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                       key={u.unitId}
                       type="button"
                       onClick={() => setUnitId(u.unitId)}
-                      className="w-full px-2.5 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                      className="w-full px-2.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
                     >
-                      <div className="font-mono font-semibold text-[11px]">{u.unitId}</div>
-                      <div className="font-mono text-[10px] text-slate-500 truncate">
+                      <div className="font-mono font-semibold text-xs text-slate-900 dark:text-slate-100">{u.unitId}</div>
+                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
                         {toolTypeMap[u.toolCode]?.specification || u.toolCode}
                       </div>
                     </button>
@@ -417,49 +430,70 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
               )}
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">PIC *</label>
+              <label htmlFor="pa-new-pic" className="block text-slate-600 dark:text-slate-400 mb-1">
+                PIC *
+              </label>
               <input
+                id="pa-new-pic"
                 required
                 value={pic}
                 onChange={(e) => setPic(e.target.value)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">Due Date</label>
+              <label htmlFor="pa-new-due" className="block text-slate-600 dark:text-slate-400 mb-1">
+                Due Date
+              </label>
               <input
+                id="pa-new-due"
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
           <div>
-            <label className="block text-slate-500 mb-1">Deskripsi Masalah *</label>
+            <label htmlFor="pa-new-desc" className="block text-slate-600 dark:text-slate-400 mb-1">
+              Deskripsi Masalah *
+            </label>
             <textarea
+              id="pa-new-desc"
               required
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="block text-slate-500 mb-1">Rencana Tindakan</label>
+            <label htmlFor="pa-new-plan" className="block text-slate-600 dark:text-slate-400 mb-1">
+              Rencana Tindakan
+            </label>
             <textarea
+              id="pa-new-plan"
               rows={2}
               value={actionPlan}
               onChange={(e) => setActionPlan(e.target.value)}
-              className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+              className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-slate-900 dark:text-slate-100"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setOpenNew(false)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setOpenNew(false)}
+              className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 font-medium cursor-pointer"
+            >
               Batal
             </button>
-            <button type="submit" disabled={saving} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
-              Simpan
+            <button
+              type="submit"
+              disabled={saving}
+              className="exec-touch rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan'}
             </button>
           </div>
         </form>
@@ -467,21 +501,23 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
 
       <Modal
         open={Boolean(editItem)}
-        onClose={() => {
-          if (!saving) setEditItem(null);
-        }}
+        onClose={() => setEditItem(null)}
+        closeDisabled={saving}
         title={editItem ? `Update ${editItem.issueId}` : ''}
-        maxWidthClass="max-w-lg"
+        size="lg"
       >
         {editItem && (
           <form onSubmit={handleUpdate} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-500 mb-1">Status</label>
+                <label htmlFor="pa-edit-status" className="block text-slate-600 dark:text-slate-400 mb-1">
+                  Status
+                </label>
                 <select
+                  id="pa-edit-status"
                   value={editItem.status}
                   onChange={(e) => setEditItem({ ...editItem, status: e.target.value as IssueStatus })}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-slate-900 dark:text-slate-100"
                 >
                   <option value="OPEN">OPEN</option>
                   <option value="IN_PROGRESS">IN_PROGRESS</option>
@@ -489,47 +525,68 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 </select>
               </div>
               <div>
-                <label className="block text-slate-500 mb-1">Due Date</label>
+                <label htmlFor="pa-edit-due" className="block text-slate-600 dark:text-slate-400 mb-1">
+                  Due Date
+                </label>
                 <input
+                  id="pa-edit-due"
                   type="date"
                   value={editItem.dueDate}
                   onChange={(e) => setEditItem({ ...editItem, dueDate: e.target.value })}
-                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono"
+                  className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">Akar Penyebab</label>
+              <label htmlFor="pa-edit-root" className="block text-slate-600 dark:text-slate-400 mb-1">
+                Akar Penyebab
+              </label>
               <input
+                id="pa-edit-root"
                 value={editItem.rootCause}
                 onChange={(e) => setEditItem({ ...editItem, rootCause: e.target.value })}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">Rencana Tindakan</label>
+              <label htmlFor="pa-edit-plan" className="block text-slate-600 dark:text-slate-400 mb-1">
+                Rencana Tindakan
+              </label>
               <textarea
+                id="pa-edit-plan"
                 rows={2}
                 value={editItem.actionPlan}
                 onChange={(e) => setEditItem({ ...editItem, actionPlan: e.target.value })}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="block text-slate-500 mb-1">Hasil Penyelesaian / No. BA</label>
+              <label htmlFor="pa-edit-res" className="block text-slate-600 dark:text-slate-400 mb-1">
+                Hasil Penyelesaian / No. BA
+              </label>
               <textarea
+                id="pa-edit-res"
                 rows={2}
                 value={editItem.resolution}
                 onChange={(e) => setEditItem({ ...editItem, resolution: e.target.value })}
-                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
+                className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-slate-900 dark:text-slate-100"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditItem(null)} className="rounded border border-slate-300 dark:border-[#1E2D45] px-4 py-1.5 cursor-pointer">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setEditItem(null)}
+                className="exec-touch exec-btn-secondary rounded-xl px-4 py-1.5 font-medium cursor-pointer"
+              >
                 Batal
               </button>
-              <button type="submit" disabled={saving} className="rounded-xl exec-btn-primary px-4 py-1.5 font-semibold cursor-pointer">
-                Simpan
+              <button
+                type="submit"
+                disabled={saving}
+                className="exec-touch rounded-xl exec-btn-primary px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {saving ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </form>

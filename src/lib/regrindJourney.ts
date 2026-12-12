@@ -431,7 +431,7 @@ export function buildRegrindJourney(params: {
       date: r.date,
       ageDays: age,
       isOverdue: (age ?? 0) > 1,
-      overdueLabel: (age ?? 0) > 1 ? `${age} hr belum dicatat` : undefined,
+      overdueLabel: (age ?? 0) > 1 ? `${age} hari belum dicatat` : undefined,
       navPage: 'requests',
     });
   });
@@ -451,7 +451,7 @@ export function buildRegrindJourney(params: {
       date: u.lastEventDate,
       ageDays: age,
       isOverdue,
-      overdueLabel: isOverdue ? `>${settings.waitingAgingLimitDays} hr belum PR` : undefined,
+      overdueLabel: isOverdue ? `>${settings.waitingAgingLimitDays} hari belum PR` : undefined,
       navPage: 'scan',
       navUnitId: u.unitId,
       navStatusFilter: 'MENUNGGU ASAH',
@@ -481,7 +481,7 @@ export function buildRegrindJourney(params: {
       date: cls.refDate || o.tglPr,
       ageDays: age,
       isOverdue,
-      overdueLabel: isOverdue ? `${age} hr (Std ${cls.stdLeadDays} hr)` : undefined,
+      overdueLabel: isOverdue ? `${age} hari (Std ${cls.stdLeadDays} hari)` : undefined,
       orderId: o.orderId,
       navPage: 'orders',
     });
@@ -504,7 +504,7 @@ export function buildRegrindJourney(params: {
       date: u.lastEventDate,
       ageDays: age,
       isOverdue,
-      overdueLabel: isOverdue ? `SLA ${sla} hr lewat (${age} hr)` : undefined,
+      overdueLabel: isOverdue ? `SLA ${sla} hari lewat (${age} hari)` : undefined,
       orderId: u.currentOrderId || undefined,
       navPage: 'scan',
       navUnitId: u.unitId,
@@ -526,7 +526,7 @@ export function buildRegrindJourney(params: {
       date: u.lastEventDate,
       ageDays: age,
       isOverdue,
-      overdueLabel: isOverdue ? `${age} hr menunggu QC` : undefined,
+      overdueLabel: isOverdue ? `${age} hari menunggu QC` : undefined,
       navPage: 'scan',
       navUnitId: u.unitId,
       navStatusFilter: 'PERLU CEK',
@@ -738,6 +738,7 @@ export interface OrderJourneyDetail {
   qcCount: number;
   scrapCount: number;
   cycleStartDate: string;
+  cycleStartSource: 'TUMPUL' | 'PR' | 'SEND' | 'NONE';
   cycleEndDate: string;
   totalElapsedDays: number | null;
   isCompleted: boolean;
@@ -951,6 +952,13 @@ export function buildOrderJourneyDetail(params: {
   const latestReadyDate = maxDate(unitTraces.map((t) => t.readyDate));
 
   const cycleStartDate = earliestTumpulDate || prDate || sentDate;
+  const cycleStartSource: OrderJourneyDetail['cycleStartSource'] = earliestTumpulDate
+    ? 'TUMPUL'
+    : prDate
+    ? 'PR'
+    : sentDate
+    ? 'SEND'
+    : 'NONE';
   const isCompleted = order.status === 'SELESAI' && qcCount === 0;
   const cycleEndDate = isCompleted ? latestReadyDate || returnDate : '';
   const totalElapsedDays = cycleStartDate
@@ -1018,13 +1026,13 @@ export function buildOrderJourneyDetail(params: {
       code: 'PR_PREP',
       title: '2. Persiapan Dokumen & PR',
       pic: 'Warehouse',
-      sopRef: 'SOP #3–4 · Std 4 hr',
+      sopRef: 'SOP #3–4 · Std 4 hari',
       status: prDate ? 'DONE' : targetBatchQty > 0 ? 'ACTIVE' : 'PENDING',
       dateLabel: prDate || '—',
       docRef: `PR · ${order.orderId}`,
       qtyText: `${plannedCount > 0 ? plannedCount : sentCount} unit`,
       durationDays: prPrepDays !== null && prPrepDays >= 0 ? prPrepDays : null,
-      stdLabel: `Std ${SOP_STAGE_LEAD_DAYS.SERAH_TERIMA_PR} hr`,
+      stdLabel: `Std ${SOP_STAGE_LEAD_DAYS.SERAH_TERIMA_PR} hari`,
       isOverdue:
         prPrepDays !== null && prPrepDays > SOP_STAGE_LEAD_DAYS.SERAH_TERIMA_PR,
       detailText:
@@ -1037,7 +1045,7 @@ export function buildOrderJourneyDetail(params: {
       code: 'PURCHASING_PO',
       title: '3. RFQ, Approval PR & Terbit PO',
       pic: 'Purchasing (Input WH)',
-      sopRef: 'SOP #5–7 · Std 22 hr',
+      sopRef: 'SOP #5–7 · Std 22 hari',
       status: poDone
         ? 'DONE'
         : classification.stage === 'PR_TO_PO'
@@ -1047,7 +1055,7 @@ export function buildOrderJourneyDetail(params: {
       docRef: order.noPo ? `PO ${order.noPo}` : undefined,
       qtyText: `${targetBatchQty} unit`,
       durationDays: poDuration !== null && poDuration >= 0 ? poDuration : null,
-      stdLabel: `Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hr`,
+      stdLabel: `Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hari`,
       isOverdue:
         poDuration !== null && poDuration > SOP_STAGE_LEAD_DAYS.PR_TO_PO,
       detailText: order.noPo
@@ -1059,7 +1067,7 @@ export function buildOrderJourneyDetail(params: {
       code: 'EXIM_BC',
       title: '4. Dokumen EXIM & Verifikasi Bea Cukai',
       pic: 'EXIM / Bea Cukai (Input WH)',
-      sopRef: 'SOP #8–10 · Std 10 hr',
+      sopRef: 'SOP #8–10 · Std 10 hari',
       status: isNonBc
         ? 'SKIPPED'
         : bcDone
@@ -1075,7 +1083,7 @@ export function buildOrderJourneyDetail(params: {
         : 'Non-BC',
       qtyText: isNonBc ? '—' : `${targetBatchQty} unit`,
       durationDays: bcDuration !== null && bcDuration >= 0 ? bcDuration : null,
-      stdLabel: isNonBc ? 'Tidak perlu BC' : `Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hr`,
+      stdLabel: isNonBc ? 'Tidak perlu BC' : `Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hari`,
       isOverdue:
         !isNonBc &&
         bcDuration !== null &&
@@ -1093,7 +1101,7 @@ export function buildOrderJourneyDetail(params: {
       code: 'PICKUP_KELUAR',
       title: '5. Jadwal Pickup, Surat Jalan & Keluar RDI',
       pic: 'Purchasing / Vendor / WH / Security',
-      sopRef: 'SOP #11–17 · Std 22 hr',
+      sopRef: 'SOP #11–17 · Std 22 hari',
       status: pickupDone
         ? 'DONE'
         : classification.stage === 'READY_PICKUP'
@@ -1107,7 +1115,7 @@ export function buildOrderJourneyDetail(params: {
       docRef: order.noSj ? `SJ ${order.noSj}` : undefined,
       qtyText: sentCount > 0 ? `${sentCount} dikirim` : `${plannedCount} rencana`,
       durationDays: pickupDuration !== null && pickupDuration >= 0 ? pickupDuration : null,
-      stdLabel: `Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hr`,
+      stdLabel: `Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hari`,
       isOverdue:
         pickupDuration !== null &&
         pickupDuration > SOP_STAGE_LEAD_DAYS.READY_PICKUP,
@@ -1122,7 +1130,7 @@ export function buildOrderJourneyDetail(params: {
       code: 'VENDOR_ASAH',
       title: '6. Proses Pengasahan & Pengembalian Vendor',
       pic: `Vendor (${order.vendorId})`,
-      sopRef: `SOP #18–20 · SLA ${vendorSla} hr (SOP 56 hr)`,
+      sopRef: `SOP #18–20 · SLA ${vendorSla} hari (SOP 56 hari)`,
       status:
         sentCount > 0 && receivedCount >= sentCount
           ? 'DONE'
@@ -1140,7 +1148,7 @@ export function buildOrderJourneyDetail(params: {
       qtyText:
         sentCount > 0 ? `${receivedCount} / ${sentCount} kembali` : '0 unit',
       durationDays: vendorDuration !== null && vendorDuration >= 0 ? vendorDuration : null,
-      stdLabel: `SLA ${vendorSla} hr`,
+      stdLabel: `SLA ${vendorSla} hari`,
       isOverdue:
         vendorDuration !== null &&
         vendorDuration > vendorSla &&
@@ -1194,6 +1202,7 @@ export function buildOrderJourneyDetail(params: {
     qcCount,
     scrapCount,
     cycleStartDate,
+    cycleStartSource,
     cycleEndDate,
     totalElapsedDays:
       totalElapsedDays !== null && totalElapsedDays >= 0 ? totalElapsedDays : null,

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   ClipboardCheck,
   Download,
@@ -47,6 +48,8 @@ export const StockOpnamePanel: React.FC<Props> = ({
   onInspectUnit,
 }) => {
   const [viewTab, setViewTab] = useState<'MISSING' | 'MATCH' | 'ANOMALY'>('MISSING');
+  const scopeId = useId();
+  const rackId = useId();
 
   const rackOptions = useMemo(() => {
     const set = new Set<string>();
@@ -153,14 +156,14 @@ export const StockOpnamePanel: React.FC<Props> = ({
       : 0;
 
   return (
-    <div className="exec-card bg-white dark:bg-[#111B2E] p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-[#1E2D45] pb-3">
+    <div className="exec-card p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-[var(--surface-border)] pb-3">
         <div>
           <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <ClipboardCheck className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
+            <ClipboardCheck className="h-4 w-4 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
             Sesi Stock Opname Rak
           </h2>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             Kamera tetap aktif untuk scan beruntun. Cocokkan fisik rak terhadap status gudang di sistem.
           </p>
         </div>
@@ -169,18 +172,18 @@ export const StockOpnamePanel: React.FC<Props> = ({
             type="button"
             onClick={exportOpnameXlsx}
             disabled={expectedUnits.length === 0 && entries.length === 0}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
+            className="exec-btn-secondary exec-touch inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
             XLSX
           </button>
           <button
             type="button"
             onClick={onReset}
             disabled={entries.length === 0}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-[#1E2D45] px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 disabled:opacity-40 cursor-pointer"
+            className="exec-btn-secondary exec-touch inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Reset
           </button>
         </div>
@@ -189,11 +192,14 @@ export const StockOpnamePanel: React.FC<Props> = ({
       {/* Scope & Rack filters */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
         <div>
-          <label className="block text-[11px] text-slate-500 mb-1">Target Status Sistem</label>
+          <label htmlFor={scopeId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            Target Status Sistem
+          </label>
           <select
+            id={scopeId}
             value={scope}
             onChange={(e) => onScopeChange(e.target.value as OpnameScope)}
-            className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 text-xs"
           >
             <option value="BOTH">Gudang (SIAP PAKAI + MENUNGGU ASAH)</option>
             <option value="SIAP PAKAI">Hanya SIAP PAKAI</option>
@@ -201,11 +207,14 @@ export const StockOpnamePanel: React.FC<Props> = ({
           </select>
         </div>
         <div>
-          <label className="block text-[11px] text-slate-500 mb-1">Filter Rak / Area</label>
+          <label htmlFor={rackId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            Filter Rak / Area
+          </label>
           <select
+            id={rackId}
             value={rackFilter}
             onChange={(e) => onRackFilterChange(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5 font-mono text-xs"
+            className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-xs"
           >
             <option value="ALL">Semua Rak ({rackOptions.length})</option>
             {rackOptions.map((r) => (
@@ -219,35 +228,39 @@ export const StockOpnamePanel: React.FC<Props> = ({
 
       {/* KPI counters */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-3">
-          <div className="text-[11px] text-slate-500">Target Rak</div>
+        <div className="rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] p-3">
+          <div className="text-xs text-slate-600 dark:text-slate-400">Target Rak</div>
           <div className="font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-white">
             {expectedUnits.length}
           </div>
         </div>
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/20 p-3">
-          <div className="text-[11px] text-emerald-700 dark:text-emerald-400">Cocok</div>
-          <div className="font-mono text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+          <div className="text-xs text-emerald-800 dark:text-emerald-300">Cocok</div>
+          <div className="font-mono text-lg font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
             {matchedEntries.length}{' '}
-            <span className="text-[11px] font-medium">({progressPct}%)</span>
+            <span className="text-xs font-medium">({progressPct}%)</span>
           </div>
         </div>
         <div className="rounded-xl border border-amber-500/30 bg-amber-50/70 dark:bg-amber-950/20 p-3">
-          <div className="text-[11px] text-amber-700 dark:text-amber-400">Belum Scan</div>
-          <div className="font-mono text-lg font-bold tabular-nums text-amber-700 dark:text-amber-300">
+          <div className="text-xs text-amber-800 dark:text-amber-300">Belum Scan</div>
+          <div className="font-mono text-lg font-bold tabular-nums text-amber-800 dark:text-amber-300">
             {missingUnits.length}
           </div>
         </div>
         <div className="rounded-xl border border-red-500/30 bg-red-50/70 dark:bg-red-950/20 p-3">
-          <div className="text-[11px] text-red-700 dark:text-red-400">Anomali</div>
-          <div className="font-mono text-lg font-bold tabular-nums text-red-700 dark:text-red-300">
+          <div className="text-xs text-red-800 dark:text-red-300">Anomali</div>
+          <div className="font-mono text-lg font-bold tabular-nums text-red-800 dark:text-red-300">
             {anomalyEntries.length}
           </div>
         </div>
       </div>
 
       {/* Sub-tabs */}
-      <div className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-1 text-xs">
+      <div
+        role="tablist"
+        aria-label="Kategori hasil Stock Opname"
+        className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] p-1 text-xs"
+      >
         {(
           [
             { id: 'MISSING', label: `Belum Scan (${missingUnits.length})` },
@@ -258,11 +271,13 @@ export const StockOpnamePanel: React.FC<Props> = ({
           <button
             key={t.id}
             type="button"
+            role="tab"
+            aria-selected={viewTab === t.id}
             onClick={() => setViewTab(t.id)}
-            className={`px-3 py-1 rounded-lg font-medium cursor-pointer ${
+            className={`exec-touch px-3 py-1.5 rounded-lg font-medium cursor-pointer ${
               viewTab === t.id
-                ? 'bg-white dark:bg-[#1E2D45] text-blue-600 dark:text-cyan-300 shadow-2xs'
-                : 'text-slate-500'
+                ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400'
             }`}
           >
             {t.label}
@@ -271,10 +286,10 @@ export const StockOpnamePanel: React.FC<Props> = ({
       </div>
 
       {/* Result list */}
-      <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45]">
+      <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-200 dark:divide-[var(--surface-border)] rounded-xl border border-slate-200 dark:border-[var(--surface-border)]">
         {viewTab === 'MISSING' &&
           (missingUnits.length === 0 ? (
-            <div className="p-6 text-center text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+            <div className="p-6 text-center text-xs text-emerald-700 dark:text-emerald-400 font-medium">
               Semua unit target sudah terpindai!
             </div>
           ) : (
@@ -286,22 +301,25 @@ export const StockOpnamePanel: React.FC<Props> = ({
                   <div className="min-w-0">
                     <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                       {u.unitId}{' '}
-                      <span className="font-normal text-[11px] text-slate-500">· Rak {rack}</span>
+                      <span className="font-normal text-xs text-slate-600 dark:text-slate-400">
+                        · Rak {rack}
+                      </span>
                     </div>
-                    <div className="font-mono text-[11px] text-blue-700 dark:text-cyan-300 truncate">
+                    <div className="font-mono text-xs text-blue-700 dark:text-cyan-300 truncate">
                       {tt?.specification || u.toolCode}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className={`font-mono text-[11px] font-semibold ${STATUS_META[u.currentStatus].textClass}`}>
+                    <span className={`font-mono text-xs font-semibold ${STATUS_META[u.currentStatus].textClass}`}>
                       {u.currentStatus}
                     </span>
                     <button
                       type="button"
                       onClick={() => onInspectUnit(u.unitId)}
-                      className="text-[11px] text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                      className="exec-touch inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
                     >
-                      Buka →
+                      <span>Buka</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -311,7 +329,7 @@ export const StockOpnamePanel: React.FC<Props> = ({
 
         {viewTab === 'MATCH' &&
           (matchedEntries.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500">
+            <div className="p-6 text-center text-xs text-slate-600 dark:text-slate-400">
               Belum ada unit yang terpindai cocok.
             </div>
           ) : (
@@ -320,17 +338,17 @@ export const StockOpnamePanel: React.FC<Props> = ({
               return (
                 <div key={e.resolvedUnitId} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-start gap-2 min-w-0">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="min-w-0">
                       <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                         {e.resolvedUnitId}
                         {e.redirectedFrom && (
-                          <span className="ml-1.5 text-[10px] font-normal text-blue-600 dark:text-cyan-400">
+                          <span className="ml-1.5 text-xs font-normal text-blue-700 dark:text-cyan-400">
                             (dari {e.redirectedFrom})
                           </span>
                         )}
                       </div>
-                      <div className="font-mono text-[11px] text-slate-500 truncate">
+                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
                         {tt?.specification || e.unit?.toolCode} · {e.scannedAt}
                       </div>
                     </div>
@@ -338,10 +356,11 @@ export const StockOpnamePanel: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onRemoveEntry(e.resolvedUnitId)}
-                    className="p-1 text-slate-400 hover:text-red-500 cursor-pointer"
+                    className="exec-touch inline-flex items-center justify-center rounded-lg p-2 text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer"
                     title="Hapus dari daftar scan"
+                    aria-label={`Hapus ${e.resolvedUnitId} dari daftar scan`}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               );
@@ -350,7 +369,7 @@ export const StockOpnamePanel: React.FC<Props> = ({
 
         {viewTab === 'ANOMALY' &&
           (anomalyEntries.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500">
+            <div className="p-6 text-center text-xs text-slate-600 dark:text-slate-400">
               Tidak ada anomali terdeteksi.
             </div>
           ) : (
@@ -359,15 +378,15 @@ export const StockOpnamePanel: React.FC<Props> = ({
               return (
                 <div key={e.resolvedUnitId} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-start gap-2 min-w-0">
-                    <AlertTriangle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
+                    <AlertTriangle className="h-4 w-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
                     <div className="min-w-0">
                       <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                         {e.resolvedUnitId}{' '}
-                        <span className="text-[10px] font-semibold text-red-600 dark:text-red-400">
+                        <span className="text-xs font-semibold text-red-700 dark:text-red-400">
                           · {e.kind === 'UNKNOWN' ? 'TIDAK TERDAFTAR' : `STATUS: ${e.unit?.currentStatus}`}
                         </span>
                       </div>
-                      <div className="font-mono text-[11px] text-slate-500 truncate">
+                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
                         {e.unit
                           ? `${tt?.specification || e.unit.toolCode} · Rak ${e.unit.storageArea || tt?.defaultRack || '—'} · ${e.unit.currentLocation}`
                           : `Kode mentah: ${e.rawCode}`}{' '}
@@ -380,18 +399,20 @@ export const StockOpnamePanel: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => onInspectUnit(e.unit!.unitId)}
-                        className="text-[11px] text-blue-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                        className="exec-touch inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
                       >
-                        Transaksi →
+                        <span>Transaksi</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => onRemoveEntry(e.resolvedUnitId)}
-                      className="p-1 text-slate-400 hover:text-red-500 cursor-pointer"
+                      className="exec-touch inline-flex items-center justify-center rounded-lg p-2 text-slate-500 hover:text-red-700 dark:text-slate-400 dark:hover:text-red-400 cursor-pointer"
                       title="Hapus dari daftar scan"
+                      aria-label={`Hapus ${e.resolvedUnitId} dari daftar anomali`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>

@@ -1,10 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  reauthenticateWithPopup,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   auth,
+  clearSheetsAccessToken,
   db,
+  getSheetsAccessToken,
+  getSheetsAccountEmail,
   googleProvider,
+  googleSheetsProvider,
+  setSheetsAccessToken,
   testFirestoreConnection,
 } from '../lib/firebase';
 import { formatUserError } from '../lib/errors';
@@ -55,6 +67,11 @@ interface AppContextValue {
   clearAuthError: () => void;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
+  sheetsConnected: boolean;
+  sheetsAccountEmail: string | null;
+  connectGoogleSheets: () => Promise<string | null>;
+  disconnectGoogleSheets: () => void;
+  refreshUserProfile: () => Promise<boolean>;
   updateProfileDisplayName: (newName: string) => Promise<void>;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
@@ -100,6 +117,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [firestoreOffline, setFirestoreOffline] = useState(false);
+  const [sheetsConnected, setSheetsConnected] = useState(() => Boolean(getSheetsAccessToken()));
+  const [sheetsAccountEmail, setSheetsAccountEmail] = useState<string | null>(() =>
+    getSheetsAccountEmail()
+  );
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = localStorage.getItem('bladetrack_theme');
@@ -296,6 +317,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
       if (!user) {
+        clearSheetsAccessToken();
+        setSheetsConnected(false);
+        setSheetsAccountEmail(null);
         setProfile(null);
         setToolTypes([]);
         setToolUnits([]);
@@ -379,7 +403,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [notify]);
 
+  const disconnectGoogleSheets = useCallback(() => {
+    clearSheetsAccessToken();
+    setSheetsConnected(false);
+    setSheetsAccountEmail(null);
+  }, []);
+
+  const connectGoogleSheets = useCallback(async (): Promise<string | null> => {
+    try {
+      if (auth.currentUser?.email) {
+        googleSheetsProvider.setCustomParameters({
+          prompt: 'consent select_account',
+          login_hint: auth.currentUser.email,
+        });
+      }
+      const result = auth.currentUser
+        ? await reauthenticateWithPopup(auth.currentUser, googleSheetsProvider)
+        : await signInWithPopup(auth, googleSheetsProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const token = credential?.accessToken || null;
+      if (!token) {
+        throw new Error('Token akses Google Sheets tidak diterima. Coba ulangi persetujuan akses.');
+      }
+      const email = result.user.email || auth.currentUser?.email || null;
+      setSheetsAccessToken(token, email);
+      setSheetsConnected(true);
+      setSheetsAccountEmail(email);
+      return token;
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const rawMsg = err instanceof Error ? err.message : 'Gagal menghubungkan Google Sheets.';
+      if (code === 'auth/popup-closed-by-user' || rawMsg.includes('popup-closed-by-user')) {
+        return null;
+      }
+      if (code === 'auth/user-mismatch') {
+        throw new Error(
+          'Pilih akun Google yang sama dengan akun BladeTrack Anda saat ini agar sesi Admin tetap aman.'
+        );
+      }
+      if (code === 'auth/popup-blocked') {
+        throw new Error('Popup diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.');
+      }
+      throw new Error(rawMsg);
+    }
+  }, []);
+
   const logout = useCallback(async () => {
+    disconnectGoogleSheets();
     const uid = auth.currentUser?.uid;
     if (uid) {
       // Clear user-specific local draft queue on shared device logout if empty or accepted
@@ -393,7 +463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
     await signOut(auth);
-  }, []);
+  }, [disconnectGoogleSheets]);
 
   const toolTypeMap = useMemo(() => {
     const m: Record<string, ToolType> = {};
@@ -419,6 +489,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return m;
   }, [vendors]);
 
+  const refreshUserProfile = useCallback(async (): Promise<boolean> => {
+    const user = auth.currentUser;
+    if (!user) return false;
+    try {
+      const snap = await getDoc(doc(db, 'users', user.uid));
+      if (!snap.exists()) return false;
+      const data = snap.data() as UserProfile;
+      setProfile(data);
+      const isNowActive = Boolean(data.active && data.role && data.role !== 'PENDING');
+      if (isNowActive) {
+        notify(`Akun aktif sebagai ${data.role}. Memuat data...`, 'success');
+      } else {
+        notify('Status akun masih PENDING atau belum aktif.', 'info');
+      }
+      return isNowActive;
+    } catch (err) {
+      notify(`Gagal memeriksa status akun: ${formatUserError(err)}`, 'error');
+      return false;
+    }
+  }, [notify]);
+
   const updateProfileDisplayName = useCallback(async (newName: string) => {
     const saved = await updateOwnDisplayName(newName);
     setProfile((prev) => (prev ? { ...prev, displayName: saved } : prev));
@@ -432,6 +523,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearAuthError,
     loginWithGoogle,
     logout,
+    sheetsConnected,
+    sheetsAccountEmail,
+    connectGoogleSheets,
+    disconnectGoogleSheets,
+    refreshUserProfile,
     updateProfileDisplayName,
     theme,
     toggleTheme,

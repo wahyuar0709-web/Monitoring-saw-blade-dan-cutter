@@ -1,28 +1,33 @@
 import React from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, type LucideIcon } from 'lucide-react';
 
 export type KpiTone = 'blue' | 'green' | 'purple' | 'orange' | 'teal';
 
-const KPI_GRADIENTS: Record<KpiTone, { bg: string; iconText: string }> = {
+const KPI_TONES: Record<KpiTone, { iconBox: string; accentBar: string }> = {
   blue: {
-    bg: 'bg-gradient-to-br from-[#2563EB] via-[#1D4ED8] to-[#1E3A8A] dark:from-[#1D4ED8] dark:to-[#172554]',
-    iconText: 'text-[#1D4ED8]',
+    iconBox:
+      'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30',
+    accentBar: 'border-t-2 border-t-blue-600 dark:border-t-blue-500',
   },
   green: {
-    bg: 'bg-gradient-to-br from-[#22C55E] via-[#16A34A] to-[#14532D] dark:from-[#16A34A] dark:to-[#052E16]',
-    iconText: 'text-[#16A34A]',
+    iconBox:
+      'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30',
+    accentBar: 'border-t-2 border-t-emerald-600 dark:border-t-emerald-500',
   },
   purple: {
-    bg: 'bg-gradient-to-br from-[#7C3AED] via-[#6D28D9] to-[#4C1D95] dark:from-[#6D28D9] dark:to-[#2E1065]',
-    iconText: 'text-[#6D28D9]',
+    iconBox:
+      'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-500/30',
+    accentBar: 'border-t-2 border-t-indigo-600 dark:border-t-indigo-500',
   },
   orange: {
-    bg: 'bg-gradient-to-br from-[#F59E0B] via-[#EA580C] to-[#C2410C] dark:from-[#D97706] dark:to-[#7C2D12]',
-    iconText: 'text-[#EA580C]',
+    iconBox:
+      'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30',
+    accentBar: 'border-t-2 border-t-amber-600 dark:border-t-amber-500',
   },
   teal: {
-    bg: 'bg-gradient-to-br from-[#06B6D4] via-[#0891B2] to-[#0E7490] dark:from-[#0891B2] dark:to-[#164E63]',
-    iconText: 'text-[#0891B2]',
+    iconBox:
+      'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-500/30',
+    accentBar: 'border-t-2 border-t-sky-600 dark:border-t-sky-500',
   },
 };
 
@@ -47,29 +52,41 @@ export const GradientKpiCard: React.FC<GradientKpiCardProps> = ({
   loading,
   onClick,
 }) => {
-  const style = KPI_GRADIENTS[tone];
+  const style = KPI_TONES[tone];
   const Comp = onClick ? 'button' : 'div';
   return (
     <Comp
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`exec-kpi-card ${style.bg} text-white p-4 flex items-center gap-3.5 text-left w-full min-w-0 ${
-        onClick ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-500' : ''
+      className={`exec-kpi-card ${style.accentBar} p-4 flex items-center gap-3.5 text-left w-full min-w-0 ${
+        onClick ? 'exec-kpi-interactive cursor-pointer' : ''
       }`}
     >
-      <div className="h-12 w-12 rounded-full bg-white/95 shadow-sm flex items-center justify-center shrink-0">
-        <Icon className={`h-6 w-6 ${style.iconText}`} strokeWidth={2.1} />
+      <div
+        className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 ${style.iconBox}`}
+      >
+        <Icon className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-semibold tracking-wide text-white/85 truncate">
+        <div className="text-xs font-semibold tracking-wide text-slate-600 dark:text-slate-300 truncate">
           {label}
         </div>
-        <div className="mt-0.5 font-display text-2xl sm:text-[26px] font-extrabold leading-tight tracking-tight tabular-nums text-white">
+        <div className="mt-0.5 font-display text-2xl font-extrabold leading-tight tracking-tight tabular-nums text-slate-900 dark:text-white">
           {loading ? '—' : value}
         </div>
-        <div className="mt-0.5 text-[11px] font-medium text-white/90 truncate flex items-center gap-1">
-          {trend === 'up' && <span className="text-emerald-200 font-bold" aria-hidden="true">↑</span>}
-          {trend === 'down' && <span className="text-rose-200 font-bold" aria-hidden="true">↓</span>}
+        <div className="mt-0.5 text-xs font-medium text-slate-600 dark:text-slate-400 truncate flex items-center gap-1">
+          {trend === 'up' && (
+            <ArrowUp
+              className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0"
+              aria-hidden="true"
+            />
+          )}
+          {trend === 'down' && (
+            <ArrowDown
+              className="h-3.5 w-3.5 text-rose-700 dark:text-rose-400 shrink-0"
+              aria-hidden="true"
+            />
+          )}
           <span className="truncate">{sub}</span>
         </div>
       </div>
@@ -138,15 +155,15 @@ export const InlineSparkline: React.FC<{
 export const RankMedal: React.FC<{ rank: number }> = ({ rank }) => {
   const cls =
     rank === 1
-      ? 'bg-gradient-to-br from-amber-300 to-amber-500 text-amber-950 shadow-sm'
+      ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40'
       : rank === 2
-      ? 'bg-gradient-to-br from-slate-200 to-slate-400 text-slate-800 shadow-sm'
+      ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-600'
       : rank === 3
-      ? 'bg-gradient-to-br from-orange-300 to-orange-600 text-white shadow-sm'
-      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
+      ? 'bg-orange-100 dark:bg-orange-500/20 text-orange-900 dark:text-orange-300 border border-orange-300 dark:border-orange-500/40'
+      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700';
   return (
     <span
-      className={`h-6 w-6 rounded-full inline-flex items-center justify-center font-mono text-[11px] font-bold shrink-0 ${cls}`}
+      className={`h-6 w-6 rounded-full inline-flex items-center justify-center font-mono text-xs font-bold shrink-0 ${cls}`}
     >
       {rank}
     </span>
