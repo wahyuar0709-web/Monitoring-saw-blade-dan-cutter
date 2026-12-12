@@ -8,6 +8,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   auth,
   clearSheetsAccessToken,
@@ -394,7 +395,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
         friendly = 'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu coba lagi.';
       } else if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
-        friendly = 'Domain aplikasi belum terdaftar di Firebase Authentication (Authorized Domains).';
+        const host = typeof window !== 'undefined' ? window.location.hostname : '(unknown)';
+        friendly = `Domain "${host}" belum terdaftar di Firebase Authentication (Authorized Domains) untuk proyek ${firebaseConfig.projectId}. Jika baru saja ditambahkan, muat ulang penuh (Ctrl+Shift+R) atau periksa tab Auth proyek tersebut.`;
       } else if (code === 'auth/network-request-failed') {
         friendly = 'Koneksi jaringan bermasalah saat menghubungi Google Sign-In. Coba lagi.';
       }
@@ -443,6 +445,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (code === 'auth/popup-blocked') {
         throw new Error('Popup diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.');
+      }
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '(unknown)';
+        throw new Error(
+          `Domain "${host}" belum terdaftar di Authorized Domains proyek ${firebaseConfig.projectId}. Muat ulang penuh (Ctrl+Shift+R) jika baru ditambahkan.`
+        );
       }
       throw new Error(rawMsg);
     }
