@@ -31,7 +31,7 @@ import {
   batchSendRegrindUnits,
   createRegrindOrder,
   deleteDraftRegrindOrder,
-  fetchMovementLogs,
+  fetchAllMovementLogsPaged,
   markOrderDiscrepancy,
   updateRegrindOrderMeta,
 } from '../services/firestoreService';
@@ -194,7 +194,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
   useEffect(() => {
     let active = true;
     if (journeyOrder && !journeyLogsLoaded) {
-      fetchMovementLogs(450)
+      fetchAllMovementLogsPaged(500, 12)
         .then((rows) => {
           if (active) {
             setJourneyLogs(rows);

@@ -237,4 +237,92 @@ describe('legacyAudit & state-machine reconstruction', () => {
       result.payload.auditChanges?.some((c) => c.category === 'LEGACY_STOCK_STATUS_BUG' && c.unitId === 'HAU-SB-02')
     ).toBe(true);
   });
+
+  it('prioritizes Kontrol Asah over Pengajuan, matches newest-first cycles by Cycle_ID, builds DRAFT PR orders, and orders TRX chronologically', () => {
+    const mapped = detectLegacySheetMapping([
+      'Dashboard',
+      'Pengajuan Asah',
+      'Kontrol Asah',
+      'Tool Movements',
+      'Master Tool Units',
+    ]);
+    expect(mapped.regrindTab).toBe('Kontrol Asah');
+
+    const result = auditAndReconstructLegacySheets({
+      spreadsheetTitle: 'Snapshot 11 Des',
+      mapping: mapped,
+      baseline: {
+        vendors: [
+          {
+            vendorId: 'V01',
+            vendorName: 'PT. AKE PRIMA SEJAHTERA',
+            active: true,
+            slaProcessDays: 33,
+            contact: '',
+            notes: '',
+          },
+        ],
+        machines: [
+          { machineId: 'RDS036', machineName: 'Cross Cut', areaLine: 'LINE A', active: true },
+        ],
+      },
+      sheetRows: {
+        'Master Tool Units': [
+          ['Unit_ID', 'Kode Alat', 'Purchase_Date'],
+          ['HAU-SB-04-001', 'HAU-SB-04', '01/01/2026'],
+          ['HAU-SB-03-098', 'HAU-SB-03', '01/01/2026'],
+          ['HAU-SB-03-099', 'HAU-SB-03', '01/01/2026'],
+        ],
+        // Newest-first Kontrol Asah rows + a stale row whose Tool Movements already finished
+        'Kontrol Asah': [
+          ['Tgl Masuk WH (Tumpul)', 'Cycle ID', 'Unit ID', 'Vendor', 'No PO', 'Tgl Kirim', 'Tgl Terima', 'Status Asah'],
+          ['04/12/2026', 'HAU-SB-03-098-01', 'HAU-SB-03-098', 'PT. AKE PRIMA SEJAHTERA', 'PO-DEC-01', '', '', 'MENUNGGU KIRIM'],
+          ['04/12/2026', 'HAU-SB-04-001-02', 'HAU-SB-04-001', 'PT. AKE PRIMA SEJAHTERA', 'PO-DEC-02', '', '', 'MENUNGGU KIRIM'],
+          ['01/12/2026', 'HAU-SB-03-099-01', 'HAU-SB-03-099', 'PT. AKE PRIMA SEJAHTERA', 'PO-OLD-01', '', '', 'MENUNGGU KIRIM'],
+          ['10/01/2026', 'HAU-SB-04-001-01', 'HAU-SB-04-001', 'PT. AKE PRIMA SEJAHTERA', 'PO-JAN-01', '12/01/2026', '10/02/2026', 'SELESAI DIASAH'],
+        ],
+        'Tool Movements': [
+          ['Tanggal', 'Kode Alat', 'Unit_ID', 'ID_Transaksi', 'Mesin', 'Kode Mesin', 'Activity', 'Cycle_ID', 'PIC'],
+          ['01/01/2026', 'HAU-SB-04', 'HAU-SB-04-001', '1', '', '', 'PEMBELIAN BARU', '', 'Wahyu'],
+          ['05/01/2026', 'HAU-SB-04', 'HAU-SB-04-001', '2', 'Cross Cut', 'RDS036', 'DIPASANG KE MESIN', '', 'Wahyu'],
+          ['10/01/2026', 'HAU-SB-04', 'HAU-SB-04-001', '3', 'Cross Cut', 'RDS036', 'KEMBALI KE GUDANG (TUMPUL)', 'HAU-SB-04-001-01', 'Wahyu'],
+          ['12/01/2026', 'HAU-SB-04', 'HAU-SB-04-001', '4', '', '', 'KIRIM KE VENDOR ASAH', 'HAU-SB-04-001-01', 'Wahyu'],
+          ['10/02/2026', 'HAU-SB-04', 'HAU-SB-04-001', '5', '', '', 'SELESAI DIASAH', 'HAU-SB-04-001-01', 'Wahyu'],
+          ['04/12/2026', 'HAU-SB-04', 'HAU-SB-04-001', '6', 'Cross Cut', 'RDS036', 'DIPASANG KE MESIN', '', 'Wahyu'],
+          ['04/12/2026', 'HAU-SB-04', 'HAU-SB-04-001', '7', 'Cross Cut', 'RDS036', 'KEMBALI KE GUDANG (TUMPUL)', 'HAU-SB-04-001-02', 'Wahyu'],
+          ['01/01/2026', 'HAU-SB-03', 'HAU-SB-03-098', '8', '', '', 'PEMBELIAN BARU', '', 'Wahyu'],
+          ['04/12/2026', 'HAU-SB-03', 'HAU-SB-03-098', '9', 'Cross Cut', 'RDS036', 'KEMBALI KE GUDANG (TUMPUL)', 'HAU-SB-03-098-01', 'Wahyu'],
+          // HAU-SB-03-099 already completed sharpening in Tool Movements even though Kontrol Asah row lacked dates
+          ['01/01/2026', 'HAU-SB-03', 'HAU-SB-03-099', '10', '', '', 'PEMBELIAN BARU', '', 'Wahyu'],
+          ['01/12/2026', 'HAU-SB-03', 'HAU-SB-03-099', '11', 'Cross Cut', 'RDS036', 'DIPASANG KE MESIN', '', 'Wahyu'],
+          ['05/12/2026', 'HAU-SB-03', 'HAU-SB-03-099', '12', '', '', 'SELESAI DIASAH', 'HAU-SB-03-099-01', 'Wahyu'],
+        ],
+      },
+    });
+
+    expect(result.payload.verifierErrors).toBe(0);
+    expect(result.verifierMessages).toEqual([]);
+
+    // Cycle 1 order for HAU-SB-04-001 matched PO-JAN-01 (not PO-DEC-02!)
+    const janOrder = result.payload.regrindOrders.find((o) => o.tglKirim === '2026-01-12');
+    expect(janOrder?.status).toBe('SELESAI');
+    expect(janOrder?.noPo).toBe('PO-JAN-01');
+    expect(janOrder?.unitIdsSent).toEqual(['HAU-SB-04-001']);
+
+    // DRAFT PR orders created ONLY for units currently MENUNGGU ASAH (HAU-SB-03-098 & HAU-SB-04-001), NOT HAU-SB-03-099
+    const draftOrders = result.payload.regrindOrders.filter((o) => o.status === 'DRAFT');
+    const plannedUnits = draftOrders.flatMap((o) => o.unitIdsPlanned || []).sort();
+    expect(plannedUnits).toEqual(['HAU-SB-03-098', 'HAU-SB-04-001']);
+    expect(draftOrders.every((o) => o.qtySent === 0 && o.qtyReceived === 0)).toBe(true);
+
+    // Chronological TRX-IDs: dates must be monotonically non-decreasing across TRX-00001..TRX-NNNNN
+    for (let i = 1; i < result.payload.movementLogs.length; i += 1) {
+      expect(
+        result.payload.movementLogs[i].eventDate >= result.payload.movementLogs[i - 1].eventDate
+      ).toBe(true);
+    }
+    expect(result.payload.movementLogs[0].transactionId).toBe('TRX-00001');
+    expect(result.payload.movementLogs[0].eventDate).toBe('2026-01-01');
+    expect(result.payload.movementLogs[result.payload.movementLogs.length - 1].eventDate).toBe('2026-12-05');
+  });
 });

@@ -278,6 +278,29 @@ export async function fetchMovementLogs(maxDocs = 200, unitId?: string): Promise
   return res.items;
 }
 
+export async function fetchAllMovementLogsPaged(
+  pageSize = 500,
+  maxPages = 12
+): Promise<MovementLog[]> {
+  try {
+    const all: MovementLog[] = [];
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    const boundedSize = Math.max(1, Math.min(500, pageSize));
+    for (let page = 0; page < maxPages; page += 1) {
+      const constraints: QueryConstraint[] = [orderBy('serverCreatedAt', 'desc')];
+      if (cursor) constraints.push(startAfter(cursor));
+      constraints.push(limit(boundedSize));
+      const snap = await getDocs(query(collection(db, 'movementLogs'), ...constraints));
+      snap.docs.forEach((d) => all.push(d.data() as MovementLog));
+      if (snap.docs.length < boundedSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return all.sort(compareLogsDesc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'movementLogs');
+  }
+}
+
 export async function fetchRegrindRequests(maxDocs = 300): Promise<RegrindRequest[]> {
   try {
     const snap = await getDocs(
@@ -2390,7 +2413,12 @@ export async function importFullMigrationBatched(
   payload: FullMigrationPayload,
   onProgress: (done: number, total: number, stage: string) => void,
   actorName?: string
-): Promise<{ skippedLogs: number; writtenLogs: number }> {
+): Promise<{
+  skippedLogs: number;
+  writtenLogs: number;
+  deletedStaleOrders: number;
+  deletedStaleUnits: number;
+}> {
   const user = auth.currentUser;
   if (!user) throw new Error('Pengguna belum login.');
   if (payload.verifierErrors > 0) {
@@ -2425,12 +2453,38 @@ export async function importFullMigrationBatched(
   const logsToWrite = payload.movementLogs.filter((l) => !existingLogIds.has(sanitizeId(l.transactionId)));
   const skippedLogs = payload.movementLogs.length - logsToWrite.length;
 
+  // Detect stale migration-only RegrindOrders & ToolUnits so replacing snapshot doesn't leave old MIG-* docs behind
+  const newOrderIds = new Set(payload.regrindOrders.map((o) => sanitizeId(o.orderId)).filter(Boolean));
+  const newUnitIds = new Set(payload.toolUnits.map((u) => sanitizeId(u.unitId)).filter(Boolean));
+
+  const [existingOrders, existingUnits] = await Promise.all([
+    fetchRegrindOrders(2000).catch(() => [] as RegrindOrder[]),
+    payload.toolUnits.length > 0 ? fetchAllToolUnitsPaged(500, 10).catch(() => [] as ToolUnit[]) : Promise.resolve([] as ToolUnit[]),
+  ]);
+
+  const staleOrderIds = existingOrders
+    .map((o) => sanitizeId(o.orderId))
+    .filter((id) => /^(MIG|MIG-REC|MIG-PR)-/.test(id) && !newOrderIds.has(id));
+
+  const staleUnitIds =
+    payload.toolUnits.length > 0
+      ? existingUnits
+          .filter(
+            (u) =>
+              (u.source === 'FULL_CLEAN_MIGRATION' || u.source === 'OPENING_BALANCE') &&
+              !newUnitIds.has(sanitizeId(u.unitId))
+          )
+          .map((u) => sanitizeId(u.unitId))
+      : [];
+
   const total =
     payload.vendors.length +
     payload.machines.length +
     payload.toolTypes.length +
     payload.toolMachines.length +
+    staleUnitIds.length +
     payload.toolUnits.length +
+    staleOrderIds.length +
     payload.regrindOrders.length +
     logsToWrite.length +
     1;
@@ -2508,6 +2562,12 @@ export async function importFullMigrationBatched(
       });
     });
 
+    if (staleUnitIds.length > 0) {
+      await commitChunks(staleUnitIds, `Membersihkan ${staleUnitIds.length} Unit Lama`, (b, uid) => {
+        b.delete(doc(db, 'toolUnits', uid));
+      });
+    }
+
     await commitChunks(payload.toolUnits, `Master Tool Unit (${payload.toolUnits.length})`, (b, u) => {
       const id = sanitizeId(u.unitId);
       b.set(doc(db, 'toolUnits', id), {
@@ -2538,23 +2598,45 @@ export async function importFullMigrationBatched(
       });
     });
 
+    if (staleOrderIds.length > 0) {
+      await commitChunks(staleOrderIds, `Membersihkan ${staleOrderIds.length} Order Migrasi Lama`, (b, oid) => {
+        b.delete(doc(db, 'regrindOrders', oid));
+      });
+    }
+
     await commitChunks(payload.regrindOrders, `Regrind Orders Clean (${payload.regrindOrders.length})`, (b, o) => {
       const id = sanitizeId(o.orderId);
-      const sent = Array.isArray(o.unitIdsSent) ? o.unitIdsSent.slice(0, 100) : [];
-      const recv = Array.isArray(o.unitIdsReceived) ? o.unitIdsReceived.slice(0, 100) : [];
+      const planned = Array.isArray(o.unitIdsPlanned)
+        ? o.unitIdsPlanned.map((x) => sanitizeId(x)).filter(Boolean).slice(0, 100)
+        : [];
+      const sent = Array.isArray(o.unitIdsSent)
+        ? o.unitIdsSent.map((x) => sanitizeId(x)).filter(Boolean).slice(0, 100)
+        : [];
+      const recv = Array.isArray(o.unitIdsReceived)
+        ? o.unitIdsReceived
+            .map((x) => sanitizeId(x))
+            .filter((uid) => Boolean(uid) && sent.includes(uid))
+            .slice(0, 100)
+        : [];
       b.set(doc(db, 'regrindOrders', id), {
         orderId: id,
         vendorId: sanitizeId(o.vendorId || 'V01').slice(0, 20),
         vendorName: (o.vendorName || '').slice(0, 120),
         tglPr: (o.tglPr || '').slice(0, 20),
+        noPo: (o.noPo || '').slice(0, 60),
+        tglPo: (o.tglPo || '').slice(0, 20),
+        tglAjukanBc: (o.tglAjukanBc || '').slice(0, 20),
         tglBc: (o.tglBc || '').slice(0, 20),
         noBc: (o.noBc || '').slice(0, 60),
         bcType: (o.bcType || 'Non-BC').slice(0, 30),
+        tglJadwalPickup: (o.tglJadwalPickup || '').slice(0, 20),
         noSj: (o.noSj || '').slice(0, 60),
+        tglVendorSelesai: (o.tglVendorSelesai || '').slice(0, 20),
         totalCost: Number(o.totalCost) || 0,
         notes: (o.notes || '').slice(0, 300),
         tglKirim: (o.tglKirim || '').slice(0, 20),
         tglTerima: (o.tglTerima || '').slice(0, 20),
+        unitIdsPlanned: planned,
         unitIdsSent: sent,
         unitIdsReceived: recv,
         qtySent: sent.length,
@@ -2613,11 +2695,16 @@ export async function importFullMigrationBatched(
       targetCollection: 'movementLogs',
       targetId: 'BATCH_FULL_CLEAN',
       outcome: 'SUCCESS',
-      summary: `Impor Full Clean: ${payload.toolUnits.length} unit, ${payload.regrindOrders.length} order, ${logsToWrite.length} movement baru (${skippedLogs} dilewati)`,
+      summary: `Impor Full Clean: ${payload.toolUnits.length} unit (${staleUnitIds.length} lama dihapus), ${payload.regrindOrders.length} order (${staleOrderIds.length} lama dihapus), ${logsToWrite.length} movement baru (${skippedLogs} dilewati)`,
       actorName,
     });
 
-    return { skippedLogs, writtenLogs: logsToWrite.length };
+    return {
+      skippedLogs,
+      writtenLogs: logsToWrite.length,
+      deletedStaleOrders: staleOrderIds.length,
+      deletedStaleUnits: staleUnitIds.length,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'batch_full_clean_import');
   }

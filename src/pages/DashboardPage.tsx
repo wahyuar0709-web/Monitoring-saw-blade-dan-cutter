@@ -38,7 +38,7 @@ import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
 import { buildRegrindJourney, SOP_STAGE_LEAD_DAYS } from '../lib/regrindJourney';
-import { fetchMovementLogs } from '../services/firestoreService';
+import { fetchAllMovementLogsPaged } from '../services/firestoreService';
 import {
   canEditMaster,
   classifyStockLevel,
@@ -116,7 +116,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     let active = true;
     if (toolUnits.length > 0) {
       setLogsError(null);
-      fetchMovementLogs(450)
+      fetchAllMovementLogsPaged(500, 12)
         .then((rows) => {
           if (active) setRecentLogs(rows);
         })

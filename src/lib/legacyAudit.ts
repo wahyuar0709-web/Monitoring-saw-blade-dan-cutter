@@ -194,7 +194,15 @@ export function detectLegacySheetMapping(sheetTitles: string[]): SheetRoleMappin
       /unit|mesin|machine/i
     ),
     unitsTab: findFirst([/tool[\s_-]*units?/i, /master.*unit/i, /\bunits?\b/i]),
-    regrindTab: findFirst([/pengajuan/i, /kontrol[\s_-]*asah/i, /regrind/i, /\basah\b/i]),
+    regrindTab: findFirst([
+      /^kontrol[\s_-]*asah/i,
+      /kontrol[\s_-]*asah/i,
+      /proses[\s_-]*asah/i,
+      /regrind[\s_-]*control/i,
+      /regrind/i,
+      /pengajuan/i,
+      /\basah\b/i,
+    ]),
     machinesTab: findFirst([/^master[\s_-]*mesin/i, /^machines?$/i, /\bmesin\b/i], /tool/i),
     toolMachinesTab: findFirst([/tool[\s_-]*machine/i, /tool[\s_-]*mesin/i, /relasi/i, /kompatib/i]),
     vendorsTab: findFirst([/^master[\s_-]*vendor/i, /\bvendors?\b/i, /supplier/i]),
@@ -212,7 +220,7 @@ function extractTableObjects(
 
   let bestIdx = -1;
   let bestScore = 0;
-  const maxScan = Math.min(rows.length, startRow + 30);
+  const maxScan = Math.min(rows.length, startRow + 120);
 
   for (let i = startRow; i < maxScan; i += 1) {
     const row = rows[i] || [];
@@ -312,7 +320,7 @@ function normalizeActivity(rawActivity: string, remark = '', cycleId = ''): Offi
     if (cycleId || remark.toUpperCase().includes('TUMPUL')) return 'KEMBALI KE GUDANG (TUMPUL)';
     return 'KEMBALI KE GUDANG (TUMPUL)';
   }
-  if (act.includes('KIRIM') && (act.includes('VENDOR') || act.includes('ASAH'))) {
+  if ((act.includes('KIRIM') || act.includes('PENGIRIMAN')) && (act.includes('VENDOR') || act.includes('ASAH'))) {
     return 'KIRIM KE VENDOR ASAH';
   }
   if (act.includes('SELESAI') || act.includes('TERIMA DARI VENDOR') || act.includes('KEMBALI DARI VENDOR')) {
@@ -610,7 +618,7 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     });
   }
 
-  // 5. Parse Legacy Regrind / Pengajuan Asah rows (if tab selected)
+  // 5. Parse Legacy Regrind / Kontrol Asah / Pengajuan Asah rows (if tab selected)
   interface LegacyAsahRecord {
     rowNumber: number;
     unitId: string;
@@ -619,14 +627,21 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     vendorName: string;
     tglMasukWh: string;
     tglPr: string;
+    noPo: string;
+    tglPo: string;
+    tglAjukanBc: string;
     tglBc: string;
     noBc: string;
     bcType: string;
+    tglJadwalPickup: string;
     noSj: string;
     tglKirim: string;
+    tglVendorSelesai: string;
     tglTerima: string;
     totalCost: number;
     statusText: string;
+    sentMatched: boolean;
+    consumed: boolean;
   }
 
   const asahRecords: LegacyAsahRecord[] = [];
@@ -648,14 +663,21 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
         vendorName,
         tglMasukWh: parseLegacyDate(pickField(data, ['tgl_masuk_wh', 'tgl_tumpul', 'tanggal_masuk'])).iso,
         tglPr: parseLegacyDate(pickField(data, ['tgl_pr', 'tanggal_pr'])).iso,
+        noPo: pickField(data, ['no_po', 'nomor_po']).slice(0, 60),
+        tglPo: parseLegacyDate(pickField(data, ['tgl_po', 'tanggal_po'])).iso,
+        tglAjukanBc: parseLegacyDate(pickField(data, ['tgl_ajukan_bc', 'tanggal_ajukan_bc', 'ajukan_bc'])).iso,
         tglBc: parseLegacyDate(pickField(data, ['tgl_bc', 'tanggal_bc'])).iso,
         noBc: pickField(data, ['no_bc', 'nomor_bc']).slice(0, 60),
         bcType: (pickField(data, ['bc_type', 'jenis_bc']) || 'Non-BC').slice(0, 30),
+        tglJadwalPickup: parseLegacyDate(pickField(data, ['tgl_jadwal_pickup', 'jadwal_pickup', 'tgl_pickup'])).iso,
         noSj: pickField(data, ['no_sj', 'nomor_sj', 'surat_jalan']).slice(0, 60),
         tglKirim: parseLegacyDate(pickField(data, ['tgl_kirim', 'tanggal_kirim'])).iso,
+        tglVendorSelesai: parseLegacyDate(pickField(data, ['tgl_vendor_selesai', 'vendor_selesai'])).iso,
         tglTerima: parseLegacyDate(pickField(data, ['tgl_terima', 'tanggal_terima'])).iso,
         totalCost: normalizeNumber(pickField(data, ['total_cost', 'biaya', 'harga'])),
         statusText: pickField(data, ['status_asah', 'status']).toUpperCase(),
+        sentMatched: false,
+        consumed: false,
       });
     });
   }
@@ -888,22 +910,36 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
   };
 
   // Reconstruct clean movement logs per unit, enforcing ACTIVITY_RULES
-  const cleanLogs: MovementLog[] = [];
+  type CleanLogEntry = MovementLog & { _seq: number };
+  const cleanLogs: CleanLogEntry[] = [];
   const finalUnits: ToolUnit[] = [];
+  const unitLastLogRef = new Map<string, CleanLogEntry>();
   const orderMap = new Map<string, RegrindOrder>();
 
   let recOrderCounter = 1;
   let migOrderCounter = 1;
+  let draftOrderCounter = 1;
   let txCounter = 1;
 
   const nextTxId = (): string => `TRX-${String(txCounter++).padStart(5, '0')}`;
 
-  // Index Asah records by unitId for vendor/order enrichment
+  // Index Asah records by unitId in chronological ascending order (legacy Kontrol Asah may be newest-first)
   const asahByUnit = new Map<string, LegacyAsahRecord[]>();
   asahRecords.forEach((rec) => {
     const arr = asahByUnit.get(rec.unitId) || [];
     arr.push(rec);
     asahByUnit.set(rec.unitId, arr);
+  });
+  asahByUnit.forEach((arr) => {
+    arr.sort((a, b) => {
+      const da = a.tglMasukWh || a.tglPr || a.tglKirim || a.tglTerima || '';
+      const db = b.tglMasukWh || b.tglPr || b.tglKirim || b.tglTerima || '';
+      const dCmp = da.localeCompare(db);
+      if (dCmp !== 0) return dCmp;
+      const cCmp = (a.cycleId || '').localeCompare(b.cycleId || '');
+      if (cCmp !== 0) return cCmp;
+      return b.rowNumber - a.rowNumber;
+    });
   });
 
   const getOrCreateOrder = (params: {
@@ -911,10 +947,15 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     vendorId: string;
     tglKirim?: string;
     tglPr?: string;
+    noPo?: string;
+    tglPo?: string;
+    tglAjukanBc?: string;
     tglBc?: string;
     noBc?: string;
     bcType?: string;
+    tglJadwalPickup?: string;
     noSj?: string;
+    tglVendorSelesai?: string;
     totalCost?: number;
     notes?: string;
     isReconstructed?: boolean;
@@ -942,14 +983,20 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
       vendorId: params.vendorId,
       vendorName: vendorName.slice(0, 120),
       tglPr: (params.tglPr || '').slice(0, 20),
+      noPo: (params.noPo || '').slice(0, 60),
+      tglPo: (params.tglPo || '').slice(0, 20),
+      tglAjukanBc: (params.tglAjukanBc || '').slice(0, 20),
       tglBc: (params.tglBc || '').slice(0, 20),
       noBc: (params.noBc || '').slice(0, 60),
       bcType: (params.bcType || 'Non-BC').slice(0, 30),
+      tglJadwalPickup: (params.tglJadwalPickup || '').slice(0, 20),
       noSj: (params.noSj || '').slice(0, 60),
+      tglVendorSelesai: (params.tglVendorSelesai || '').slice(0, 20),
       totalCost: params.totalCost || 0,
       notes: (params.notes || '').slice(0, 300),
       tglKirim: (params.tglKirim || '').slice(0, 20),
       tglTerima: '',
+      unitIdsPlanned: [],
       unitIdsSent: [],
       unitIdsReceived: [],
       qtySent: 0,
@@ -961,7 +1008,7 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     return ord;
   };
 
-  // Batch order grouping by vendorId + sendDate so multiple tools sent together share 1 order (max 100 per order)
+  // Batch order grouping by vendorId + sendDate + SJ/BC so multiple tools sent together share 1 order (max 100 per order)
   const batchSendOrderKeyMap = new Map<string, string>();
 
   const sortedUnitIds = Array.from(eventsByUnit.keys()).sort();
@@ -1056,6 +1103,56 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
 
     const unitAsahQueue = [...(asahByUnit.get(unitId) || [])];
 
+    const pickAsahRecordForSend = (
+      cycleId: string,
+      eventDate: string,
+      isReceiveBridge = false
+    ): LegacyAsahRecord | undefined => {
+      const cleanCycle = sanitizeId(cycleId || '');
+      const candidates = unitAsahQueue.filter((r) => !r.sentMatched && !r.consumed);
+      if (candidates.length === 0) return undefined;
+      let hit =
+        (cleanCycle ? candidates.find((r) => r.cycleId === cleanCycle) : undefined) ||
+        (isReceiveBridge && eventDate
+          ? candidates.find((r) => r.tglTerima === eventDate)
+          : undefined) ||
+        (eventDate ? candidates.find((r) => r.tglKirim === eventDate) : undefined) ||
+        candidates.find(
+          (r) =>
+            Boolean(r.tglKirim) ||
+            Boolean(r.tglTerima) ||
+            !r.statusText.includes('MENUNGGU')
+        ) ||
+        candidates[0];
+      if (hit) hit.sentMatched = true;
+      return hit;
+    };
+
+    const pickAsahRecordForReceive = (
+      cycleId: string,
+      eventDate: string
+    ): LegacyAsahRecord | undefined => {
+      const cleanCycle = sanitizeId(cycleId || '');
+      const candidates = unitAsahQueue.filter((r) => !r.consumed);
+      if (candidates.length === 0) return undefined;
+      let hit =
+        (cleanCycle
+          ? candidates.find((r) => r.cycleId === cleanCycle && r.sentMatched) ||
+            candidates.find((r) => r.cycleId === cleanCycle)
+          : undefined) ||
+        (eventDate
+          ? candidates.find((r) => r.tglTerima === eventDate && r.sentMatched) ||
+            candidates.find((r) => r.tglTerima === eventDate)
+          : undefined) ||
+        candidates.find((r) => r.sentMatched) ||
+        candidates[0];
+      if (hit) {
+        hit.sentMatched = true;
+        hit.consumed = true;
+      }
+      return hit;
+    };
+
     const appendCleanEvent = (params: {
       activity: OfficialActivity;
       eventDate: string;
@@ -1116,7 +1213,8 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
       unitState.lastActivity = params.activity;
       unitState.lastTxId = txId;
 
-      cleanLogs.push({
+      const logEntry: CleanLogEntry = {
+        _seq: cleanLogs.length,
         transactionId: txId,
         eventDate: evDate,
         dateSource: dSource,
@@ -1141,7 +1239,9 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
         actorUid: 'MIGRATION',
         source: params.source,
         remark: params.remark.slice(0, 300),
-      });
+      };
+      cleanLogs.push(logEntry);
+      unitLastLogRef.set(unitId, logEntry);
     };
 
     const ensureOrderSendLink = (
@@ -1151,9 +1251,11 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
       asahRec?: LegacyAsahRecord,
       isReconstructed = false
     ): string => {
+      const sjKey = sanitizeId(asahRec?.noSj || '');
+      const bcKey = sanitizeId(asahRec?.noBc || '');
       const batchKey = preferredOrderId
         ? `EXPLICIT:${preferredOrderId}`
-        : `BATCH:${vendorId}:${sendDate}:${isReconstructed ? 'REC' : 'ORIG'}`;
+        : `BATCH:${vendorId}:${sendDate}:${sjKey || '-'}:${bcKey || '-'}:${isReconstructed ? 'REC' : 'ORIG'}`;
       let ordId = batchSendOrderKeyMap.get(batchKey);
       let ord = ordId ? orderMap.get(ordId) : undefined;
       if (!ord || (ord.unitIdsSent?.length || 0) >= 100) {
@@ -1162,10 +1264,15 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
           vendorId,
           tglKirim: sendDate,
           tglPr: asahRec?.tglPr || asahRec?.tglMasukWh || sendDate,
+          noPo: asahRec?.noPo || '',
+          tglPo: asahRec?.tglPo || '',
+          tglAjukanBc: asahRec?.tglAjukanBc || '',
           tglBc: asahRec?.tglBc || '',
           noBc: asahRec?.noBc || '',
           bcType: asahRec?.bcType || 'Non-BC',
+          tglJadwalPickup: asahRec?.tglJadwalPickup || '',
           noSj: asahRec?.noSj || '',
+          tglVendorSelesai: asahRec?.tglVendorSelesai || '',
           totalCost: asahRec?.totalCost || 0,
           notes: asahRec
             ? `Migrasi Kontrol Asah (${asahRec.cycleId || unitId})`
@@ -1173,6 +1280,16 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
           isReconstructed,
         });
         batchSendOrderKeyMap.set(batchKey, ord.orderId);
+      } else if (asahRec) {
+        if (!ord.noPo && asahRec.noPo) ord.noPo = asahRec.noPo.slice(0, 60);
+        if (!ord.tglPo && asahRec.tglPo) ord.tglPo = asahRec.tglPo.slice(0, 20);
+        if (!ord.tglAjukanBc && asahRec.tglAjukanBc) ord.tglAjukanBc = asahRec.tglAjukanBc.slice(0, 20);
+        if (!ord.tglBc && asahRec.tglBc) ord.tglBc = asahRec.tglBc.slice(0, 20);
+        if (!ord.noBc && asahRec.noBc) ord.noBc = asahRec.noBc.slice(0, 60);
+        if ((!ord.bcType || ord.bcType === 'Non-BC') && asahRec.bcType) ord.bcType = asahRec.bcType.slice(0, 30);
+        if (!ord.tglJadwalPickup && asahRec.tglJadwalPickup) ord.tglJadwalPickup = asahRec.tglJadwalPickup.slice(0, 20);
+        if (!ord.noSj && asahRec.noSj) ord.noSj = asahRec.noSj.slice(0, 60);
+        if (!ord.tglVendorSelesai && asahRec.tglVendorSelesai) ord.tglVendorSelesai = asahRec.tglVendorSelesai.slice(0, 20);
       }
       if (!ord.unitIdsSent.includes(unitId)) {
         ord.unitIdsSent.push(unitId);
@@ -1191,26 +1308,42 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     const ensureOrderReceiveLink = (
       vendorId: string,
       receiveDate: string,
-      activeOrderId: string
+      activeOrderId: string,
+      asahRec?: LegacyAsahRecord
     ): string => {
       let ord = activeOrderId ? orderMap.get(activeOrderId) : undefined;
       if (!ord) {
         ord = getOrCreateOrder({
           vendorId,
-          tglKirim: receiveDate,
-          tglPr: receiveDate,
-          notes: `Order rekontruksi penerimaan ${unitId}`,
+          tglKirim: asahRec?.tglKirim || receiveDate,
+          tglPr: asahRec?.tglPr || asahRec?.tglMasukWh || receiveDate,
+          noPo: asahRec?.noPo || '',
+          tglPo: asahRec?.tglPo || '',
+          tglAjukanBc: asahRec?.tglAjukanBc || '',
+          tglBc: asahRec?.tglBc || '',
+          noBc: asahRec?.noBc || '',
+          bcType: asahRec?.bcType || 'Non-BC',
+          tglJadwalPickup: asahRec?.tglJadwalPickup || '',
+          noSj: asahRec?.noSj || '',
+          tglVendorSelesai: asahRec?.tglVendorSelesai || '',
+          totalCost: asahRec?.totalCost || 0,
+          notes: asahRec
+            ? `Order rekonstruksi penerimaan Kontrol Asah (${asahRec.cycleId || unitId})`
+            : `Order rekonstruksi penerimaan ${unitId}`,
           isReconstructed: true,
         });
         ord.unitIdsSent.push(unitId);
         ord.qtySent = ord.unitIdsSent.length;
+      } else if (asahRec && !ord.tglVendorSelesai && asahRec.tglVendorSelesai) {
+        ord.tglVendorSelesai = asahRec.tglVendorSelesai.slice(0, 20);
       }
       if (!ord.unitIdsReceived.includes(unitId)) {
         ord.unitIdsReceived.push(unitId);
         ord.qtyReceived = ord.unitIdsReceived.length;
       }
       const allBack = ord.qtyReceived >= ord.qtySent && ord.qtySent > 0;
-      ord.tglTerima = allBack ? receiveDate : ord.tglTerima || '';
+      const latestRecv = !ord.tglTerima || receiveDate > ord.tglTerima ? receiveDate : ord.tglTerima;
+      ord.tglTerima = allBack ? latestRecv : ord.tglTerima || '';
       ord.status = allBack ? 'SELESAI' : 'PARSIAL';
       return ord.orderId;
     };
@@ -1362,13 +1495,17 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
             source: 'MIGRASI_REKONSTRUKSI',
             remark: 'Bridge siklus asah lengkap (tumpul)',
           });
-          const ordId = ensureOrderSendLink(defaultVendor, ev.eventDate, '', unitAsahQueue[0], true);
+          const bridgeAsah = pickAsahRecordForSend(ev.cycleId || unitState.currentCycleId, ev.eventDate, true);
+          const bridgeVendor = resolveVendorId(ev.rawVendor || bridgeAsah?.vendorId || '', defaultVendor);
+          const sendDate = bridgeAsah?.tglKirim || ev.eventDate;
+          const ordId = ensureOrderSendLink(bridgeVendor, sendDate, '', bridgeAsah, true);
           appendCleanEvent({
             activity: 'KIRIM KE VENDOR ASAH',
-            eventDate: ev.eventDate,
-            dateSource: 'ESTIMATED',
-            vendorId: defaultVendor,
+            eventDate: sendDate,
+            dateSource: bridgeAsah?.tglKirim ? 'ACTUAL' : 'ESTIMATED',
+            vendorId: bridgeVendor,
             orderId: ordId,
+            cycleId: ev.cycleId || bridgeAsah?.cycleId || unitState.currentCycleId,
             source: 'MIGRASI_REKONSTRUKSI',
             remark: 'Bridge siklus asah lengkap (kirim vendor)',
           });
@@ -1392,13 +1529,17 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
             source: 'MIGRASI_REKONSTRUKSI',
             remark: 'Bridge tumpul sebelum selesai diasah',
           });
-          const ordId = ensureOrderSendLink(defaultVendor, ev.eventDate, '', unitAsahQueue[0], true);
+          const bridgeAsah = pickAsahRecordForSend(ev.cycleId || unitState.currentCycleId, ev.eventDate, true);
+          const bridgeVendor = resolveVendorId(ev.rawVendor || bridgeAsah?.vendorId || '', defaultVendor);
+          const sendDate = bridgeAsah?.tglKirim || ev.eventDate;
+          const ordId = ensureOrderSendLink(bridgeVendor, sendDate, '', bridgeAsah, true);
           appendCleanEvent({
             activity: 'KIRIM KE VENDOR ASAH',
-            eventDate: ev.eventDate,
-            dateSource: 'ESTIMATED',
-            vendorId: defaultVendor,
+            eventDate: sendDate,
+            dateSource: bridgeAsah?.tglKirim ? 'ACTUAL' : 'ESTIMATED',
+            vendorId: bridgeVendor,
             orderId: ordId,
+            cycleId: ev.cycleId || bridgeAsah?.cycleId || unitState.currentCycleId,
             source: 'MIGRASI_REKONSTRUKSI',
             remark: 'Bridge kirim vendor sebelum selesai diasah',
           });
@@ -1414,7 +1555,7 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
           });
           addAudit('INSERT_BRIDGE_RETURN_READY', unitId, ev.legacyRow, unitState.lastTxId, 'INSERT', `Sisipkan KEMBALI KE GUDANG (SIAP) sebelum DIPASANG KE MESIN ulang`);
         } else if (unitState.status === 'MENUNGGU ASAH' && ev.activity === 'SELESAI DIASAH') {
-          const asahRec = unitAsahQueue[0];
+          const asahRec = pickAsahRecordForSend(ev.cycleId || unitState.currentCycleId, ev.eventDate, true);
           const vid = resolveVendorId(ev.rawVendor || asahRec?.vendorId || '', defaultVendor);
           const sendDate = asahRec?.tglKirim || ev.eventDate;
           const ordId = ensureOrderSendLink(vid, sendDate, ev.rawOrderId, asahRec, true);
@@ -1424,13 +1565,14 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
             dateSource: asahRec?.tglKirim ? 'ACTUAL' : 'ESTIMATED',
             vendorId: vid,
             orderId: ordId,
-            cycleId: ev.cycleId || unitState.currentCycleId,
+            cycleId: ev.cycleId || asahRec?.cycleId || unitState.currentCycleId,
             source: 'MIGRASI_REKONSTRUKSI',
             remark: `Bridge kirim vendor (${ordId}) sebelum SELESAI DIASAH`,
           });
           addAudit('FILL_ORDER_SEND', unitId, ev.legacyRow, unitState.lastTxId, 'INSERT', `Sisipkan KIRIM KE VENDOR ASAH (${ordId}) sebelum SELESAI DIASAH`);
         } else if (unitState.status === 'MENUNGGU ASAH' && (ev.activity === 'DIPASANG KE MESIN' || ev.activity === 'KEMBALI KE GUDANG (TUMPUL)' || ev.activity === 'KEMBALI KE GUDANG (SIAP)')) {
-          const asahRec = unitAsahQueue.shift();
+          const asahRec = pickAsahRecordForSend(unitState.currentCycleId, ev.eventDate, true);
+          if (asahRec) asahRec.consumed = true;
           const vid = resolveVendorId(asahRec?.vendorId || '', defaultVendor);
           const sendDate = asahRec?.tglKirim || ev.eventDate;
           const recvDate = asahRec?.tglTerima || ev.eventDate;
@@ -1438,17 +1580,18 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
           appendCleanEvent({
             activity: 'KIRIM KE VENDOR ASAH',
             eventDate: sendDate,
-            dateSource: 'ESTIMATED',
+            dateSource: asahRec?.tglKirim ? 'ACTUAL' : 'ESTIMATED',
             vendorId: vid,
             orderId: ordId,
+            cycleId: asahRec?.cycleId || unitState.currentCycleId,
             source: 'MIGRASI_REKONSTRUKSI',
             remark: `Bridge siklus asah lengkap sebelum ${ev.activity}`,
           });
-          ensureOrderReceiveLink(vid, recvDate, ordId);
+          ensureOrderReceiveLink(vid, recvDate, ordId, asahRec);
           appendCleanEvent({
             activity: 'SELESAI DIASAH',
             eventDate: recvDate,
-            dateSource: 'ESTIMATED',
+            dateSource: asahRec?.tglTerima ? 'ACTUAL' : 'ESTIMATED',
             vendorId: vid,
             orderId: ordId,
             source: 'MIGRASI_REKONSTRUKSI',
@@ -1468,12 +1611,14 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
             });
           }
         } else if (unitState.status === 'DIASAH' && ev.activity !== 'SELESAI DIASAH') {
-          const vid = unitState.currentVendorId || defaultVendor;
-          const recvOrd = ensureOrderReceiveLink(vid, ev.eventDate, unitState.currentOrderId);
+          const asahRec = pickAsahRecordForReceive(unitState.currentCycleId, ev.eventDate);
+          const vid = unitState.currentVendorId || resolveVendorId(asahRec?.vendorId || '', defaultVendor);
+          const recvDate = asahRec?.tglTerima || ev.eventDate;
+          const recvOrd = ensureOrderReceiveLink(vid, recvDate, unitState.currentOrderId, asahRec);
           appendCleanEvent({
             activity: 'SELESAI DIASAH',
-            eventDate: ev.eventDate,
-            dateSource: 'ESTIMATED',
+            eventDate: recvDate,
+            dateSource: asahRec?.tglTerima ? 'ACTUAL' : 'ESTIMATED',
             vendorId: vid,
             orderId: recvOrd,
             source: 'MIGRASI_REKONSTRUKSI',
@@ -1556,7 +1701,7 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
           evMachineName = machineMap.get(unitState.currentMachineId)?.machineName || ev.rawMachineName;
         }
       } else if (ev.activity === 'KIRIM KE VENDOR ASAH') {
-        const asahRec = unitAsahQueue.find((r) => !r.tglTerima) || unitAsahQueue[0];
+        const asahRec = pickAsahRecordForSend(ev.cycleId || unitState.currentCycleId, ev.eventDate, false);
         const defaultVendor = toolDef?.defaultVendorId || 'V01';
         evVendorId = resolveVendorId(ev.rawVendor || asahRec?.vendorId || '', defaultVendor);
         if (!ev.rawVendor) {
@@ -1573,10 +1718,15 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
         evOrderId = ensureOrderSendLink(evVendorId, ev.eventDate, ev.rawOrderId, asahRec, false);
         if (!ev.rawOrderId) evSource = 'MIGRASI_DILENGKAPI';
       } else if (ev.activity === 'SELESAI DIASAH') {
-        const asahRec = unitAsahQueue.shift();
+        const asahRec = pickAsahRecordForReceive(ev.cycleId || unitState.currentCycleId, ev.eventDate);
         const defaultVendor = unitState.currentVendorId || toolDef?.defaultVendorId || 'V01';
         evVendorId = resolveVendorId(ev.rawVendor || asahRec?.vendorId || '', defaultVendor);
-        evOrderId = ensureOrderReceiveLink(evVendorId, ev.eventDate, unitState.currentOrderId || ev.rawOrderId);
+        evOrderId = ensureOrderReceiveLink(
+          evVendorId,
+          ev.eventDate,
+          unitState.currentOrderId || ev.rawOrderId,
+          asahRec
+        );
         if (!ev.rawOrderId) {
           evSource = 'MIGRASI_DILENGKAPI';
           addAudit(
@@ -1661,11 +1811,138 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     });
   }
 
+  // 6b. Create DRAFT PR Regrind Orders from un-sent Kontrol Asah / Pengajuan rows for units currently MENUNGGU ASAH
+  const unitFinalStatusMap = new Map<string, ToolStatus>();
+  finalUnits.forEach((u) => {
+    unitFinalStatusMap.set(u.unitId, u.currentStatus);
+  });
+
+  const pendingDraftByUnit = new Map<string, LegacyAsahRecord>();
+  let staleUnclosedAsahRows = 0;
+  asahRecords.forEach((rec) => {
+    if (rec.consumed || rec.sentMatched) return;
+    const uStatus = unitFinalStatusMap.get(rec.unitId);
+    if (uStatus === 'MENUNGGU ASAH') {
+      // Keep latest chronological record per unit so a single unit isn't placed in duplicate DRAFT PRs
+      const prev = pendingDraftByUnit.get(rec.unitId);
+      const recKey = rec.tglMasukWh || rec.tglPr || '';
+      const prevKey = prev ? prev.tglMasukWh || prev.tglPr || '' : '';
+      if (!prev || recKey >= prevKey) {
+        pendingDraftByUnit.set(rec.unitId, rec);
+      }
+    } else if (rec.statusText && !rec.statusText.includes('SELESAI')) {
+      staleUnclosedAsahRows += 1;
+      addAudit(
+        'ASAH_SHEET_ALREADY_CLOSED',
+        rec.unitId,
+        String(rec.rowNumber),
+        rec.cycleId || '-',
+        'INFO',
+        `Baris Kontrol Asah status "${rec.statusText}" dilewati untuk DRAFT PR karena status akhir unit di Tool Movements sudah ${uStatus || 'TIDAK DIKETAHUI'}`
+      );
+    }
+  });
+
+  const draftBatchGroups = new Map<string, { sample: LegacyAsahRecord; unitIds: string[] }>();
+  Array.from(pendingDraftByUnit.values())
+    .sort((a, b) => a.unitId.localeCompare(b.unitId))
+    .forEach((rec) => {
+      const prDate = rec.tglPr || rec.tglMasukWh || '';
+      const key = [
+        rec.vendorId,
+        prDate || 'NO_DATE',
+        sanitizeId(rec.noPo || '') || '-',
+        sanitizeId(rec.noBc || '') || '-',
+        sanitizeId(rec.bcType || 'Non-BC'),
+        sanitizeId(rec.noSj || '') || '-',
+      ].join(':');
+      const existing = draftBatchGroups.get(key);
+      if (existing) {
+        if (!existing.unitIds.includes(rec.unitId)) existing.unitIds.push(rec.unitId);
+      } else {
+        draftBatchGroups.set(key, { sample: rec, unitIds: [rec.unitId] });
+      }
+    });
+
+  let draftPrOrdersCreated = 0;
+  let draftPrUnitsPlanned = 0;
+  draftBatchGroups.forEach(({ sample, unitIds }) => {
+    for (let i = 0; i < unitIds.length; i += 100) {
+      const chunk = unitIds.slice(i, i + 100);
+      const oid = `MIG-PR-${String(draftOrderCounter++).padStart(4, '0')}`;
+      const vendorName = vendorMap.get(sample.vendorId)?.vendorName || sample.vendorName || sample.vendorId;
+      orderMap.set(oid, {
+        orderId: oid,
+        vendorId: sample.vendorId,
+        vendorName: vendorName.slice(0, 120),
+        tglPr: (sample.tglPr || sample.tglMasukWh || '').slice(0, 20),
+        noPo: (sample.noPo || '').slice(0, 60),
+        tglPo: (sample.tglPo || '').slice(0, 20),
+        tglAjukanBc: (sample.tglAjukanBc || '').slice(0, 20),
+        tglBc: (sample.tglBc || '').slice(0, 20),
+        noBc: (sample.noBc || '').slice(0, 60),
+        bcType: (sample.bcType || 'Non-BC').slice(0, 30),
+        tglJadwalPickup: (sample.tglJadwalPickup || '').slice(0, 20),
+        noSj: (sample.noSj || '').slice(0, 60),
+        tglVendorSelesai: (sample.tglVendorSelesai || '').slice(0, 20),
+        totalCost: 0,
+        notes: `PR / Antre Kirim Asah dari ${mapping.regrindTab || 'Kontrol Asah'} (${chunk.length} unit)`.slice(0, 300),
+        tglKirim: '',
+        tglTerima: '',
+        unitIdsPlanned: chunk,
+        unitIdsSent: [],
+        unitIdsReceived: [],
+        qtySent: 0,
+        qtyReceived: 0,
+        status: 'DRAFT',
+        createdByUid: 'MIGRATION',
+      });
+      draftPrOrdersCreated += 1;
+      draftPrUnitsPlanned += chunk.length;
+    }
+  });
+
+  // 6c. Re-number cleanLogs strictly chronologically (oldest TRX-00001 -> newest TRX-NNNNN)
+  // while preserving exact per-unit emission order (_seq) for state-machine validity.
+  cleanLogs.sort((a, b) => {
+    const dCmp = (a.eventDate || '').localeCompare(b.eventDate || '');
+    if (dCmp !== 0) return dCmp;
+    const uCmp = a.unitId.localeCompare(b.unitId);
+    if (uCmp !== 0) return uCmp;
+    return a._seq - b._seq;
+  });
+
+  const renumberedTxMap = new Map<string, string>();
+  const finalMovementLogs: MovementLog[] = cleanLogs.map((entry, idx) => {
+    const oldId = entry.transactionId;
+    const newId = `TRX-${String(idx + 1).padStart(5, '0')}`;
+    renumberedTxMap.set(oldId, newId);
+    entry.transactionId = newId;
+    const { _seq: _omitSeq, ...clean } = entry;
+    void _omitSeq;
+    return clean;
+  });
+
+  finalUnits.forEach((u) => {
+    const lastEntry = unitLastLogRef.get(u.unitId);
+    if (lastEntry) {
+      u.lastTransactionId = lastEntry.transactionId;
+    } else if (u.lastTransactionId && renumberedTxMap.has(u.lastTransactionId)) {
+      u.lastTransactionId = renumberedTxMap.get(u.lastTransactionId);
+    }
+  });
+
+  auditChanges.forEach((a) => {
+    if (renumberedTxMap.has(a.transactionId)) {
+      a.transactionId = renumberedTxMap.get(a.transactionId)!;
+    }
+  });
+
   // 7. Strict Verification Pass (State machine + Firestore rules compliance)
   const verifierMessages: string[] = [];
   const replayUnitMap = new Map<string, { status: ToolStatus; location: ToolLocation; regrind: number }>();
 
-  cleanLogs.forEach((log) => {
+  finalMovementLogs.forEach((log) => {
     if (!VALID_ID_RE.test(log.transactionId) || !VALID_ID_RE.test(log.unitId) || !VALID_ID_RE.test(log.toolCode)) {
       verifierMessages.push(`ID tidak valid pada log ${log.transactionId} (${log.unitId})`);
     }
@@ -1709,7 +1986,8 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
       o.qtySent !== o.unitIdsSent.length ||
       o.qtyReceived !== o.unitIdsReceived.length ||
       o.qtyReceived > o.qtySent ||
-      o.unitIdsSent.length > 100
+      o.unitIdsSent.length > 100 ||
+      (o.unitIdsPlanned && o.unitIdsPlanned.length > 100)
     ) {
       verifierMessages.push(`Invarian order ${o.orderId} gagal: sent=${o.qtySent}, recv=${o.qtyReceived}`);
     }
@@ -1754,9 +2032,13 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
   // Build summaries
   const bySource: Record<string, number> = {};
   const byDateSource: Record<string, number> = {};
-  cleanLogs.forEach((l) => {
+  let kirimAsahEvents = 0;
+  let selesaiAsahEvents = 0;
+  finalMovementLogs.forEach((l) => {
     bySource[l.source] = (bySource[l.source] || 0) + 1;
     byDateSource[l.dateSource] = (byDateSource[l.dateSource] || 0) + 1;
+    if (l.activity === 'KIRIM KE VENDOR ASAH') kirimAsahEvents += 1;
+    if (l.activity === 'SELESAI DIASAH') selesaiAsahEvents += 1;
   });
 
   const unitFinalStatus: Record<string, number> = {};
@@ -1785,7 +2067,7 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     summary: {
       rawLegacyMovements: rawMovRows.length,
       droppedLegacyRows,
-      cleanMovementsTotal: cleanLogs.length,
+      cleanMovementsTotal: finalMovementLogs.length,
       bySource,
       byDateSource,
       unitFinalStatus,
@@ -1801,7 +2083,7 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
       toolMachines: toolMachineMap.size,
       vendors: vendorMap.size,
       regrindOrders: finalOrders.length,
-      movementLogs: cleanLogs.length,
+      movementLogs: finalMovementLogs.length,
       auditChanges: auditChanges.length,
     },
     config: {
@@ -1814,7 +2096,7 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
     vendors: Array.from(vendorMap.values()).sort((a, b) => a.vendorId.localeCompare(b.vendorId)),
     toolUnits: finalUnits,
     regrindOrders: finalOrders,
-    movementLogs: cleanLogs,
+    movementLogs: finalMovementLogs,
     auditChanges,
   };
 
@@ -1831,10 +2113,22 @@ export function auditAndReconstructLegacySheets(input: LegacyAuditInput): Legacy
       id: 'movements-reconstructed',
       severity: 'fixed',
       title: 'Rekonstruksi State-Machine Transaksi Selesai',
-      detail: `${rawMovRows.length} baris transaksi lama diaudit menjadi ${cleanLogs.length} log valid (${bySource.MIGRASI_REKONSTRUKSI || 0} bridge event disisipkan, ${droppedLegacyRows} baris uji/duplikat dibuang).`,
-      count: cleanLogs.length,
+      detail: `${rawMovRows.length} baris transaksi lama diaudit menjadi ${finalMovementLogs.length} log valid berurutan kronologis (${bySource.MIGRASI_REKONSTRUKSI || 0} bridge event disisipkan, ${droppedLegacyRows} baris uji/duplikat dibuang).`,
+      count: finalMovementLogs.length,
     });
   }
+
+  findings.push({
+    id: 'regrind-reconciliation',
+    severity: mapping.regrindTab ? 'fixed' : 'info',
+    title: 'Rekonsiliasi Pengasahan & Batch Order Asah',
+    detail: `Terekam ${kirimAsahEvents} kirim asah & ${selesaiAsahEvents} selesai diasah (dibundel menjadi ${finalOrders.length} Order Asah: ${regrindOrderStatus.SELESAI || 0} SELESAI, ${(regrindOrderStatus.DI_VENDOR || 0) + (regrindOrderStatus.PARSIAL || 0)} DI VENDOR/PARSIAL, ${draftPrOrdersCreated} DRAFT PR untuk ${draftPrUnitsPlanned} unit menunggu kirim).${
+      mapping.regrindTab
+        ? ` Tab "${mapping.regrindTab}" membaca ${asahRecords.length} baris Kontrol Asah${staleUnclosedAsahRows > 0 ? ` (${staleUnclosedAsahRows} baris berstatus lama dilewati karena unitnya sudah selesai/terpasang di Tool Movements)` : ''}.`
+        : ' Tab Kontrol Asah tidak dipetakan — Order Asah dibentuk langsung dari histori Tool Movements.'
+    }`,
+    count: finalOrders.length,
+  });
 
   if (discoveredExtraUnitsCount > 0) {
     findings.push({

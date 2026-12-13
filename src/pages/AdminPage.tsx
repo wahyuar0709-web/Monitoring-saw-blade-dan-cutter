@@ -276,12 +276,17 @@ export const AdminPage: React.FC = () => {
         (done, total, stage) => setProgress({ done, total, stage }),
         profile?.displayName
       );
-      notify(
-        `Impor Full Clean selesai: ${res.writtenLogs} movement log ditulis${
-          res.skippedLogs > 0 ? ` (${res.skippedLogs} sudah ada, dilewati)` : ''
-        }.`,
-        'success'
-      );
+      if (res.skippedLogs > 0) {
+        notify(
+          `Impor selesai sebagian: ${res.writtenLogs} log baru ditulis, ${res.skippedLogs} log dilewati karena ID transaksi sudah ada di movementLogs (append-only). Hapus koleksi movementLogs di Firebase Console jika ingin mengganti total histori.`,
+          'warning'
+        );
+      } else {
+        notify(
+          `Impor Full Clean selesai: ${res.writtenLogs} movement log ditulis.`,
+          'success'
+        );
+      }
       const nextCounts = await fetchMigrationLiveCounts();
       setLiveCounts(nextCounts);
       await refreshAll();
@@ -407,12 +412,17 @@ export const AdminPage: React.FC = () => {
         (done, total, stage) => setProgress({ done, total, stage }),
         profile?.displayName
       );
-      notify(
-        `Impor dari Google Sheets selesai: ${res.writtenLogs} movement log ditulis${
-          res.skippedLogs > 0 ? ` (${res.skippedLogs} sudah ada, dilewati)` : ''
-        }.`,
-        'success'
-      );
+      if (res.skippedLogs > 0) {
+        notify(
+          `Impor Google Sheets selesai sebagian: ${res.writtenLogs} log baru ditulis, ${res.skippedLogs} log dilewati karena ID transaksi sudah ada di movementLogs (append-only). Jika sebelumnya ada data lama (mis. 5 Des), hapus koleksi movementLogs di Firebase Console lalu impor ulang.`,
+          'warning'
+        );
+      } else {
+        notify(
+          `Impor dari Google Sheets selesai: ${res.writtenLogs} movement log ditulis.`,
+          'success'
+        );
+      }
       const nextCounts = await fetchMigrationLiveCounts();
       setLiveCounts(nextCounts);
       await refreshAll();
@@ -527,14 +537,18 @@ export const AdminPage: React.FC = () => {
           Vendor_Name: o.vendorName,
           Status: o.status,
           Tgl_PR: o.tglPr,
+          No_PO: o.noPo || '',
+          Tgl_PO: o.tglPo || '',
           Tgl_BC: o.tglBc,
           BC_Type: o.bcType,
           No_SJ: o.noSj,
           Tgl_Kirim: o.tglKirim,
           Tgl_Terima: o.tglTerima,
+          Qty_Plan: (o.unitIdsPlanned || []).length,
           Qty_Kirim: o.qtySent,
           Qty_Terima: o.qtyReceived,
           Biaya_Total: o.totalCost,
+          Unit_IDs_Planned: (o.unitIdsPlanned || []).join(', '),
           Unit_IDs_Sent: (o.unitIdsSent || []).join(', '),
           Unit_IDs_Received: (o.unitIdsReceived || []).join(', '),
           Catatan: o.notes,
@@ -717,6 +731,20 @@ export const AdminPage: React.FC = () => {
                 </div>
               ))}
             </div>
+
+            {liveCounts.movementLogs > 0 && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <strong>Catatan Penggantian Snapshot Data:</strong> Koleksi{' '}
+                  <span className="font-mono">movementLogs</span> bersifat append-only ({liveCounts.movementLogs}{' '}
+                  log aktif saat ini). Jika ingin mengganti histori lama (mis. snapshot 5 Des ke data terbaru) agar tidak bentrok nomor{' '}
+                  <span className="font-mono">TRX-00001..</span>, hapus koleksi{' '}
+                  <span className="font-mono">movementLogs</span> (dan <span className="font-mono">regrindOrders</span> /{' '}
+                  <span className="font-mono">toolUnits</span>) di Firebase Console sebelum menjalankan Impor Hasil.
+                </div>
+              </div>
+            )}
 
             {progress && (
               <div className="space-y-1.5 pt-1">
@@ -947,7 +975,7 @@ export const AdminPage: React.FC = () => {
                             value: sheetsAuditResult.payload.counts.toolTypes,
                           },
                           {
-                            label: 'Order Asah',
+                            label: 'Order Asah (Batch)',
                             value: sheetsAuditResult.payload.counts.regrindOrders,
                           },
                           {
@@ -966,6 +994,54 @@ export const AdminPage: React.FC = () => {
                           </div>
                         ))}
                       </div>
+
+                      {(() => {
+                        const kirimCount = sheetsAuditResult.payload.movementLogs.filter(
+                          (l) => l.activity === 'KIRIM KE VENDOR ASAH'
+                        ).length;
+                        const selesaiCount = sheetsAuditResult.payload.movementLogs.filter(
+                          (l) => l.activity === 'SELESAI DIASAH'
+                        ).length;
+                        const unitSt = sheetsAuditResult.payload.summary.unitFinalStatus;
+                        const ordSt = sheetsAuditResult.payload.summary.regrindOrderStatus;
+                        const inVendorOrd = (ordSt.DI_VENDOR ?? 0) + (ordSt.PARSIAL ?? 0);
+                        return (
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
+                              <div className="text-xs text-slate-600 dark:text-slate-400">Kirim Asah (Unit)</div>
+                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                {kirimCount}
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
+                              <div className="text-xs text-slate-600 dark:text-slate-400">Selesai Asah (Unit)</div>
+                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                                {selesaiCount}
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
+                              <div className="text-xs text-slate-600 dark:text-slate-400">Menunggu Asah</div>
+                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                                {unitSt['MENUNGGU ASAH'] ?? 0}
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
+                              <div className="text-xs text-slate-600 dark:text-slate-400">Sedang Di Vendor</div>
+                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-indigo-700 dark:text-indigo-400">
+                                {unitSt.DIASAH ?? 0}
+                              </div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
+                              <div className="text-xs text-slate-600 dark:text-slate-400">
+                                Order (Selesai / Proses / Draft)
+                              </div>
+                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                {ordSt.SELESAI ?? 0} / {inVendorOrd} / {ordSt.DRAFT ?? 0}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {sheetsAuditResult.findings.length > 0 && (
                         <div className="space-y-2">
@@ -1977,6 +2053,11 @@ export const AdminPage: React.FC = () => {
             {confirmImport === 'master' && importMode === 'RESET_READY' && (
               <p className="mt-2 rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-rose-700 dark:text-rose-300 font-medium">
                 Peringatan: seluruh 610 unit akan direset menjadi SIAP PAKAI (Regrind 0) di gudang.
+              </p>
+            )}
+            {(confirmImport === 'full' || confirmImport === 'sheets') && liveCounts.movementLogs > 0 && (
+              <p className="mt-2 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-amber-800 dark:text-amber-200 font-medium">
+                Perhatian: Firestore saat ini sudah berisi {liveCounts.movementLogs} movementLogs append-only. Nomor TRX- yang sudah ada tidak bisa ditimpa (otomatis dilewati). Jika ingin mengganti data lama secara total, hapus dulu koleksi movementLogs di Firebase Console sebelum melanjutkan.
               </p>
             )}
           </div>
