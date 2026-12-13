@@ -348,6 +348,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
     if (!editOrder || busy) return;
     setBusy(true);
     try {
+      const nonBc = isOrderNonBc(editBcType);
       await updateRegrindOrderMeta(
         editOrder.orderId,
         {
@@ -355,9 +356,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({
           noPo: editNoPo.trim(),
           tglPo: editTglPo,
           bcType: editBcType,
-          tglAjukanBc: editTglAjukanBc,
-          noBc: editNoBc.trim(),
-          tglBc: editTglBc,
+          tglAjukanBc: nonBc ? '' : editTglAjukanBc,
+          noBc: nonBc ? '' : editNoBc.trim(),
+          tglBc: nonBc ? '' : editTglBc,
           tglJadwalPickup: editTglJadwalPickup,
           noSj: editNoSj.trim(),
           tglVendorSelesai: editTglVendorSelesai,
@@ -367,7 +368,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         },
         editOrder
       );
-      notify(`Dokumen & alur order ${editOrder.orderId} diperbarui.`, 'success');
+      notify(`Order ${editOrder.orderId} diperbarui.`, 'success');
       setEditOrder(null);
       await refreshOrders();
     } catch (err) {
@@ -587,7 +588,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
             Kontrol Asah / Regrind Orders ({filteredOrders.length.toLocaleString('id-ID')})
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            {waitingUnits.length} unit MENUNGGU ASAH siap dikirim · Mendukung penerimaan parsial per Unit_ID & edit dokumen BC/SJ.
+            {waitingUnits.length} unit MENUNGGU ASAH siap dikirim · Mendukung penerimaan parsial per Unit_ID &amp; tombol Edit untuk ubah dokumen PR/PO/BC/SJ, biaya, atau rencana unit.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -897,15 +898,20 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                       <FileText className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
                       PR Asah
                     </button>
-                    {canEditDocs && (o.status !== 'SELESAI' || userIsSpv) && (
+                    {canEditDocs && (
                       <button
                         type="button"
+                        disabled={o.status === 'SELESAI' && !userIsSpv}
                         onClick={() => openEditMeta(o)}
-                        className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:border-blue-500 cursor-pointer"
-                        title="Update PR, PO, BC, Jadwal Pickup, SJ, atau Rencana Unit"
+                        className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:border-blue-500 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                        title={
+                          o.status === 'SELESAI' && !userIsSpv
+                            ? 'Order SELESAI terkunci — hanya Admin / Warehouse SPV yang dapat mengedit'
+                            : 'Edit dokumen PR, PO, BC, jadwal pickup, SJ, biaya, & rencana unit'
+                        }
                       >
                         <Pencil className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
-                        Dokumen / Alur
+                        Edit
                       </button>
                     )}
                     {operable && o.status !== 'SELESAI' && (
@@ -1078,7 +1084,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         closeDisabled={busy}
         size="xl"
         title="Buat Order Pengasahan (PR / Rencana)"
-        subtitle="Diisi oleh Warehouse. Kolom PO, BC & Jadwal Pickup bisa diisi sekarang atau menyusul lewat Dokumen / Alur."
+        subtitle="Diisi oleh Warehouse. Kolom PO, BC & Jadwal Pickup bisa diisi sekarang atau menyusul lewat tombol Edit."
       >
         {(() => {
           const createIsNonBc = isOrderNonBc(bcType);
@@ -1405,10 +1411,10 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         onClose={() => setEditOrder(null)}
         closeDisabled={busy}
         size="xl"
-        title={editOrder ? `Update Dokumen & Alur — ${editOrder.orderId}` : undefined}
+        title={editOrder ? `Edit Order — ${editOrder.orderId}` : undefined}
         subtitle={
           editOrder
-            ? `${editOrder.vendorId} — ${editOrder.vendorName} (input oleh Warehouse · tidak mengubah Movement Log)`
+            ? `${editOrder.vendorId} — ${editOrder.vendorName} · Perubahan dokumen & biaya tidak mengubah Movement Log`
             : undefined
         }
       >
@@ -1416,6 +1422,26 @@ export const RegrindOrdersPage: React.FC<Props> = ({
           const editIsNonBc = isOrderNonBc(editBcType);
           return (
             <form onSubmit={handleSaveEditMeta} className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-xs">
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">Status</span>
+                  <strong className="text-slate-900 dark:text-slate-100">{editOrder.status}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">Qty Terima / Kirim</span>
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {editOrder.qtyReceived} / {editOrder.qtySent}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">Tgl Kirim</span>
+                  <strong className="text-slate-900 dark:text-slate-100">{editOrder.tglKirim || '—'}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">Tgl Terima</span>
+                  <strong className="text-slate-900 dark:text-slate-100">{editOrder.tglTerima || '—'}</strong>
+                </div>
+              </div>
               {/* Phase 1 & 2: PR & PO */}
               <div className="space-y-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-[#1E2D45] pb-1">
@@ -2140,6 +2166,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({
           vendorMap={vendorMap}
           settings={settings}
           onClose={() => setJourneyOrder(null)}
+          onEditOrder={
+            canEditDocs && (journeyOrder.status !== 'SELESAI' || userIsSpv)
+              ? (ord) => openEditMeta(ord)
+              : undefined
+          }
           onInspectUnit={onNavigate ? (uid) => onNavigate('scan', uid) : undefined}
         />
       )}

@@ -6,6 +6,7 @@ import {
   Clock,
   FastForward,
   PackageCheck,
+  Pencil,
   SkipForward,
   Truck,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ interface Props {
   today?: string;
   onClose: () => void;
   onOpenOrderPage?: (orderId: string) => void;
+  onEditOrder?: (order: RegrindOrder) => void;
   onInspectUnit?: (unitId: string) => void;
 }
 
@@ -43,6 +45,7 @@ export const OrderJourneyModal: React.FC<Props> = ({
   today,
   onClose,
   onOpenOrderPage,
+  onEditOrder,
   onInspectUnit,
 }) => {
   const detail = useMemo(
@@ -89,18 +92,35 @@ export const OrderJourneyModal: React.FC<Props> = ({
           : `${order.bcType || 'BC'}${order.noBc ? ` ${order.noBc}` : ''}`
       }${order.noPo ? ` · PO ${order.noPo}` : ''}`}
       headerExtra={
-        onOpenOrderPage ? (
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenOrderPage(order.orderId);
-            }}
-            className="exec-btn-secondary exec-touch inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
-          >
-            <span>Buka Kontrol Asah</span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+        onEditOrder || onOpenOrderPage ? (
+          <div className="flex items-center gap-1.5">
+            {onEditOrder && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEditOrder(order);
+                }}
+                className="exec-btn-secondary exec-touch inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Pencil className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+                <span>Edit</span>
+              </button>
+            )}
+            {onOpenOrderPage && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenOrderPage(order.orderId);
+                }}
+                className="exec-btn-secondary exec-touch inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <span>Buka Kontrol Asah</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         ) : undefined
       }
     >
@@ -309,7 +329,7 @@ export const OrderJourneyModal: React.FC<Props> = ({
           {detail.unitTraces.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-600 dark:text-slate-400">
               Belum ada Unit_ID yang direncanakan atau dikirim pada order ini. Isi{' '}
-              <strong>Rencana Unit PR</strong> pada menu Edit Dokumen / Alur atau langsung jalankan{' '}
+              <strong>Rencana Unit PR</strong> lewat tombol <strong>Edit</strong> atau langsung jalankan{' '}
               <strong>Kirim Unit</strong>.
             </div>
           ) : (
