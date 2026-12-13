@@ -34,13 +34,17 @@ import {
 import {
   GradientKpiCard,
   InlineSparkline,
+  MobileSortBar,
   PageHeader,
   SegmentedTabs,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
 import { buildRegrindJourney, SOP_STAGE_LEAD_DAYS } from '../lib/regrindJourney';
+import { sortByKey } from '../lib/tableSort';
 import { fetchAllMovementLogsPaged } from '../services/firestoreService';
 import {
   canEditMaster,
@@ -105,6 +109,10 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const [journeyOrder, setJourneyOrder] = useState<RegrindOrder | null>(null);
   const [recentLogs, setRecentLogs] = useState<MovementLog[]>([]);
   const [logsError, setLogsError] = useState<string | null>(null);
+
+  const skuSort = useTableSort<'toolCode' | 'active' | 'ready' | 'used' | 'regrindCycle' | 'level'>();
+  const vendorSort = useTableSort<'label' | 'totalOrders' | 'openOrders' | 'inVendorUnits' | 'avgLead' | 'sla'>();
+  const brandSort = useTableSort<'brand' | 'total' | 'readyCount' | 'avgRgVal' | 'cycle' | 'scrap'>();
 
   const orderMap = useMemo(() => {
     const map: Record<string, RegrindOrder> = {};
@@ -629,9 +637,9 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     });
     return Object.values(agg)
       .sort((a, b) => b.total - a.total)
-      .slice(0, 6)
       .map((r) => {
-        const avgRg = r.total > 0 ? (r.rgSum / r.total).toFixed(1) : '0.0';
+        const avgRgNum = r.total > 0 ? r.rgSum / r.total : 0;
+        const avgRg = avgRgNum.toFixed(1);
         const avgMax = r.total > 0 ? (r.maxRgSum / r.total).toFixed(1) : '4.0';
         const readyPct = r.total > 0 ? Math.round((r.ready / r.total) * 100) : 0;
         const series = sparkBuckets.byBrand[r.brand] || [];
@@ -639,7 +647,9 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
         return {
           brand: r.brand,
           total: r.total,
+          readyCount: r.ready,
           readyText: `${r.ready} (${readyPct}%)`,
+          avgRgVal: avgRgNum,
           avgRgText: `${avgRg} / ${avgMax}`,
           scrap: r.scrap,
           cycle: r.waiting + r.vendor,
@@ -649,6 +659,64 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredUnits, sparkBuckets.byBrand, toolTypeMap]);
+
+  const sortedSkuRows = useMemo(() => {
+    const levelOrder = { KRITIS: 1, TIPIS: 2, AMAN: 3 };
+    return sortByKey(skuHealthList, skuSort.sort, (s, key) => {
+      switch (key) {
+        case 'toolCode':
+          return s.specification || s.toolCode;
+        case 'active':
+          return s.active;
+        case 'ready':
+          return s.ready;
+        case 'used':
+          return s.used;
+        case 'regrindCycle':
+          return s.regrindCycle;
+        case 'level':
+          return levelOrder[s.level];
+      }
+    }).slice(0, 6);
+  }, [skuHealthList, skuSort.sort]);
+
+  const sortedVendorOverviewRows = useMemo(() => {
+    return sortByKey(vendorOverviewRows, vendorSort.sort, (v, key) => {
+      switch (key) {
+        case 'label':
+          return v.label;
+        case 'totalOrders':
+          return v.totalOrders;
+        case 'openOrders':
+          return v.openOrders;
+        case 'inVendorUnits':
+          return v.inVendorUnits;
+        case 'avgLead':
+          return v.avgLead;
+        case 'sla':
+          return v.sla;
+      }
+    });
+  }, [vendorOverviewRows, vendorSort.sort]);
+
+  const sortedBrandOverviewRows = useMemo(() => {
+    return sortByKey(brandOverviewRows, brandSort.sort, (b, key) => {
+      switch (key) {
+        case 'brand':
+          return b.brand;
+        case 'total':
+          return b.total;
+        case 'readyCount':
+          return b.readyCount;
+        case 'avgRgVal':
+          return b.avgRgVal;
+        case 'cycle':
+          return b.cycle;
+        case 'scrap':
+          return b.scrap;
+      }
+    }).slice(0, 6);
+  }, [brandOverviewRows, brandSort.sort]);
 
   const totalDenom = Math.max(1, counts.activeTotal);
   const readyPctNum = ((counts['SIAP PAKAI'] / totalDenom) * 100).toFixed(1);
@@ -1490,12 +1558,30 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <>
                 {/* Mobile cards */}
                 <div className="md:hidden divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
-                  {skuHealthList.length === 0 ? (
+                  {skuHealthList.length > 1 && (
+                    <div className="p-2.5">
+                      <MobileSortBar
+                        ariaLabel="Urutkan prioritas stok alat"
+                        sort={skuSort.sort}
+                        onSelectKey={skuSort.setSortKey}
+                        onToggleDir={() => skuSort.sort.key && skuSort.toggleSort(skuSort.sort.key)}
+                        options={[
+                          { key: 'toolCode', label: 'Kode / Spesifikasi' },
+                          { key: 'ready', label: 'Siap Pakai' },
+                          { key: 'active', label: 'Aktif' },
+                          { key: 'used', label: 'Mesin' },
+                          { key: 'regrindCycle', label: 'Asah' },
+                          { key: 'level', label: 'Status' },
+                        ]}
+                      />
+                    </div>
+                  )}
+                  {sortedSkuRows.length === 0 ? (
                     <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
                       Belum ada data untuk ditampilkan.
                     </div>
                   ) : (
-                    skuHealthList.slice(0, 6).map((s) => (
+                    sortedSkuRows.map((s) => (
                       <button
                         key={s.toolCode}
                         type="button"
@@ -1553,24 +1639,24 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr>
-                        <th className="px-4 py-3">Kode / Spesifikasi</th>
-                        <th className="px-3 py-3 text-right">Aktif</th>
-                        <th className="px-3 py-3 text-right">Siap</th>
-                        <th className="px-3 py-3 text-right">Mesin</th>
-                        <th className="px-3 py-3 text-right">Asah</th>
-                        <th className="px-3 py-3">Mesin Terkait</th>
-                        <th className="px-4 py-3 text-right">Status</th>
+                        <SortableTh label="Kode / Spesifikasi" sortKey="toolCode" sort={skuSort.sort} onSort={skuSort.toggleSort} className="px-4 py-3" />
+                        <SortableTh label="Aktif" sortKey="active" sort={skuSort.sort} onSort={skuSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Siap" sortKey="ready" sort={skuSort.sort} onSort={skuSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Mesin" sortKey="used" sort={skuSort.sort} onSort={skuSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Asah" sortKey="regrindCycle" sort={skuSort.sort} onSort={skuSort.toggleSort} align="right" className="px-3 py-3" />
+                        <th scope="col" className="px-3 py-3">Mesin Terkait</th>
+                        <SortableTh label="Status" sortKey="level" sort={skuSort.sort} onSort={skuSort.toggleSort} align="right" className="px-4 py-3" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
-                      {skuHealthList.length === 0 ? (
+                      {sortedSkuRows.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
                             Belum ada data untuk ditampilkan.
                           </td>
                         </tr>
                       ) : (
-                        skuHealthList.slice(0, 6).map((s) => (
+                        sortedSkuRows.map((s) => (
                           <tr
                             key={s.toolCode}
                             className="hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
@@ -1684,12 +1770,30 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <>
                 {/* Mobile cards */}
                 <div className="md:hidden divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
-                  {vendorOverviewRows.length === 0 ? (
+                  {vendorOverviewRows.length > 1 && (
+                    <div className="p-2.5">
+                      <MobileSortBar
+                        ariaLabel="Urutkan performa vendor"
+                        sort={vendorSort.sort}
+                        onSelectKey={vendorSort.setSortKey}
+                        onToggleDir={() => vendorSort.sort.key && vendorSort.toggleSort(vendorSort.sort.key)}
+                        options={[
+                          { key: 'label', label: 'Vendor' },
+                          { key: 'totalOrders', label: 'Order' },
+                          { key: 'openOrders', label: 'Aktif' },
+                          { key: 'inVendorUnits', label: 'Di Vendor' },
+                          { key: 'avgLead', label: 'Lead Time' },
+                          { key: 'sla', label: 'SLA' },
+                        ]}
+                      />
+                    </div>
+                  )}
+                  {sortedVendorOverviewRows.length === 0 ? (
                     <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
                       Belum ada data vendor.
                     </div>
                   ) : (
-                    vendorOverviewRows.map((v) => (
+                    sortedVendorOverviewRows.map((v) => (
                       <button
                         key={v.vendorId}
                         type="button"
@@ -1740,26 +1844,26 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr>
-                        <th className="px-4 py-3">Vendor</th>
-                        <th className="px-3 py-3 text-right">Order</th>
-                        <th className="px-3 py-3 text-right">Aktif</th>
-                        <th className="px-3 py-3 text-right">Di Vendor</th>
-                        <th className="px-3 py-3 text-right">Lead Time</th>
-                        <th className="px-3 py-3 text-right">SLA</th>
-                        <th className="px-4 py-3 text-center" title="Volume kirim & selesai asah per bulan">
+                        <SortableTh label="Vendor" sortKey="label" sort={vendorSort.sort} onSort={vendorSort.toggleSort} className="px-4 py-3" />
+                        <SortableTh label="Order" sortKey="totalOrders" sort={vendorSort.sort} onSort={vendorSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Aktif" sortKey="openOrders" sort={vendorSort.sort} onSort={vendorSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Di Vendor" sortKey="inVendorUnits" sort={vendorSort.sort} onSort={vendorSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Lead Time" sortKey="avgLead" sort={vendorSort.sort} onSort={vendorSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="SLA" sortKey="sla" sort={vendorSort.sort} onSort={vendorSort.toggleSort} align="right" className="px-3 py-3" />
+                        <th scope="col" className="px-4 py-3 text-center" title="Volume kirim & selesai asah per bulan">
                           Vol. Asah
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
-                      {vendorOverviewRows.length === 0 ? (
+                      {sortedVendorOverviewRows.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
                             Belum ada data vendor.
                           </td>
                         </tr>
                       ) : (
-                        vendorOverviewRows.map((v) => (
+                        sortedVendorOverviewRows.map((v) => (
                           <tr
                             key={v.vendorId}
                             className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
@@ -1814,12 +1918,30 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <>
                 {/* Mobile cards */}
                 <div className="md:hidden divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
-                  {brandOverviewRows.length === 0 ? (
+                  {brandOverviewRows.length > 1 && (
+                    <div className="p-2.5">
+                      <MobileSortBar
+                        ariaLabel="Urutkan evaluasi brand"
+                        sort={brandSort.sort}
+                        onSelectKey={brandSort.setSortKey}
+                        onToggleDir={() => brandSort.sort.key && brandSort.toggleSort(brandSort.sort.key)}
+                        options={[
+                          { key: 'brand', label: 'Brand' },
+                          { key: 'total', label: 'Total Unit' },
+                          { key: 'readyCount', label: 'Siap Pakai' },
+                          { key: 'avgRgVal', label: 'Rata-rata Regrind' },
+                          { key: 'cycle', label: 'Siklus Asah' },
+                          { key: 'scrap', label: 'Scrap' },
+                        ]}
+                      />
+                    </div>
+                  )}
+                  {sortedBrandOverviewRows.length === 0 ? (
                     <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
                       Belum ada data brand.
                     </div>
                   ) : (
-                    brandOverviewRows.map((b) => (
+                    sortedBrandOverviewRows.map((b) => (
                       <div key={b.brand} className="p-3.5 space-y-2 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-display font-bold text-slate-900 dark:text-slate-100">
@@ -1863,26 +1985,26 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr>
-                        <th className="px-4 py-3">Brand</th>
-                        <th className="px-3 py-3 text-right">Total Unit</th>
-                        <th className="px-3 py-3 text-right">Siap Pakai</th>
-                        <th className="px-3 py-3 text-right">Rata-rata Regrind</th>
-                        <th className="px-3 py-3 text-right">Siklus Asah</th>
-                        <th className="px-3 py-3 text-right">Scrap</th>
-                        <th className="px-4 py-3 text-center" title="Volume kirim & selesai asah per bulan">
+                        <SortableTh label="Brand" sortKey="brand" sort={brandSort.sort} onSort={brandSort.toggleSort} className="px-4 py-3" />
+                        <SortableTh label="Total Unit" sortKey="total" sort={brandSort.sort} onSort={brandSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Siap Pakai" sortKey="readyCount" sort={brandSort.sort} onSort={brandSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Rata-rata Regrind" sortKey="avgRgVal" sort={brandSort.sort} onSort={brandSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Siklus Asah" sortKey="cycle" sort={brandSort.sort} onSort={brandSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Scrap" sortKey="scrap" sort={brandSort.sort} onSort={brandSort.toggleSort} align="right" className="px-3 py-3" />
+                        <th scope="col" className="px-4 py-3 text-center" title="Volume kirim & selesai asah per bulan">
                           Vol. Asah
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
-                      {brandOverviewRows.length === 0 ? (
+                      {sortedBrandOverviewRows.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
                             Belum ada data brand.
                           </td>
                         </tr>
                       ) : (
-                        brandOverviewRows.map((b) => (
+                        sortedBrandOverviewRows.map((b) => (
                           <tr
                             key={b.brand}
                             className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"

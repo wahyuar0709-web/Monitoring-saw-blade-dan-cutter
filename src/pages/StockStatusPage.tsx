@@ -3,12 +3,16 @@ import { AlertCircle, AlertTriangle, Boxes, CheckCircle2, Download } from 'lucid
 import {
   EmptyState,
   LoadingState,
+  MobileSortBar,
   PageHeader,
   SearchInput,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { sortByKey } from '../lib/tableSort';
 import { classifyStockLevel, computeSafetyStock, type StockLevel } from '../types/domain';
 
 interface Props {
@@ -38,6 +42,20 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
   const [level, setLevel] = useState<'ALL' | StockLevel>(initialLevelFilter ?? 'ALL');
+  type StockSortKey =
+    | 'toolCode'
+    | 'specification'
+    | 'category'
+    | 'ready'
+    | 'inUse'
+    | 'wait'
+    | 'vendor'
+    | 'check'
+    | 'activeTotal'
+    | 'scrap'
+    | 'safetyStock'
+    | 'stockLevel';
+  const { sort, toggleSort, setSortKey } = useTableSort<StockSortKey>();
 
   useEffect(() => {
     if (initialLevelFilter !== undefined) {
@@ -94,8 +112,41 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
       });
   }, [toolTypes, toolUnits, settings.minSafetyStock, search, category, level]);
 
+  const sortedRows = useMemo(
+    () =>
+      sortByKey(rows, sort, (r, key) => {
+        switch (key) {
+          case 'toolCode':
+            return r.toolCode;
+          case 'specification':
+            return r.specification;
+          case 'category':
+            return `${r.toolType} ${r.defaultRack || ''}`;
+          case 'ready':
+            return r.ready;
+          case 'inUse':
+            return r.inUse;
+          case 'wait':
+            return r.wait;
+          case 'vendor':
+            return r.vendor;
+          case 'check':
+            return r.check;
+          case 'activeTotal':
+            return r.activeTotal;
+          case 'scrap':
+            return r.scrap;
+          case 'safetyStock':
+            return r.safetyStock;
+          case 'stockLevel':
+            return r.stockLevel === 'KRITIS' ? 1 : r.stockLevel === 'TIPIS' ? 2 : 3;
+        }
+      }),
+    [rows, sort]
+  );
+
   const exportXlsx = async () => {
-    const data = rows.map((r) => ({
+    const data = sortedRows.map((r) => ({
       Kode_Alat: r.toolCode,
       Nama: r.toolName,
       Kategori: r.toolType,
@@ -177,9 +228,26 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
         />
       ) : (
         <>
+          <MobileSortBar
+            ariaLabel="Urutkan daftar stok alat"
+            sort={sort}
+            onSelectKey={setSortKey}
+            onToggleDir={() => sort.key && toggleSort(sort.key)}
+            options={[
+              { key: 'toolCode', label: 'Kode Alat' },
+              { key: 'specification', label: 'Spesifikasi' },
+              { key: 'ready', label: 'Siap Pakai' },
+              { key: 'inUse', label: 'Dipakai' },
+              { key: 'wait', label: 'Menunggu Asah' },
+              { key: 'vendor', label: 'Di Vendor' },
+              { key: 'activeTotal', label: 'Total Aktif' },
+              { key: 'stockLevel', label: 'Kondisi Stok' },
+            ]}
+          />
+
           {/* Mobile card list */}
           <div className="md:hidden space-y-2.5">
-            {rows.map((r) => {
+            {sortedRows.map((r) => {
               const badge = LEVEL_META[r.stockLevel];
               return (
                 <div key={r.toolCode} className="exec-card p-3.5 text-xs space-y-2.5">
@@ -238,22 +306,22 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5">Kode Alat</th>
-                  <th className="px-3 py-2.5">Spesifikasi / Ukuran</th>
-                  <th className="px-3 py-2.5">Kategori / Rak</th>
-                  <th className="px-3 py-2.5 text-right">Siap</th>
-                  <th className="px-3 py-2.5 text-right">Dipakai</th>
-                  <th className="px-3 py-2.5 text-right">Tunggu</th>
-                  <th className="px-3 py-2.5 text-right">Vendor</th>
-                  <th className="px-3 py-2.5 text-right">Cek</th>
-                  <th className="px-3 py-2.5 text-right">Aktif</th>
-                  <th className="px-3 py-2.5 text-right">Scrap</th>
-                  <th className="px-3 py-2.5 text-right" title="Stok Pengaman Minimal">Min. Stok</th>
-                  <th className="px-3 py-2.5 text-right">Kondisi</th>
+                  <SortableTh label="Kode Alat" sortKey="toolCode" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Spesifikasi / Ukuran" sortKey="specification" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Kategori / Rak" sortKey="category" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Siap" sortKey="ready" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="Dipakai" sortKey="inUse" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="Tunggu" sortKey="wait" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="Vendor" sortKey="vendor" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="Cek" sortKey="check" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="Aktif" sortKey="activeTotal" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="Scrap" sortKey="scrap" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="Min. Stok" sortKey="safetyStock" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" title="Stok Pengaman Minimal" />
+                  <SortableTh label="Kondisi" sortKey="stockLevel" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[var(--surface-border)]">
-                {rows.map((r) => {
+                {sortedRows.map((r) => {
                   const badge = LEVEL_META[r.stockLevel];
                   return (
                     <tr key={r.toolCode} className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] whitespace-nowrap">

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Download,
@@ -7,16 +7,20 @@ import {
   QrCode,
 } from 'lucide-react';
 import {
+  MobileSortBar,
   PageHeader,
   PaginationBar,
   SearchInput,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { QrLabelModal } from '../components/QrLabelModal';
 import { ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { sortByKey } from '../lib/tableSort';
 import { formatToolSelectOption, getToolDetailFields, matchesToolSearch } from '../lib/toolDetails';
 import { buildRegisterUnitInputs } from '../lib/toolRegistration';
 import {
@@ -65,6 +69,16 @@ export const ToolUnitsPage: React.FC<Props> = ({
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
   const [agingOnly, setAgingOnly] = useState(Boolean(initialAgingOnly));
   const [page, setPage] = useState(1);
+  const resetPage = useCallback(() => setPage(1), []);
+  type UnitSortKey =
+    | 'unitId'
+    | 'toolCode'
+    | 'spec'
+    | 'status'
+    | 'location'
+    | 'regrindCount'
+    | 'days';
+  const { sort, toggleSort, setSortKey } = useTableSort<UnitSortKey>(null, 'asc', resetPage);
 
   useEffect(() => {
     if (initialStatusFilter) {
@@ -127,9 +141,33 @@ export const ToolUnitsPage: React.FC<Props> = ({
     });
   }, [toolUnits, toolTypeMap, vendorMap, search, statusFilter, categoryFilter, agingOnly, settings]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const sorted = useMemo(
+    () =>
+      sortByKey(filtered, sort, (u, key) => {
+        const tt = toolTypeMap[u.toolCode];
+        switch (key) {
+          case 'unitId':
+            return u.unitId;
+          case 'toolCode':
+            return `${u.toolCode} ${tt?.toolType || ''}`;
+          case 'spec':
+            return tt?.specification || '';
+          case 'status':
+            return u.currentStatus;
+          case 'location':
+            return `${u.currentLocation} ${u.currentMachineId || ''} ${u.currentVendorId || ''}`.trim();
+          case 'regrindCount':
+            return u.regrindCount;
+          case 'days':
+            return daysBetween(u.lastEventDate);
+        }
+      }),
+    [filtered, sort, toolTypeMap]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = sorted.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const suggestNextUnitId = (tc: string) => {
     const prefix = tc.toUpperCase() + '-';
@@ -242,7 +280,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
 
   const exportXlsx = async () => {
     try {
-      const rows = filtered.map((u) => {
+      const rows = sorted.map((u) => {
         const tt = toolTypeMap[u.toolCode];
         return {
           Unit_ID: u.unitId,
@@ -459,6 +497,22 @@ export const ToolUnitsPage: React.FC<Props> = ({
         </button>
       </div>
 
+      <MobileSortBar
+        ariaLabel="Urutkan daftar unit alat"
+        sort={sort}
+        onSelectKey={setSortKey}
+        onToggleDir={() => sort.key && toggleSort(sort.key)}
+        options={[
+          { key: 'unitId', label: 'ID Unit' },
+          { key: 'toolCode', label: 'Kode / Kategori' },
+          { key: 'spec', label: 'Spesifikasi' },
+          { key: 'status', label: 'Status' },
+          { key: 'location', label: 'Lokasi / Mesin' },
+          { key: 'regrindCount', label: 'Jumlah Asah' },
+          { key: 'days', label: 'Lama Status' },
+        ]}
+      />
+
       {/* Mobile card list */}
       <div className="md:hidden space-y-2.5">
         {loadingData && toolUnits.length === 0 ? (
@@ -568,13 +622,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
                     className="accent-blue-600 h-4 w-4"
                   />
                 </th>
-                <th className="px-3 py-2.5">ID Unit</th>
-                <th className="px-3 py-2.5">Kode / Kategori</th>
-                <th className="px-3 py-2.5">Spesifikasi</th>
-                <th className="px-3 py-2.5">Status</th>
-                <th className="px-3 py-2.5">Lokasi / Mesin</th>
-                <th className="px-3 py-2.5 text-right">Asah</th>
-                <th className="px-3 py-2.5 text-right">Lama Status</th>
+                <SortableTh label="ID Unit" sortKey="unitId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Kode / Kategori" sortKey="toolCode" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Spesifikasi" sortKey="spec" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Status" sortKey="status" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Lokasi / Mesin" sortKey="location" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Asah" sortKey="regrindCount" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                <SortableTh label="Lama Status" sortKey="days" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
                 <th className="px-3 py-2.5 text-right">Aksi</th>
               </tr>
             </thead>

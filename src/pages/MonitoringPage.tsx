@@ -2,12 +2,26 @@ import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Cpu } from 'lucide-react';
 import {
   EmptyState,
+  MobileSortBar,
   PageHeader,
   SearchInput,
   SegmentedTabs,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
+import { sortByKey } from '../lib/tableSort';
 import { daysBetween } from '../types/domain';
+
+type VendorMonitorSortKey =
+  | 'vendor'
+  | 'active'
+  | 'slaProcessDays'
+  | 'unitsAtVendor'
+  | 'overdueCount'
+  | 'totalOrders'
+  | 'avgLt'
+  | 'discrepancyCount';
 
 interface Props {
   initialTab?: 'machines' | 'vendors';
@@ -20,6 +34,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
   const [showInactive, setShowInactive] = useState(false);
   const [search, setSearch] = useState('');
   const [expandedMachines, setExpandedMachines] = useState<Record<string, boolean>>({});
+  const { sort, toggleSort, setSortKey } = useTableSort<VendorMonitorSortKey>();
 
   const inactiveMachineCount = useMemo(
     () => machines.filter((m) => !m.active).length,
@@ -98,6 +113,29 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
         };
       });
   }, [vendors, toolUnits, regrindOrders, q]);
+
+  const sortedVendorRows = useMemo(() => {
+    return sortByKey(vendorRows, sort, (v, key) => {
+      switch (key) {
+        case 'vendor':
+          return `${v.vendorId} ${v.vendorName}`;
+        case 'active':
+          return v.active ? 'Aktif' : 'Historis';
+        case 'slaProcessDays':
+          return v.slaProcessDays;
+        case 'unitsAtVendor':
+          return v.unitsAtVendor;
+        case 'overdueCount':
+          return v.overdueCount;
+        case 'totalOrders':
+          return v.totalOrders;
+        case 'avgLt':
+          return v.avgLt;
+        case 'discrepancyCount':
+          return v.discrepancyCount;
+      }
+    });
+  }, [vendorRows, sort]);
 
   return (
     <div className="space-y-4">
@@ -265,7 +303,23 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
         <>
           {/* Mobile vendor cards */}
           <div className="md:hidden space-y-2.5">
-            {vendorRows.map((v) => (
+            <MobileSortBar
+              ariaLabel="Urutkan performa vendor"
+              sort={sort}
+              onSelectKey={setSortKey}
+              onToggleDir={() => sort.key && toggleSort(sort.key)}
+              options={[
+                { key: 'vendor', label: 'Vendor' },
+                { key: 'active', label: 'Status' },
+                { key: 'slaProcessDays', label: 'SLA Target' },
+                { key: 'unitsAtVendor', label: 'Unit di Vendor' },
+                { key: 'overdueCount', label: 'Lewat SLA' },
+                { key: 'totalOrders', label: 'Total Order' },
+                { key: 'avgLt', label: 'Rata-rata Lead Time' },
+                { key: 'discrepancyCount', label: 'Selisih Kirim' },
+              ]}
+            />
+            {sortedVendorRows.map((v) => (
               <div key={v.vendorId} className="exec-card p-4 text-xs space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -317,18 +371,18 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5">Vendor</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">SLA Target</th>
-                  <th className="px-4 py-2.5 text-right">Unit di Vendor</th>
-                  <th className="px-4 py-2.5 text-right">Lewat SLA</th>
-                  <th className="px-4 py-2.5 text-right">Order (Selesai)</th>
-                  <th className="px-4 py-2.5 text-right">Rata-rata Lead Time</th>
-                  <th className="px-4 py-2.5 text-right">Selisih Kirim</th>
+                  <SortableTh label="Vendor" sortKey="vendor" sort={sort} onSort={toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Status" sortKey="active" sort={sort} onSort={toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="SLA Target" sortKey="slaProcessDays" sort={sort} onSort={toggleSort} align="right" className="px-4 py-2.5" />
+                  <SortableTh label="Unit di Vendor" sortKey="unitsAtVendor" sort={sort} onSort={toggleSort} align="right" className="px-4 py-2.5" />
+                  <SortableTh label="Lewat SLA" sortKey="overdueCount" sort={sort} onSort={toggleSort} align="right" className="px-4 py-2.5" />
+                  <SortableTh label="Order (Selesai)" sortKey="totalOrders" sort={sort} onSort={toggleSort} align="right" className="px-4 py-2.5" />
+                  <SortableTh label="Rata-rata Lead Time" sortKey="avgLt" sort={sort} onSort={toggleSort} align="right" className="px-4 py-2.5" />
+                  <SortableTh label="Selisih Kirim" sortKey="discrepancyCount" sort={sort} onSort={toggleSort} align="right" className="px-4 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {vendorRows.map((v) => (
+                {sortedVendorRows.map((v) => (
                   <tr key={v.vendorId} className="hover:bg-slate-50 dark:hover:bg-[#16233A]">
                     <td className="px-4 py-3">
                       <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">

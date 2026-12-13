@@ -10,7 +10,9 @@ import {
   SkipForward,
   Truck,
 } from 'lucide-react';
+import { useTableSort } from '../hooks/useTableSort';
 import { buildOrderJourneyDetail } from '../lib/regrindJourney';
+import { sortByKey } from '../lib/tableSort';
 import type {
   MovementLog,
   RegrindOrder,
@@ -19,7 +21,16 @@ import type {
   ToolUnit,
   Vendor,
 } from '../types/domain';
+import { MobileSortBar, SortableTh } from './ExecutiveUI';
 import { Modal } from './Modal';
+
+type UnitTraceSortKey =
+  | 'unitId'
+  | 'tumpulDate'
+  | 'sentDate'
+  | 'returnDate'
+  | 'totalDays'
+  | 'outcomeLabel';
 
 interface Props {
   order: RegrindOrder;
@@ -61,6 +72,27 @@ export const OrderJourneyModal: React.FC<Props> = ({
       }),
     [order, units, toolTypeMap, logs, vendorMap, settings, today]
   );
+
+  const unitSort = useTableSort<UnitTraceSortKey>();
+
+  const sortedTraces = useMemo(() => {
+    return sortByKey(detail.unitTraces, unitSort.sort, (ut, key) => {
+      switch (key) {
+        case 'unitId':
+          return ut.unitId;
+        case 'tumpulDate':
+          return ut.tumpulDate || '';
+        case 'sentDate':
+          return ut.sentDate || '';
+        case 'returnDate':
+          return ut.readyDate || ut.returnDate || '';
+        case 'totalDays':
+          return ut.totalDays;
+        case 'outcomeLabel':
+          return ut.outcomeLabel;
+      }
+    });
+  }, [detail.unitTraces, unitSort.sort]);
 
   return (
     <Modal
@@ -336,7 +368,25 @@ export const OrderJourneyModal: React.FC<Props> = ({
             <>
               {/* Mobile card list */}
               <div className="md:hidden divide-y divide-slate-200 dark:divide-[var(--surface-border)]">
-                {detail.unitTraces.map((ut) => {
+                {detail.unitTraces.length > 1 && (
+                  <div className="p-2.5">
+                    <MobileSortBar
+                      ariaLabel="Urutkan jejak per unit"
+                      sort={unitSort.sort}
+                      onSelectKey={unitSort.setSortKey}
+                      onToggleDir={() => unitSort.sort.key && unitSort.toggleSort(unitSort.sort.key)}
+                      options={[
+                        { key: 'unitId', label: 'ID Unit' },
+                        { key: 'tumpulDate', label: 'Tgl Tumpul' },
+                        { key: 'sentDate', label: 'Kirim Vendor' },
+                        { key: 'returnDate', label: 'Kembali Pabrik' },
+                        { key: 'totalDays', label: 'Durasi' },
+                        { key: 'outcomeLabel', label: 'Hasil / Status' },
+                      ]}
+                    />
+                  </div>
+                )}
+                {sortedTraces.map((ut) => {
                   const toneCls =
                     ut.outcomeTone === 'ready'
                       ? 'text-emerald-700 dark:text-emerald-400'
@@ -393,16 +443,16 @@ export const OrderJourneyModal: React.FC<Props> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] text-slate-600 dark:text-slate-300">
-                      <th className="px-3 py-2 font-semibold">ID Unit / Spesifikasi</th>
-                      <th className="px-3 py-2 font-semibold">Tgl Tumpul</th>
-                      <th className="px-3 py-2 font-semibold">Kirim Vendor</th>
-                      <th className="px-3 py-2 font-semibold">Kembali Pabrik</th>
-                      <th className="px-3 py-2 font-semibold text-right">Durasi</th>
-                      <th className="px-3 py-2 font-semibold text-right">Hasil / Status</th>
+                      <SortableTh label="ID Unit / Spesifikasi" sortKey="unitId" sort={unitSort.sort} onSort={unitSort.toggleSort} className="px-3 py-2" />
+                      <SortableTh label="Tgl Tumpul" sortKey="tumpulDate" sort={unitSort.sort} onSort={unitSort.toggleSort} className="px-3 py-2" />
+                      <SortableTh label="Kirim Vendor" sortKey="sentDate" sort={unitSort.sort} onSort={unitSort.toggleSort} className="px-3 py-2" />
+                      <SortableTh label="Kembali Pabrik" sortKey="returnDate" sort={unitSort.sort} onSort={unitSort.toggleSort} className="px-3 py-2" />
+                      <SortableTh label="Durasi" sortKey="totalDays" sort={unitSort.sort} onSort={unitSort.toggleSort} align="right" className="px-3 py-2" />
+                      <SortableTh label="Hasil / Status" sortKey="outcomeLabel" sort={unitSort.sort} onSort={unitSort.toggleSort} align="right" className="px-3 py-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-[var(--surface-border)]">
-                    {detail.unitTraces.map((ut) => {
+                    {sortedTraces.map((ut) => {
                       const toneCls =
                         ut.outcomeTone === 'ready'
                           ? 'text-emerald-700 dark:text-emerald-400'

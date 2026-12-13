@@ -1,16 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, History, RefreshCw } from 'lucide-react';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   EmptyState,
   LoadingState,
+  MobileSortBar,
   PageHeader,
   PaginationBar,
   SearchInput,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { sortByKey } from '../lib/tableSort';
 import { fetchMigrationLiveCounts, fetchMovementLogsPage } from '../services/firestoreService';
 import { OFFICIAL_ACTIVITIES, type MovementLog, type OfficialActivity } from '../types/domain';
 
@@ -30,6 +34,22 @@ export const MovementLogPage: React.FC = () => {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
+  const resetPage = useCallback(() => setPage(1), []);
+  type LogSortKey =
+    | 'eventDate'
+    | 'toolCode'
+    | 'unitId'
+    | 'transactionId'
+    | 'specificationSnapshot'
+    | 'machineName'
+    | 'machineId'
+    | 'activity'
+    | 'qty'
+    | 'cycleId'
+    | 'counter'
+    | 'pic'
+    | 'remark';
+  const { sort, toggleSort, setSortKey } = useTableSort<LogSortKey>(null, 'asc', resetPage);
 
   const loadInitial = async () => {
     setLoading(true);
@@ -97,13 +117,48 @@ export const MovementLogPage: React.FC = () => {
     setPage(1);
   }, [search, actFilter, dateFrom, dateTo]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const sorted = useMemo(
+    () =>
+      sortByKey(filtered, sort, (l, key) => {
+        switch (key) {
+          case 'eventDate':
+            return l.eventDate;
+          case 'toolCode':
+            return l.toolCode;
+          case 'unitId':
+            return l.unitId;
+          case 'transactionId':
+            return l.transactionId;
+          case 'specificationSnapshot':
+            return l.specificationSnapshot || '';
+          case 'machineName':
+            return l.machineName || '';
+          case 'machineId':
+            return l.machineId || '';
+          case 'activity':
+            return l.activity;
+          case 'qty':
+            return l.qty;
+          case 'cycleId':
+            return l.cycleId || '';
+          case 'counter':
+            return l.counter || '';
+          case 'pic':
+            return l.pic;
+          case 'remark':
+            return l.remark || '';
+        }
+      }),
+    [filtered, sort]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = sorted.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   // Export retaining exact 13 official business columns (A-M)
   const exportXlsx = async () => {
-    const rows = filtered.map((l) => ({
+    const rows = sorted.map((l) => ({
       Tanggal: l.eventDate,
       'Kode Alat': l.toolCode,
       Unit_ID: l.unitId,
@@ -224,6 +279,21 @@ export const MovementLogPage: React.FC = () => {
         />
       ) : (
         <>
+          <MobileSortBar
+            ariaLabel="Urutkan riwayat transaksi"
+            sort={sort}
+            onSelectKey={setSortKey}
+            onToggleDir={() => sort.key && toggleSort(sort.key)}
+            options={[
+              { key: 'eventDate', label: 'Tanggal' },
+              { key: 'unitId', label: 'ID Unit' },
+              { key: 'toolCode', label: 'Kode Alat' },
+              { key: 'activity', label: 'Aktivitas' },
+              { key: 'machineId', label: 'Kode Mesin' },
+              { key: 'pic', label: 'PIC' },
+            ]}
+          />
+
           {/* Mobile card list */}
           <div className="md:hidden space-y-2.5">
             {pageRows.map((l) => (
@@ -271,19 +341,19 @@ export const MovementLogPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5">Tanggal</th>
-                  <th className="px-3 py-2.5">Kode Alat</th>
-                  <th className="px-3 py-2.5">ID Unit</th>
-                  <th className="px-3 py-2.5">ID Transaksi</th>
-                  <th className="px-3 py-2.5">Spesifikasi</th>
-                  <th className="px-3 py-2.5">Mesin</th>
-                  <th className="px-3 py-2.5">Kode Mesin</th>
-                  <th className="px-3 py-2.5">Aktivitas</th>
-                  <th className="px-3 py-2.5 text-right">Qty</th>
-                  <th className="px-3 py-2.5">ID Siklus</th>
-                  <th className="px-3 py-2.5">Pemakaian</th>
-                  <th className="px-3 py-2.5">PIC</th>
-                  <th className="px-3 py-2.5">Keterangan</th>
+                  <SortableTh label="Tanggal" sortKey="eventDate" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Kode Alat" sortKey="toolCode" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="ID Unit" sortKey="unitId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="ID Transaksi" sortKey="transactionId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Spesifikasi" sortKey="specificationSnapshot" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Mesin" sortKey="machineName" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Kode Mesin" sortKey="machineId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Aktivitas" sortKey="activity" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Qty" sortKey="qty" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                  <SortableTh label="ID Siklus" sortKey="cycleId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Pemakaian" sortKey="counter" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="PIC" sortKey="pic" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Keterangan" sortKey="remark" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[var(--surface-border)]">

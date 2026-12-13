@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
@@ -21,14 +23,17 @@ import {
   PaginationBar,
   SearchInput,
   SegmentedTabs,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { PurchaseRequisitionModal } from '../components/PurchaseRequisitionModal';
 import { ToolSpecInline } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { sortByKey } from '../lib/tableSort';
 import { getToolDetailFields, matchesToolSearch } from '../lib/toolDetails';
 import {
   classifyOrderSopStage,
@@ -55,6 +60,8 @@ import {
 } from '../types/domain';
 
 type OrderFilterMode = 'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI';
+type OrderSortKey = 'orderId' | 'vendor' | 'tglPr' | 'tglKirim' | 'qty' | 'leadTime' | 'status';
+type OrderUnitSortKey = 'unitId' | 'brand' | 'toolType' | 'material' | 'specification' | 'status';
 
 interface Props {
   initialFilter?: OrderFilterMode;
@@ -113,6 +120,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
+  const { sort: orderSort, toggleSort: toggleOrderSort, setSortKey: setOrderSortKey } =
+    useTableSort<OrderSortKey>(null, 'asc', () => setPage(1));
+  const { sort: unitSort, toggleSort: toggleUnitSort } = useTableSort<OrderUnitSortKey>();
 
   useEffect(() => {
     if (initialFilter !== undefined) {
@@ -319,6 +329,27 @@ export const RegrindOrdersPage: React.FC<Props> = ({
     });
   }, [regrindOrders, statusFilter, stageFilter, vendorMap, search, dateFrom, dateTo, unitMap, toolTypeMap]);
 
+  const sortedOrders = useMemo(() => {
+    return sortByKey(filteredOrders, orderSort, (o, key) => {
+      switch (key) {
+        case 'orderId':
+          return o.orderId;
+        case 'vendor':
+          return `${o.vendorId} ${o.vendorName}`;
+        case 'tglPr':
+          return o.tglPr || '';
+        case 'tglKirim':
+          return o.tglKirim || '';
+        case 'qty':
+          return o.qtySent > 0 ? o.qtySent : (o.unitIdsPlanned?.length ?? 0);
+        case 'leadTime':
+          return o.tglKirim ? (daysBetween(o.tglKirim, o.tglTerima || undefined) ?? null) : null;
+        case 'status':
+          return o.status;
+      }
+    });
+  }, [filteredOrders, orderSort]);
+
   const handleConfirmDeleteDraft = async () => {
     if (!deleteDraftTarget) return;
     setBusy(true);
@@ -334,9 +365,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({
     }
   };
 
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(sortedOrders.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pageOrders = filteredOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageOrders = sortedOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const openEditMeta = (o: RegrindOrder) => {
     setEditOrder(o);
@@ -558,7 +589,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
 
   const exportXlsx = async () => {
     try {
-      const rows = filteredOrders.map((o) => {
+      const rows = sortedOrders.map((o) => {
         const sla = vendorMap[o.vendorId]?.slaProcessDays ?? 30;
         const sop = classifyOrderSopStage(o, sla);
         return {
@@ -700,6 +731,44 @@ export const RegrindOrdersPage: React.FC<Props> = ({
           />
 
           <div className="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+            <select
+              aria-label="Urutkan daftar order"
+              value={orderSort.key || ''}
+              onChange={(e) => {
+                const val = e.target.value as OrderSortKey | '';
+                setOrderSortKey(val ? val : null, 'asc');
+              }}
+              className="exec-touch rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-2.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 min-h-10"
+            >
+              <option value="">Urutan Bawaan</option>
+              <option value="orderId">Urut: ID Order</option>
+              <option value="vendor">Urut: Vendor</option>
+              <option value="tglPr">Urut: Tanggal PR</option>
+              <option value="tglKirim">Urut: Tanggal Kirim</option>
+              <option value="qty">Urut: Jumlah Unit</option>
+              <option value="leadTime">Urut: Lead Time</option>
+              <option value="status">Urut: Status</option>
+            </select>
+            {orderSort.key && (
+              <button
+                type="button"
+                onClick={() => orderSort.key && toggleOrderSort(orderSort.key)}
+                aria-label={`Ubah arah urutan (${orderSort.dir === 'asc' ? 'naik ke turun' : 'turun ke naik'})`}
+                className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold cursor-pointer min-h-10"
+              >
+                {orderSort.dir === 'asc' ? (
+                  <>
+                    <ArrowUp className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+                    <span>Naik</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowDown className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+                    <span>Turun</span>
+                  </>
+                )}
+              </button>
+            )}
             <input
               type="date"
               aria-label="Tanggal order dari"
@@ -773,10 +842,33 @@ export const RegrindOrdersPage: React.FC<Props> = ({
             const sentUnits = o.unitIdsSent || [];
             const activeUnitList = sentUnits.length > 0 ? sentUnits : plannedList;
             const isSentList = sentUnits.length > 0;
-            const sortedUnitList = [...activeUnitList].sort((a, b) =>
+            const receivedSet = new Set(o.unitIdsReceived || []);
+            const baseUnitList = [...activeUnitList].sort((a, b) =>
               a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' })
             );
-            const receivedSet = new Set(o.unitIdsReceived || []);
+            const sortedUnitList = sortByKey(baseUnitList, unitSort, (uid, key) => {
+              const info = unitMap[uid];
+              const tt = info ? toolTypeMap[info.toolCode] : undefined;
+              const details = getToolDetailFields(tt, info?.toolCode);
+              switch (key) {
+                case 'unitId':
+                  return uid;
+                case 'brand':
+                  return details.brand;
+                case 'toolType':
+                  return details.toolType;
+                case 'material':
+                  return details.material;
+                case 'specification':
+                  return details.specification;
+                case 'status':
+                  return isSentList
+                    ? receivedSet.has(uid)
+                      ? 'Diterima'
+                      : 'Di Vendor'
+                    : 'Rencana PR';
+              }
+            });
             const receivedCount = isSentList
               ? sortedUnitList.filter((uid) => receivedSet.has(uid)).length
               : 0;
@@ -952,13 +1044,13 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                         <table className="w-full text-left text-xs border-collapse">
                           <thead className="sticky top-0 z-10">
                             <tr>
-                              <th className="py-2 px-2.5 w-10 text-right font-semibold">No</th>
-                              <th className="py-2 px-2.5 font-semibold">ID Unit</th>
-                              <th className="py-2 px-2.5 font-semibold">Brand</th>
-                              <th className="py-2 px-2.5 font-semibold">Tipe Alat</th>
-                              <th className="py-2 px-2.5 font-semibold">Material</th>
-                              <th className="py-2 px-2.5 font-semibold">Spesifikasi</th>
-                              <th className="py-2 px-2.5 font-semibold">Status</th>
+                              <th scope="col" className="py-2 px-2.5 w-10 text-right font-semibold">No</th>
+                              <SortableTh label="ID Unit" sortKey="unitId" sort={unitSort} onSort={toggleUnitSort} className="py-2 px-2.5" />
+                              <SortableTh label="Brand" sortKey="brand" sort={unitSort} onSort={toggleUnitSort} className="py-2 px-2.5" />
+                              <SortableTh label="Tipe Alat" sortKey="toolType" sort={unitSort} onSort={toggleUnitSort} className="py-2 px-2.5" />
+                              <SortableTh label="Material" sortKey="material" sort={unitSort} onSort={toggleUnitSort} className="py-2 px-2.5" />
+                              <SortableTh label="Spesifikasi" sortKey="specification" sort={unitSort} onSort={toggleUnitSort} className="py-2 px-2.5" />
+                              <SortableTh label="Status" sortKey="status" sort={unitSort} onSort={toggleUnitSort} className="py-2 px-2.5" />
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#0D1526]">

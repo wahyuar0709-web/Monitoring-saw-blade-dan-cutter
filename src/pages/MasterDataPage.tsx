@@ -2,14 +2,18 @@ import React, { useMemo, useState } from 'react';
 import { Database, Plus, Trash2 } from 'lucide-react';
 import {
   EmptyState,
+  MobileSortBar,
   PageHeader,
   SearchInput,
   SegmentedTabs,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { ToolSpecInline, ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
+import { sortByKey } from '../lib/tableSort';
 import { formatToolSelectOption, matchesToolSearch } from '../lib/toolDetails';
 import {
   addToolMachine,
@@ -26,6 +30,17 @@ import {
 } from '../types/domain';
 
 type Tab = 'tools' | 'machines' | 'relations' | 'vendors';
+type ToolSortKey =
+  | 'toolCode'
+  | 'toolName'
+  | 'toolType'
+  | 'specification'
+  | 'defaultRack'
+  | 'defaultVendorId'
+  | 'maxRegrind';
+type MachineSortKey = 'machineId' | 'machineName' | 'areaLine' | 'active';
+type RelationSortKey = 'toolCode' | 'machineId' | 'notes';
+type VendorSortKey = 'vendorId' | 'vendorName' | 'active' | 'slaProcessDays' | 'notes';
 
 export const MasterDataPage: React.FC = () => {
   const {
@@ -43,6 +58,11 @@ export const MasterDataPage: React.FC = () => {
   const [tab, setTab] = useState<Tab>('tools');
   const [search, setSearch] = useState('');
   const editable = canEditMaster(profile?.role);
+
+  const toolsSort = useTableSort<ToolSortKey>();
+  const machinesSort = useTableSort<MachineSortKey>();
+  const relationsSort = useTableSort<RelationSortKey>();
+  const vendorsSort = useTableSort<VendorSortKey>();
 
   // Modals
   const [editTool, setEditTool] = useState<ToolType | null>(null);
@@ -96,6 +116,72 @@ export const MasterDataPage: React.FC = () => {
       ),
     [vendors, q]
   );
+
+  const sortedTools = useMemo(() => {
+    return sortByKey(filteredTools, toolsSort.sort, (t, key) => {
+      switch (key) {
+        case 'toolCode':
+          return t.toolCode;
+        case 'toolName':
+          return `${t.toolName} ${t.brand || ''}`;
+        case 'toolType':
+          return `${t.toolType} ${t.material}`;
+        case 'specification':
+          return t.specification || '';
+        case 'defaultRack':
+          return t.defaultRack || '';
+        case 'defaultVendorId':
+          return t.defaultVendorId || '';
+        case 'maxRegrind':
+          return t.maxRegrind;
+      }
+    });
+  }, [filteredTools, toolsSort.sort]);
+
+  const sortedMachines = useMemo(() => {
+    return sortByKey(filteredMachines, machinesSort.sort, (m, key) => {
+      switch (key) {
+        case 'machineId':
+          return m.machineId;
+        case 'machineName':
+          return m.machineName;
+        case 'areaLine':
+          return m.areaLine || '';
+        case 'active':
+          return m.active ? 'Aktif' : 'Nonaktif';
+      }
+    });
+  }, [filteredMachines, machinesSort.sort]);
+
+  const sortedRels = useMemo(() => {
+    return sortByKey(filteredRels, relationsSort.sort, (r, key) => {
+      switch (key) {
+        case 'toolCode':
+          return `${r.toolCode} ${toolTypeMap[r.toolCode]?.specification || ''}`;
+        case 'machineId':
+          return `${r.machineId} ${machineMap[r.machineId]?.machineName || ''}`;
+        case 'notes':
+          return r.notes || '';
+      }
+    });
+  }, [filteredRels, relationsSort.sort, toolTypeMap, machineMap]);
+
+  const sortedVendors = useMemo(() => {
+    return sortByKey(filteredVendors, vendorsSort.sort, (v, key) => {
+      switch (key) {
+        case 'vendorId':
+          return v.vendorId;
+        case 'vendorName':
+          return v.vendorName;
+        case 'active':
+          return v.active ? 'Aktif' : 'Historis';
+        case 'slaProcessDays':
+          return v.slaProcessDays;
+        case 'notes':
+          return v.notes || '';
+      }
+    });
+  }, [filteredVendors, vendorsSort.sort]);
 
   const saveTool = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -269,7 +355,22 @@ export const MasterDataPage: React.FC = () => {
         ) : (
         <>
           <div className="md:hidden space-y-2.5">
-            {filteredTools.map((t) => (
+            <MobileSortBar
+              ariaLabel="Urutkan katalog alat"
+              sort={toolsSort.sort}
+              onSelectKey={toolsSort.setSortKey}
+              onToggleDir={() => toolsSort.sort.key && toolsSort.toggleSort(toolsSort.sort.key)}
+              options={[
+                { key: 'toolCode', label: 'Kode Alat' },
+                { key: 'toolName', label: 'Nama / Brand' },
+                { key: 'toolType', label: 'Kategori / Bahan' },
+                { key: 'specification', label: 'Spesifikasi' },
+                { key: 'defaultRack', label: 'Rak' },
+                { key: 'defaultVendorId', label: 'Vendor' },
+                { key: 'maxRegrind', label: 'Batas Asah' },
+              ]}
+            />
+            {sortedTools.map((t) => (
               <div key={t.toolCode} className="exec-card p-3.5 text-xs space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -305,18 +406,18 @@ export const MasterDataPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5">Kode Alat</th>
-                  <th className="px-3 py-2.5">Nama / Brand</th>
-                  <th className="px-3 py-2.5">Kategori / Bahan</th>
-                  <th className="px-3 py-2.5">Spesifikasi</th>
-                  <th className="px-3 py-2.5">Rak</th>
-                  <th className="px-3 py-2.5">Vendor</th>
-                  <th className="px-3 py-2.5 text-right">Batas Asah</th>
-                  {editable && <th className="px-3 py-2.5 text-right">Aksi</th>}
+                  <SortableTh label="Kode Alat" sortKey="toolCode" sort={toolsSort.sort} onSort={toolsSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Nama / Brand" sortKey="toolName" sort={toolsSort.sort} onSort={toolsSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Kategori / Bahan" sortKey="toolType" sort={toolsSort.sort} onSort={toolsSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Spesifikasi" sortKey="specification" sort={toolsSort.sort} onSort={toolsSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Rak" sortKey="defaultRack" sort={toolsSort.sort} onSort={toolsSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Vendor" sortKey="defaultVendorId" sort={toolsSort.sort} onSort={toolsSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Batas Asah" sortKey="maxRegrind" sort={toolsSort.sort} onSort={toolsSort.toggleSort} align="right" className="px-3 py-2.5" />
+                  {editable && <th scope="col" className="px-3 py-2.5 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {filteredTools.map((t) => (
+                {sortedTools.map((t) => (
                   <tr key={t.toolCode} className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A]">
                     <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                       {t.toolCode}
@@ -364,7 +465,19 @@ export const MasterDataPage: React.FC = () => {
         ) : (
         <>
           <div className="md:hidden space-y-2.5">
-            {filteredMachines.map((m) => (
+            <MobileSortBar
+              ariaLabel="Urutkan daftar mesin"
+              sort={machinesSort.sort}
+              onSelectKey={machinesSort.setSortKey}
+              onToggleDir={() => machinesSort.sort.key && machinesSort.toggleSort(machinesSort.sort.key)}
+              options={[
+                { key: 'machineId', label: 'ID Mesin' },
+                { key: 'machineName', label: 'Nama Mesin' },
+                { key: 'areaLine', label: 'Area / Line' },
+                { key: 'active', label: 'Status' },
+              ]}
+            />
+            {sortedMachines.map((m) => (
               <div key={m.machineId} className="exec-card p-3.5 text-xs flex items-start justify-between gap-2">
                 <div className="space-y-0.5 min-w-0">
                   <div className="font-mono font-bold text-slate-900 dark:text-slate-100">{m.machineId}</div>
@@ -393,15 +506,15 @@ export const MasterDataPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5">ID Mesin</th>
-                  <th className="px-4 py-2.5">Nama Mesin</th>
-                  <th className="px-4 py-2.5">Area / Line</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  {editable && <th className="px-4 py-2.5 text-right">Aksi</th>}
+                  <SortableTh label="ID Mesin" sortKey="machineId" sort={machinesSort.sort} onSort={machinesSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Nama Mesin" sortKey="machineName" sort={machinesSort.sort} onSort={machinesSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Area / Line" sortKey="areaLine" sort={machinesSort.sort} onSort={machinesSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Status" sortKey="active" sort={machinesSort.sort} onSort={machinesSort.toggleSort} className="px-4 py-2.5" />
+                  {editable && <th scope="col" className="px-4 py-2.5 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {filteredMachines.map((m) => (
+                {sortedMachines.map((m) => (
                   <tr key={m.machineId} className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A]">
                     <td className="px-4 py-2 font-mono font-semibold">{m.machineId}</td>
                     <td className="px-4 py-2">{m.machineName}</td>
@@ -494,7 +607,18 @@ export const MasterDataPage: React.FC = () => {
           )}
 
           <div className="md:hidden space-y-2.5">
-            {filteredRels.map((r) => {
+            <MobileSortBar
+              ariaLabel="Urutkan relasi alat dan mesin"
+              sort={relationsSort.sort}
+              onSelectKey={relationsSort.setSortKey}
+              onToggleDir={() => relationsSort.sort.key && relationsSort.toggleSort(relationsSort.sort.key)}
+              options={[
+                { key: 'toolCode', label: 'Kode Alat / Spesifikasi' },
+                { key: 'machineId', label: 'Mesin' },
+                { key: 'notes', label: 'Catatan' },
+              ]}
+            />
+            {sortedRels.map((r) => {
               const tt = toolTypeMap[r.toolCode];
               const mn = machineMap[r.machineId]?.machineName;
               return (
@@ -534,14 +658,14 @@ export const MasterDataPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5">Kode Alat / Spesifikasi</th>
-                  <th className="px-4 py-2.5">Mesin</th>
-                  <th className="px-4 py-2.5">Catatan</th>
-                  {editable && <th className="px-4 py-2.5 text-right">Hapus</th>}
+                  <SortableTh label="Kode Alat / Spesifikasi" sortKey="toolCode" sort={relationsSort.sort} onSort={relationsSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Mesin" sortKey="machineId" sort={relationsSort.sort} onSort={relationsSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Catatan" sortKey="notes" sort={relationsSort.sort} onSort={relationsSort.toggleSort} className="px-4 py-2.5" />
+                  {editable && <th scope="col" className="px-4 py-2.5 text-right">Hapus</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {filteredRels.map((r) => {
+                {sortedRels.map((r) => {
                   const tt = toolTypeMap[r.toolCode];
                   const mn = machineMap[r.machineId]?.machineName;
                   return (
@@ -597,7 +721,19 @@ export const MasterDataPage: React.FC = () => {
         ) : (
         <>
           <div className="md:hidden space-y-2.5">
-            {filteredVendors.map((v) => (
+            <MobileSortBar
+              ariaLabel="Urutkan daftar vendor"
+              sort={vendorsSort.sort}
+              onSelectKey={vendorsSort.setSortKey}
+              onToggleDir={() => vendorsSort.sort.key && vendorsSort.toggleSort(vendorsSort.sort.key)}
+              options={[
+                { key: 'vendorId', label: 'ID Vendor' },
+                { key: 'vendorName', label: 'Nama Vendor' },
+                { key: 'active', label: 'Status' },
+                { key: 'slaProcessDays', label: 'SLA (Hari)' },
+              ]}
+            />
+            {sortedVendors.map((v) => (
               <div key={v.vendorId} className="exec-card p-3.5 text-xs space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -630,16 +766,16 @@ export const MasterDataPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5">ID Vendor</th>
-                  <th className="px-4 py-2.5">Nama Vendor</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5 text-right">SLA (Hari)</th>
-                  <th className="px-4 py-2.5">Catatan</th>
-                  {editable && <th className="px-4 py-2.5 text-right">Aksi</th>}
+                  <SortableTh label="ID Vendor" sortKey="vendorId" sort={vendorsSort.sort} onSort={vendorsSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Nama Vendor" sortKey="vendorName" sort={vendorsSort.sort} onSort={vendorsSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Status" sortKey="active" sort={vendorsSort.sort} onSort={vendorsSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="SLA (Hari)" sortKey="slaProcessDays" sort={vendorsSort.sort} onSort={vendorsSort.toggleSort} align="right" className="px-4 py-2.5" />
+                  <SortableTh label="Catatan" sortKey="notes" sort={vendorsSort.sort} onSort={vendorsSort.toggleSort} className="px-4 py-2.5" />
+                  {editable && <th scope="col" className="px-4 py-2.5 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {filteredVendors.map((v) => (
+                {sortedVendors.map((v) => (
                   <tr key={v.vendorId} className="hover:bg-slate-50 dark:hover:bg-[#16233A]">
                     <td className="px-4 py-3 font-mono font-semibold">{v.vendorId}</td>
                     <td className="px-4 py-3 font-medium">{v.vendorName}</td>

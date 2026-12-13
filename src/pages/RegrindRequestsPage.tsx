@@ -3,17 +3,21 @@ import { Check, ClipboardList, ExternalLink, Plus } from 'lucide-react';
 import {
   EmptyState,
   LoadingState,
+  MobileSortBar,
   PageHeader,
   PaginationBar,
   SearchInput,
   SegmentedTabs,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { ToolSpecInline, ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
 import { isSafeHttpUrl } from '../lib/security';
 import { getEligibleTicketTools, getMachineTicketCandidates } from '../lib/regrindRequests';
+import { sortByKey } from '../lib/tableSort';
 import { formatToolSelectOption, matchesToolSearch } from '../lib/toolDetails';
 import {
   createRegrindRequest,
@@ -25,6 +29,13 @@ import { canCreateTicket, canOperate, todayISO, type RegrindRequest } from '../t
 const PAGE_SIZE = 20;
 
 type TicketStatusFilter = 'ALL' | 'BELUM_DICATAT' | 'TERCATAT' | 'DIBATALKAN';
+type RequestSortKey =
+  | 'ticketId'
+  | 'date'
+  | 'machineId'
+  | 'condition'
+  | 'selectedUnitId'
+  | 'processStatus';
 
 export const RegrindRequestsPage: React.FC = () => {
   const {
@@ -44,6 +55,7 @@ export const RegrindRequestsPage: React.FC = () => {
   const operable = canOperate(profile?.role);
   const canCreate = canCreateTicket(profile?.role);
   const [page, setPage] = useState(1);
+  const { sort, toggleSort, setSortKey } = useTableSort<RequestSortKey>(null, 'asc', () => setPage(1));
   const [statusFilter, setStatusFilter] = useState<TicketStatusFilter>('ALL');
   const [search, setSearch] = useState('');
   const [openNew, setOpenNew] = useState(false);
@@ -89,9 +101,28 @@ export const RegrindRequestsPage: React.FC = () => {
     });
   }, [regrindRequests, statusFilter, search, toolTypeMap]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / PAGE_SIZE));
+  const sortedRequests = useMemo(() => {
+    return sortByKey(filteredRequests, sort, (r, key) => {
+      switch (key) {
+        case 'ticketId':
+          return r.ticketId;
+        case 'date':
+          return `${r.date} ${r.operatorName}`;
+        case 'machineId':
+          return `${r.machineId} ${r.toolCode}`;
+        case 'condition':
+          return r.condition;
+        case 'selectedUnitId':
+          return r.selectedUnitId || '';
+        case 'processStatus':
+          return r.processStatus;
+      }
+    });
+  }, [filteredRequests, sort]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedRequests.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pageRequests = filteredRequests.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRequests = sortedRequests.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const { eligibleTools, mountedCountByCode, unmappedMountedCodes } = useMemo(
     () =>
@@ -273,13 +304,13 @@ export const RegrindRequestsPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5">ID Permintaan</th>
-                  <th className="px-3 py-2.5">Tanggal / Operator</th>
-                  <th className="px-3 py-2.5">Mesin / Kode</th>
-                  <th className="px-3 py-2.5">Kondisi / Pemakaian</th>
-                  <th className="px-3 py-2.5">Kandidat ID Unit</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  {operable && <th className="px-3 py-2.5 text-right">Aksi</th>}
+                  <SortableTh label="ID Permintaan" sortKey="ticketId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Tanggal / Operator" sortKey="date" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Mesin / Kode" sortKey="machineId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Kondisi / Pemakaian" sortKey="condition" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Kandidat ID Unit" sortKey="selectedUnitId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Status" sortKey="processStatus" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                  {operable && <th scope="col" className="px-3 py-2.5 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -393,6 +424,19 @@ export const RegrindRequestsPage: React.FC = () => {
 
           {/* Mobile Card List */}
           <div className="md:hidden space-y-2.5">
+            <MobileSortBar
+              ariaLabel="Urutkan permintaan asah"
+              sort={sort}
+              onSelectKey={setSortKey}
+              onToggleDir={() => sort.key && toggleSort(sort.key)}
+              options={[
+                { key: 'ticketId', label: 'ID Permintaan' },
+                { key: 'date', label: 'Tanggal / Operator' },
+                { key: 'machineId', label: 'Mesin / Kode' },
+                { key: 'condition', label: 'Kondisi' },
+                { key: 'processStatus', label: 'Status' },
+              ]}
+            />
             {pageRequests.map((r) => {
               const cands = getCandidates(r);
               const val = unitChoice[r.ticketId] || (cands.length === 1 ? cands[0].unitId : '');
@@ -509,11 +553,11 @@ export const RegrindRequestsPage: React.FC = () => {
         </>
       )}
 
-      {filteredRequests.length > PAGE_SIZE && (
+      {sortedRequests.length > PAGE_SIZE && (
         <PaginationBar
           page={currentPage}
           totalPages={totalPages}
-          totalItems={filteredRequests.length}
+          totalItems={sortedRequests.length}
           itemLabel="tiket"
           onPageChange={setPage}
         />

@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
   Loader2,
@@ -9,6 +10,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import type { SortDirection, SortState } from '../lib/tableSort';
 
 export type KpiTone = 'blue' | 'green' | 'purple' | 'orange' | 'teal';
 
@@ -362,3 +364,130 @@ export const RankMedal: React.FC<{ rank: number }> = ({ rank }) => {
     </span>
   );
 };
+
+export function SortableTh<K extends string>({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  align = 'left',
+  className = '',
+  title,
+}: {
+  label: string;
+  sortKey: K;
+  sort: SortState<K>;
+  onSort: (key: K) => void;
+  align?: 'left' | 'right' | 'center';
+  className?: string;
+  title?: string;
+}) {
+  const active = sort.key === sortKey;
+  const ariaSort: 'ascending' | 'descending' | 'none' = active
+    ? sort.dir === 'asc'
+      ? 'ascending'
+      : 'descending'
+    : 'none';
+  const alignCls =
+    align === 'right'
+      ? 'text-right'
+      : align === 'center'
+      ? 'text-center'
+      : 'text-left';
+  const flexCls =
+    align === 'right'
+      ? 'justify-end w-full'
+      : align === 'center'
+      ? 'justify-center w-full'
+      : 'justify-start';
+
+  return (
+    <th
+      scope="col"
+      aria-sort={ariaSort}
+      title={title}
+      className={`${alignCls} ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={`group inline-flex items-center gap-1 ${flexCls} font-semibold select-none cursor-pointer transition-colors rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+          active
+            ? 'text-blue-700 dark:text-cyan-300'
+            : 'hover:text-blue-700 dark:hover:text-cyan-300'
+        }`}
+      >
+        <span>{label}</span>
+        {active ? (
+          sort.dir === 'asc' ? (
+            <ArrowUp className="h-3 w-3 text-blue-700 dark:text-cyan-400 shrink-0" aria-hidden="true" />
+          ) : (
+            <ArrowDown className="h-3 w-3 text-blue-700 dark:text-cyan-400 shrink-0" aria-hidden="true" />
+          )
+        ) : (
+          <ArrowUpDown
+            className="h-3 w-3 text-slate-400 dark:text-slate-500 opacity-65 group-hover:opacity-100 shrink-0"
+            aria-hidden="true"
+          />
+        )}
+      </button>
+    </th>
+  );
+}
+
+export function MobileSortBar<K extends string>({
+  options,
+  sort,
+  onSelectKey,
+  onToggleDir,
+  ariaLabel = 'Urutkan daftar',
+  className = '',
+}: {
+  options: Array<{ key: K; label: string }>;
+  sort: SortState<K>;
+  onSelectKey: (key: K | null, dir?: SortDirection) => void;
+  onToggleDir: () => void;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div className={`md:hidden flex items-center gap-2 text-xs ${className}`}>
+      <select
+        aria-label={ariaLabel}
+        value={sort.key || ''}
+        onChange={(e) => {
+          const val = e.target.value as K | '';
+          onSelectKey(val ? val : null, 'asc');
+        }}
+        className="exec-touch flex-1 rounded-xl border border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+      >
+        <option value="">Urutan Bawaan</option>
+        {options.map((opt) => (
+          <option key={opt.key} value={opt.key}>
+            Urut: {opt.label}
+          </option>
+        ))}
+      </select>
+      {sort.key && (
+        <button
+          type="button"
+          onClick={onToggleDir}
+          aria-label={`Ubah arah urutan (${sort.dir === 'asc' ? 'naik ke turun' : 'turun ke naik'})`}
+          className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer shrink-0"
+        >
+          {sort.dir === 'asc' ? (
+            <>
+              <ArrowUp className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+              <span>Naik</span>
+            </>
+          ) : (
+            <>
+              <ArrowDown className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+              <span>Turun</span>
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  );
+}

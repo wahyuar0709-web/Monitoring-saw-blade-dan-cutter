@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,13 +18,17 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  MobileSortBar,
   PageHeader,
   SearchInput,
   SegmentedTabs,
+  SortableTh,
 } from '../components/ExecutiveUI';
 import { useApp } from '../context/AppContext';
 import { Modal } from '../components/Modal';
+import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
+import { sortByKey } from '../lib/tableSort';
 import { buildMultiSheetWorkbookBytes, exportRowsToXlsx } from '../lib/excel';
 import { getSheetsAccessToken } from '../lib/firebase';
 import {
@@ -147,6 +151,62 @@ export const AdminPage: React.FC = () => {
   const [corrReason, setCorrReason] = useState('');
   const [savingCorr, setSavingCorr] = useState(false);
   const [loadingSub, setLoadingSub] = useState(false);
+
+  const auditChangesSort = useTableSort<'category' | 'unitId' | 'action' | 'detail'>();
+  const usersSort = useTableSort<'displayName' | 'plant' | 'role' | 'active'>();
+  const auditLogSort = useTableSort<'auditId' | 'actorName' | 'action' | 'target' | 'outcome' | 'summary'>();
+  const corrSort = useTableSort<'oldId' | 'canonicalId' | 'reason' | 'correctedDate' | 'approvedBy'>();
+
+  const sortedUsers = useMemo(() => {
+    return sortByKey(users, usersSort.sort, (u, key) => {
+      switch (key) {
+        case 'displayName':
+          return `${u.displayName} ${u.email}`;
+        case 'plant':
+          return u.plant || 'RDJ-01';
+        case 'role':
+          return ROLE_LABELS[u.role] || u.role;
+        case 'active':
+          return u.active ? 'Aktif' : 'Nonaktif';
+      }
+    });
+  }, [users, usersSort.sort]);
+
+  const sortedAudits = useMemo(() => {
+    return sortByKey(audits, auditLogSort.sort, (a, key) => {
+      switch (key) {
+        case 'auditId':
+          return a.auditId;
+        case 'actorName':
+          return a.actorName;
+        case 'action':
+          return a.action;
+        case 'target':
+          return `${a.targetCollection}/${a.targetId}`;
+        case 'outcome':
+          return a.outcome;
+        case 'summary':
+          return a.summary;
+      }
+    });
+  }, [audits, auditLogSort.sort]);
+
+  const sortedIdCorrections = useMemo(() => {
+    return sortByKey(idCorrections, corrSort.sort, (c, key) => {
+      switch (key) {
+        case 'oldId':
+          return c.oldId;
+        case 'canonicalId':
+          return c.canonicalId;
+        case 'reason':
+          return c.reason;
+        case 'correctedDate':
+          return c.correctedDate || '';
+        case 'approvedBy':
+          return c.approvedBy || '';
+      }
+    });
+  }, [idCorrections, corrSort.sort]);
 
   useEffect(() => {
     setFormSettings(settings);
@@ -907,8 +967,8 @@ export const AdminPage: React.FC = () => {
                 )}
 
                 {sheetsAuditResult && (() => {
-                  const filteredAuditChanges = (sheetsAuditResult.payload.auditChanges || [])
-                    .filter((row) => {
+                  const matchedAuditChanges = (sheetsAuditResult.payload.auditChanges || []).filter(
+                    (row) => {
                       const q = auditSearch.trim().toLowerCase();
                       if (!q) return true;
                       return (
@@ -916,8 +976,13 @@ export const AdminPage: React.FC = () => {
                         row.category.toLowerCase().includes(q) ||
                         row.detail.toLowerCase().includes(q)
                       );
-                    })
-                    .slice(0, 60);
+                    }
+                  );
+                  const filteredAuditChanges = sortByKey(
+                    matchedAuditChanges,
+                    auditChangesSort.sort,
+                    (row, key) => row[key]
+                  ).slice(0, 60);
 
                   return (
                     <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4">
@@ -1088,10 +1153,10 @@ export const AdminPage: React.FC = () => {
                             <table className="w-full text-left text-xs">
                               <thead className="sticky top-0 whitespace-nowrap">
                                 <tr>
-                                  <th className="px-3 py-2">Kategori</th>
-                                  <th className="px-3 py-2">Unit / Kode</th>
-                                  <th className="px-3 py-2">Aksi</th>
-                                  <th className="px-3 py-2">Detail Perbaikan</th>
+                                  <SortableTh label="Kategori" sortKey="category" sort={auditChangesSort.sort} onSort={auditChangesSort.toggleSort} className="px-3 py-2" />
+                                  <SortableTh label="Unit / Kode" sortKey="unitId" sort={auditChangesSort.sort} onSort={auditChangesSort.toggleSort} className="px-3 py-2" />
+                                  <SortableTh label="Aksi" sortKey="action" sort={auditChangesSort.sort} onSort={auditChangesSort.toggleSort} className="px-3 py-2" />
+                                  <SortableTh label="Detail Perbaikan" sortKey="detail" sort={auditChangesSort.sort} onSort={auditChangesSort.toggleSort} className="px-3 py-2" />
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -1600,7 +1665,23 @@ export const AdminPage: React.FC = () => {
 
           {/* Mobile cards */}
           <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
-            {users.map((u) => (
+            {users.length > 1 && (
+              <div className="p-2.5">
+                <MobileSortBar
+                  ariaLabel="Urutkan daftar pengguna"
+                  sort={usersSort.sort}
+                  onSelectKey={usersSort.setSortKey}
+                  onToggleDir={() => usersSort.sort.key && usersSort.toggleSort(usersSort.sort.key)}
+                  options={[
+                    { key: 'displayName', label: 'Nama / Email' },
+                    { key: 'plant', label: 'Area / Plant' },
+                    { key: 'role', label: 'Peran Akses' },
+                    { key: 'active', label: 'Status Aktif' },
+                  ]}
+                />
+              </div>
+            )}
+            {sortedUsers.map((u) => (
               <div key={u.uid} className="p-4 space-y-3 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -1666,15 +1747,15 @@ export const AdminPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5">Nama / Email</th>
-                  <th className="px-4 py-2.5">Area / Plant</th>
-                  <th className="px-4 py-2.5">Peran Akses</th>
-                  <th className="px-4 py-2.5">Aktif</th>
-                  <th className="px-4 py-2.5 text-right">Aksi</th>
+                  <SortableTh label="Nama / Email" sortKey="displayName" sort={usersSort.sort} onSort={usersSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Area / Plant" sortKey="plant" sort={usersSort.sort} onSort={usersSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Peran Akses" sortKey="role" sort={usersSort.sort} onSort={usersSort.toggleSort} className="px-4 py-2.5" />
+                  <SortableTh label="Aktif" sortKey="active" sort={usersSort.sort} onSort={usersSort.toggleSort} className="px-4 py-2.5" />
+                  <th scope="col" className="px-4 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {users.map((u) => (
+                {sortedUsers.map((u) => (
                   <tr key={u.uid}>
                     <td className="px-4 py-2.5">
                       <div className="font-medium text-slate-900 dark:text-slate-100">{u.displayName}</div>
@@ -1785,12 +1866,29 @@ export const AdminPage: React.FC = () => {
 
           {/* Mobile cards */}
           <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
-            {audits.length === 0 ? (
+            {audits.length > 1 && (
+              <div className="p-2.5">
+                <MobileSortBar
+                  ariaLabel="Urutkan riwayat audit"
+                  sort={auditLogSort.sort}
+                  onSelectKey={auditLogSort.setSortKey}
+                  onToggleDir={() => auditLogSort.sort.key && auditLogSort.toggleSort(auditLogSort.sort.key)}
+                  options={[
+                    { key: 'auditId', label: 'ID Audit' },
+                    { key: 'actorName', label: 'Pelaku' },
+                    { key: 'action', label: 'Aksi' },
+                    { key: 'target', label: 'Target' },
+                    { key: 'outcome', label: 'Hasil' },
+                  ]}
+                />
+              </div>
+            )}
+            {sortedAudits.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
                 {loadingSub ? 'Memuat riwayat audit...' : 'Belum ada catatan audit.'}
               </div>
             ) : (
-              audits.map((a) => (
+              sortedAudits.map((a) => (
                 <div key={a.auditId} className="p-4 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -1823,23 +1921,23 @@ export const AdminPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5">ID Audit</th>
-                  <th className="px-3 py-2.5">Pelaku</th>
-                  <th className="px-3 py-2.5">Aksi</th>
-                  <th className="px-3 py-2.5">Target</th>
-                  <th className="px-3 py-2.5">Hasil</th>
-                  <th className="px-3 py-2.5">Ringkasan</th>
+                  <SortableTh label="ID Audit" sortKey="auditId" sort={auditLogSort.sort} onSort={auditLogSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Pelaku" sortKey="actorName" sort={auditLogSort.sort} onSort={auditLogSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Aksi" sortKey="action" sort={auditLogSort.sort} onSort={auditLogSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Target" sortKey="target" sort={auditLogSort.sort} onSort={auditLogSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Hasil" sortKey="outcome" sort={auditLogSort.sort} onSort={auditLogSort.toggleSort} className="px-3 py-2.5" />
+                  <SortableTh label="Ringkasan" sortKey="summary" sort={auditLogSort.sort} onSort={auditLogSort.toggleSort} className="px-3 py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                {audits.length === 0 ? (
+                {sortedAudits.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
                       {loadingSub ? 'Memuat riwayat audit...' : 'Belum ada catatan audit.'}
                     </td>
                   </tr>
                 ) : (
-                  audits.map((a) => (
+                  sortedAudits.map((a) => (
                     <tr key={a.auditId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
                       <td className="px-3 py-2 font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {a.auditId}
@@ -1932,12 +2030,28 @@ export const AdminPage: React.FC = () => {
           <div className="exec-card bg-white dark:bg-[#111B2E] overflow-hidden">
             {/* Mobile cards */}
             <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
-              {idCorrections.length === 0 ? (
+              {idCorrections.length > 1 && (
+                <div className="p-2.5">
+                  <MobileSortBar
+                    ariaLabel="Urutkan koreksi ID Unit"
+                    sort={corrSort.sort}
+                    onSelectKey={corrSort.setSortKey}
+                    onToggleDir={() => corrSort.sort.key && corrSort.toggleSort(corrSort.sort.key)}
+                    options={[
+                      { key: 'oldId', label: 'ID Lama' },
+                      { key: 'canonicalId', label: 'ID Resmi Baru' },
+                      { key: 'correctedDate', label: 'Tanggal' },
+                      { key: 'approvedBy', label: 'Disetujui Oleh' },
+                    ]}
+                  />
+                </div>
+              )}
+              {sortedIdCorrections.length === 0 ? (
                 <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
                   {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi ID Unit.'}
                 </div>
               ) : (
-                idCorrections.map((c) => (
+                sortedIdCorrections.map((c) => (
                   <div key={c.oldId} className="p-4 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 font-mono">
@@ -1964,22 +2078,22 @@ export const AdminPage: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="whitespace-nowrap">
                   <tr>
-                    <th className="px-3 py-2.5">ID Lama</th>
-                    <th className="px-3 py-2.5">ID Resmi Baru</th>
-                    <th className="px-3 py-2.5">Alasan</th>
-                    <th className="px-3 py-2.5">Tanggal</th>
-                    <th className="px-3 py-2.5">Disetujui Oleh</th>
+                    <SortableTh label="ID Lama" sortKey="oldId" sort={corrSort.sort} onSort={corrSort.toggleSort} className="px-3 py-2.5" />
+                    <SortableTh label="ID Resmi Baru" sortKey="canonicalId" sort={corrSort.sort} onSort={corrSort.toggleSort} className="px-3 py-2.5" />
+                    <SortableTh label="Alasan" sortKey="reason" sort={corrSort.sort} onSort={corrSort.toggleSort} className="px-3 py-2.5" />
+                    <SortableTh label="Tanggal" sortKey="correctedDate" sort={corrSort.sort} onSort={corrSort.toggleSort} className="px-3 py-2.5" />
+                    <SortableTh label="Disetujui Oleh" sortKey="approvedBy" sort={corrSort.sort} onSort={corrSort.toggleSort} className="px-3 py-2.5" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
-                  {idCorrections.length === 0 ? (
+                  {sortedIdCorrections.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
                         {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi ID Unit.'}
                       </td>
                     </tr>
                   ) : (
-                    idCorrections.map((c) => (
+                    sortedIdCorrections.map((c) => (
                       <tr key={c.oldId} className="h-9 hover:bg-slate-50 dark:hover:bg-[#16233A]">
                         <td className="px-3 py-2 font-mono text-slate-500 dark:text-slate-400 line-through whitespace-nowrap">{c.oldId}</td>
                         <td className="px-3 py-2 font-mono font-semibold text-blue-700 dark:text-cyan-400 whitespace-nowrap">{c.canonicalId}</td>
