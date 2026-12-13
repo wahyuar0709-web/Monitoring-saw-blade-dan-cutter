@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, RefreshCw, ShieldCheck, Trash2, WifiOff, X } from 'lucide-react';
+import { EmptyState, PageHeader } from '../components/ExecutiveUI';
 import { ToolSpecInline } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { useOnlineStatus } from '../hooks/usePWA';
@@ -109,32 +110,25 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
   if (mode === 'approvals') {
     return (
       <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Antrean Approval Warehouse SPV
-            </h1>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Status fitur:{' '}
-              <strong className={settings.requireSpvApproval ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}>
-                {settings.requireSpvApproval ? 'AKTIF' : 'NONAKTIF (siap diaktifkan di Pengaturan)'}
-              </strong>
-            </p>
-          </div>
-          {canOpenAdmin && (
-            <button
-              type="button"
-              onClick={() => onNavigate('admin')}
-              className="exec-touch inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
-            >
-              <span>Atur Feature Flag</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+        <PageHeader
+          title="Antrean Approval Warehouse SPV"
+          subtitle={`Status fitur: ${settings.requireSpvApproval ? 'Aktif' : 'Nonaktif (dapat diaktifkan kapan saja di Pengaturan)'}`}
+          actions={
+            canOpenAdmin ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin')}
+                className="exec-touch inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Atur Feature Flag</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : undefined
+          }
+        />
 
         {!settings.requireSpvApproval && (
-          <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#111B2E] p-4 flex items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
+          <div className="exec-card p-4 flex items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
             <ShieldCheck className="h-5 w-5 text-blue-700 dark:text-cyan-400 shrink-0" aria-hidden="true" />
             <span>
               Sesuai kesepakatan tahap awal, Approval SPV sedang <strong>nonaktif</strong> (operator bisa
@@ -145,9 +139,11 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
         )}
 
         {approvalRequests.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-            Belum ada pengajuan approval SPV.
-          </div>
+          <EmptyState
+            icon={ShieldCheck}
+            title="Belum ada pengajuan approval SPV"
+            description="Permintaan approval transaksi khusus dari operator akan tampil di sini saat fitur aktif."
+          />
         ) : (
           <div className="space-y-2.5">
             {approvalRequests.map((r) => {
@@ -306,45 +302,37 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Antrean Transaksi Offline (IndexedDB)
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Status fitur:{' '}
-            <strong className={settings.enableOfflineQueue ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}>
-              {settings.enableOfflineQueue ? 'AKTIF' : 'NONAKTIF (siap diaktifkan di Pengaturan)'}
-            </strong>{' '}
-            · Koneksi: <strong>{isOnline ? 'Online' : 'Offline'}</strong>
-          </p>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          {pendingDrafts.length > 0 && (
-            <button
-              type="button"
-              disabled={!isOnline || syncingAll || Boolean(busyId)}
-              onClick={syncAllDrafts}
-              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold disabled:opacity-40 cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
-              {syncingAll ? 'Menyinkronkan...' : `Sync Semua (${pendingDrafts.length})`}
-            </button>
-          )}
-          {canOpenAdmin && (
-            <button
-              type="button"
-              onClick={() => onNavigate('admin')}
-              className="exec-touch inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer"
-            >
-              <span>Atur Feature Flag</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="Antrean Transaksi Offline"
+        subtitle={`Status fitur: ${settings.enableOfflineQueue ? 'Aktif' : 'Nonaktif'} · Koneksi: ${isOnline ? 'Online' : 'Offline'}`}
+        actions={
+          <>
+            {pendingDrafts.length > 0 && (
+              <button
+                type="button"
+                disabled={!isOnline || syncingAll || Boolean(busyId)}
+                onClick={syncAllDrafts}
+                className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
+                {syncingAll ? 'Menyinkronkan...' : `Sync Semua (${pendingDrafts.length})`}
+              </button>
+            )}
+            {canOpenAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin')}
+                className="exec-touch inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Atur Feature Flag</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </>
+        }
+      />
 
-      <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#111B2E] p-4 flex items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
+      <div className="exec-card p-4 flex items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
         <WifiOff className="h-5 w-5 text-blue-700 dark:text-cyan-400 shrink-0" aria-hidden="true" />
         <span>
           Transaksi yang dibuat saat offline disimpan lokal per akun sebagai{' '}
@@ -354,9 +342,11 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
       </div>
 
       {offlineDrafts.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-          Tidak ada draft transaksi di antrean lokal perangkat ini.
-        </div>
+        <EmptyState
+          icon={WifiOff}
+          title="Tidak ada antrean transaksi offline"
+          description="Draft transaksi yang disimpan perangkat ini saat offline akan muncul di sini."
+        />
       ) : (
         <div className="space-y-2.5">
           {offlineDrafts.map((d) => {

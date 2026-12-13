@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Plus, Search, X } from 'lucide-react';
+import { Check, ClipboardList, ExternalLink, Plus } from 'lucide-react';
+import {
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  PaginationBar,
+  SearchInput,
+  SegmentedTabs,
+} from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { ToolSpecInline, ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
@@ -188,123 +196,90 @@ export const RegrindRequestsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Tiket Pengajuan Asah ({pendingCount} menunggu)
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Operator mengajukan alat tumpul dari mesin; Warehouse memverifikasi kandidat Unit_ID lalu mencatat transaksi.
-          </p>
-        </div>
-        {canCreate && (
-          <button
-            type="button"
-            onClick={() => {
-              setMachineId('');
-              setToolCode('');
-              setCondition('Tumpul');
-              setActualUsage('');
-              setNotes('');
-              setPhotoUrl('');
-              setOpenNew(true);
-            }}
-            className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap self-start sm:self-auto"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Buat Tiket Tumpul
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Tiket Pengajuan Asah"
+        subtitle={`${pendingCount} menunggu verifikasi gudang · Operator mengajukan alat tumpul dari mesin, Warehouse memverifikasi kandidat Unit_ID lalu mencatat transaksi.`}
+        actions={
+          canCreate ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMachineId('');
+                setToolCode('');
+                setCondition('Tumpul');
+                setActualUsage('');
+                setNotes('');
+                setPhotoUrl('');
+                setOpenNew(true);
+              }}
+              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Buat Tiket Tumpul
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Filter Tabs & Search Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div
-          role="tablist"
-          aria-label="Filter status tiket"
-          className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1 text-xs shadow-2xs self-start"
-        >
-          {(
-            [
-              { id: 'ALL', label: `Semua (${regrindRequests.length})` },
-              { id: 'BELUM_DICATAT', label: `Menunggu (${statusCounts.pending})` },
-              { id: 'TERCATAT', label: `Tercatat (${statusCounts.recorded})` },
-              { id: 'DIBATALKAN', label: `Ditolak (${statusCounts.rejected})` },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={statusFilter === tab.id}
-              onClick={() => {
-                setStatusFilter(tab.id);
-                setPage(1);
-              }}
-              className={`exec-touch px-3 py-1.5 rounded-lg font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                statusFilter === tab.id
-                  ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-2xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Filter status tiket"
+          value={statusFilter}
+          onChange={(next) => {
+            setStatusFilter(next);
+            setPage(1);
+          }}
+          tabs={[
+            { id: 'ALL', label: 'Semua', count: regrindRequests.length },
+            { id: 'BELUM_DICATAT', label: 'Menunggu', count: statusCounts.pending },
+            { id: 'TERCATAT', label: 'Tercatat', count: statusCounts.recorded },
+            { id: 'DIBATALKAN', label: 'Ditolak', count: statusCounts.rejected },
+          ]}
+        />
 
-        <div className="relative w-full lg:max-w-xs">
-          <Search className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-          <input
-            type="text"
-            aria-label="Cari tiket pengajuan asah"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Cari Ticket_ID, Mesin, Ukuran, Operator..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-10 py-2 text-xs text-slate-900 dark:text-slate-100"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                setPage(1);
-              }}
-              aria-label="Hapus pencarian"
-              className="exec-touch inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          ariaLabel="Cari tiket pengajuan asah"
+          placeholder="Cari Ticket_ID, Mesin, Ukuran, Operator..."
+          className="w-full lg:max-w-xs"
+        />
       </div>
 
       {loadingData && regrindRequests.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-          Memuat daftar tiket asah...
-        </div>
+        <LoadingState label="Memuat daftar tiket asah..." />
       ) : filteredRequests.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-          {regrindRequests.length === 0
-            ? 'Belum ada tiket pengajuan asah sejak cutover.'
-            : 'Tidak ada tiket yang cocok dengan filter atau pencarian.'}
-        </div>
+        <EmptyState
+          icon={ClipboardList}
+          title={
+            regrindRequests.length === 0
+              ? 'Belum ada tiket pengajuan asah'
+              : 'Tidak ada tiket yang cocok'
+          }
+          description={
+            regrindRequests.length === 0
+              ? 'Belum ada tiket pengajuan asah dari operator sejak cutover.'
+              : 'Ubah kata kunci pencarian atau pilih tab status lainnya.'
+          }
+        />
       ) : (
         <>
           {/* Desktop Table */}
-          <div className="hidden md:block exec-card bg-white dark:bg-[#111B2E] overflow-x-auto">
+          <div className="hidden md:block exec-card overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-500 whitespace-nowrap">
+              <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5 font-medium">Ticket_ID</th>
-                  <th className="px-3 py-2.5 font-medium">Tanggal / Operator</th>
-                  <th className="px-3 py-2.5 font-medium">Mesin / Kode</th>
-                  <th className="px-3 py-2.5 font-medium">Kondisi / Pemakaian</th>
-                  <th className="px-3 py-2.5 font-medium">Kandidat Unit_ID</th>
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  {operable && <th className="px-3 py-2.5 font-medium text-right">Aksi</th>}
+                  <th className="px-3 py-2.5">Ticket_ID</th>
+                  <th className="px-3 py-2.5">Tanggal / Operator</th>
+                  <th className="px-3 py-2.5">Mesin / Kode</th>
+                  <th className="px-3 py-2.5">Kondisi / Pemakaian</th>
+                  <th className="px-3 py-2.5">Kandidat Unit_ID</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  {operable && <th className="px-3 py-2.5 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -535,31 +510,13 @@ export const RegrindRequestsPage: React.FC = () => {
       )}
 
       {filteredRequests.length > PAGE_SIZE && (
-        <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-          <span className="font-mono tabular-nums">
-            Halaman {currentPage} / {totalPages} · {filteredRequests.length} tiket
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-2 disabled:opacity-40 cursor-pointer"
-              aria-label="Halaman sebelumnya"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={currentPage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-2 disabled:opacity-40 cursor-pointer"
-              aria-label="Halaman berikutnya"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+        <PaginationBar
+          page={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredRequests.length}
+          itemLabel="tiket"
+          onPageChange={setPage}
+        />
       )}
 
       <Modal

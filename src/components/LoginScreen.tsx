@@ -55,11 +55,11 @@ export const LoginScreen: React.FC = () => {
             <img src={ICON_SRC} alt="BladeTrack" className="h-7 w-7 rounded-md" />
           </div>
           <div className="leading-tight">
-            <div className="font-display text-sm font-extrabold tracking-tight text-white">
-              BLADETRACK
+            <div className="font-display text-sm font-bold tracking-tight text-white">
+              BladeTrack
             </div>
-            <div className="font-display text-xs font-semibold tracking-wide text-cyan-300">
-              TOOL CONTROL TOWER
+            <div className="text-[11px] font-medium text-cyan-300/90">
+              Tool Control Tower
             </div>
           </div>
         </div>

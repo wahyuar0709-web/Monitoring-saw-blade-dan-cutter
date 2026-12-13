@@ -7,12 +7,13 @@ import {
   Camera,
   CameraOff,
   CheckCircle2,
-  ClipboardCheck,
   QrCode,
   Search,
   ShieldCheck,
   WifiOff,
+  X,
 } from 'lucide-react';
+import { PageHeader, SegmentedTabs } from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import {
   StockOpnamePanel,
@@ -549,147 +550,40 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Scan QR & Transaksi Alat
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            {scanMode === 'OPNAME'
-              ? 'Mode Stock Opname: pindai QR beruntun untuk mencocokkan fisik rak gudang dengan status sistem.'
-              : 'Pindai QR Unit_ID atau masukkan kode manual. Hanya aktivitas yang sah untuk status terkini yang ditampilkan.'}
-          </p>
-        </div>
-        <div
-          role="tablist"
-          aria-label="Mode Pemindaian"
-          className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1 shadow-2xs self-start"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={scanMode === 'TRANSACTION'}
-            onClick={() => setScanMode('TRANSACTION')}
-            className={`exec-touch inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
-              scanMode === 'TRANSACTION'
-                ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-2xs'
-                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-            Transaksi Alat
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={scanMode === 'OPNAME'}
-            onClick={() => setScanMode('OPNAME')}
-            className={`exec-touch inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
-              scanMode === 'OPNAME'
-                ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-2xs'
-                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            Stock Opname{opnameEntries.length > 0 ? ` (${opnameEntries.length})` : ''}
-          </button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Scan QR & Transaksi"
+        subtitle={
+          scanMode === 'OPNAME'
+            ? 'Pindai QR beruntun untuk mencocokkan fisik rak dengan status di sistem.'
+            : 'Cari atau pindai Unit_ID untuk mencatat aktivitas resmi alat potong.'
+        }
+        actions={
+          <SegmentedTabs
+            ariaLabel="Mode Pemindaian"
+            value={scanMode}
+            onChange={setScanMode}
+            tabs={[
+              { id: 'TRANSACTION', label: 'Transaksi Alat' },
+              {
+                id: 'OPNAME',
+                label: 'Stock Opname',
+                count: opnameEntries.length > 0 ? opnameEntries.length : undefined,
+              },
+            ]}
+          />
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Scanner + Manual Lookup */}
+        {/* Left: Manual Lookup FIRST + Compact/Expandable Camera */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="exec-card bg-white dark:bg-[#111B2E] p-4">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <span className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Pemindai Kamera QR
-              </span>
-              {cameraActive ? (
-                <button
-                  type="button"
-                  onClick={stopCamera}
-                  className="exec-touch inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-500/20 cursor-pointer"
-                >
-                  <CameraOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  Hentikan
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => startCamera()}
-                  className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3 py-1.5 text-xs font-semibold cursor-pointer"
-                >
-                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  Aktifkan Kamera
-                </button>
-              )}
-            </div>
-
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-md border border-slate-200 dark:border-[#1E2D45] bg-slate-950 flex items-center justify-center">
-              <video
-                ref={videoRef}
-                className={`h-full w-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
-                muted
-                playsInline
-              />
-              {!cameraActive && (
-                <div className="text-center p-6 text-slate-300">
-                  <QrCode className="h-10 w-10 mx-auto mb-2 opacity-75" aria-hidden="true" />
-                  <p className="text-xs font-medium">Kamera belum aktif.</p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Arahkan label QR Unit_ID di pencahayaan cukup atau gunakan input manual di bawah.
-                  </p>
-                </div>
-              )}
-              {cameraActive && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="h-44 w-44 rounded-xl border-2 border-cyan-400/90" />
-                </div>
-              )}
-            </div>
-
-            {devices.length > 1 && cameraActive && (
-              <div className="mt-3">
-                <label
-                  htmlFor="scan-camera-select"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-                >
-                  Pilih Kamera
-                </label>
-                <select
-                  id="scan-camera-select"
-                  value={selectedDeviceId}
-                  onChange={(e) => {
-                    setSelectedDeviceId(e.target.value);
-                    startCamera(e.target.value);
-                  }}
-                  className="w-full rounded-md border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
-                >
-                  {devices.map((d, idx) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || `Kamera ${idx + 1}`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {cameraError && (
-              <p role="alert" className="mt-3 flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{cameraError}</span>
-              </p>
-            )}
-          </div>
-
-          {/* Manual Fallback */}
-          <div className="exec-card bg-white dark:bg-[#111B2E] p-4">
+          <div className="exec-card p-4 space-y-2.5">
             <label
               htmlFor="scan-manual-input"
-              className="block font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2"
+              className="block font-display text-sm font-bold text-slate-900 dark:text-white"
             >
-              Cari Manual Unit_ID / Ukuran / Ident Nr
+              Cari Unit_ID / Ukuran / Ident Nr
             </label>
             <form
               onSubmit={(e) => {
@@ -702,30 +596,45 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               }}
               className="flex gap-2"
             >
-              <input
-                id="scan-manual-input"
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder={
-                  scanMode === 'OPNAME'
-                    ? 'Scan barcode / ketik Unit_ID lalu Enter...'
-                    : 'Contoh: 300x3.2 atau AKE-SB-01-001'
-                }
-                className="flex-1 rounded-md border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-3 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-              />
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  className="h-4 w-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="scan-manual-input"
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder={
+                    scanMode === 'OPNAME'
+                      ? 'Scan barcode / ketik Unit_ID lalu Enter...'
+                      : 'Contoh: 300x3.2 atau AKE-SB-01-001'
+                  }
+                  className="w-full rounded-xl border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] pl-9 pr-8 py-2 font-mono text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-h-10"
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchInput('')}
+                    aria-label="Hapus pencarian unit"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
               <button
                 type="submit"
                 disabled={searching}
-                className="exec-touch inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-[#1E2D45] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
+                className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-4 py-2 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
               >
-                <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                {scanMode === 'OPNAME' ? 'Catat' : 'Cari'}
+                <span>{scanMode === 'OPNAME' ? 'Catat' : searching ? 'Mencari...' : 'Cari'}</span>
               </button>
             </form>
 
             {suggestions.length > 0 && (
-              <div className="mt-2 divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220]">
+              <div className="divide-y divide-slate-200 dark:divide-[var(--surface-border)] rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-50/90 dark:bg-[#0B1220] overflow-hidden">
                 {suggestions.map((s) => {
                   const tt = toolTypeMap[s.toolCode];
                   return (
@@ -747,7 +656,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                         </div>
                         <ToolSpecInline toolType={tt} fallbackCode={s.toolCode} className="mt-0.5" />
                       </div>
-                      <span className={`font-mono text-xs shrink-0 ${STATUS_META[s.currentStatus].textClass}`}>
+                      <span className={`font-mono text-xs font-semibold shrink-0 ${STATUS_META[s.currentStatus].textClass}`}>
                         {s.currentStatus}
                       </span>
                     </button>
@@ -757,7 +666,93 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             )}
 
             {lookupError && (
-              <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">{lookupError}</p>
+              <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+                {lookupError}
+              </p>
+            )}
+          </div>
+
+          <div className="exec-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                    Kamera QR
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                    {cameraActive ? 'Arahkan kamera ke label QR Unit_ID' : 'Aktifkan untuk pindai langsung'}
+                  </p>
+                </div>
+              </div>
+              {cameraActive ? (
+                <button
+                  type="button"
+                  onClick={stopCamera}
+                  className="exec-touch inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-500/20 cursor-pointer shrink-0"
+                >
+                  <CameraOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Matikan</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startCamera()}
+                  className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  <Camera className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+                  <span>Buka Kamera</span>
+                </button>
+              )}
+            </div>
+
+            {cameraActive && (
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-950 flex items-center justify-center">
+                <video
+                  ref={videoRef}
+                  className="h-full w-full object-cover"
+                  muted
+                  playsInline
+                />
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <div className="h-44 w-44 rounded-xl border-2 border-cyan-400/90" />
+                </div>
+              </div>
+            )}
+
+            {devices.length > 1 && cameraActive && (
+              <div>
+                <label
+                  htmlFor="scan-camera-select"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Pilih Kamera
+                </label>
+                <select
+                  id="scan-camera-select"
+                  value={selectedDeviceId}
+                  onChange={(e) => {
+                    setSelectedDeviceId(e.target.value);
+                    startCamera(e.target.value);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[#0B1220] px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+                >
+                  {devices.map((d, idx) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || `Kamera ${idx + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {cameraError && (
+              <p role="alert" className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{cameraError}</span>
+              </p>
             )}
           </div>
         </div>

@@ -73,14 +73,14 @@ type PageId =
 
 const PAGE_LABELS: Record<PageId, string> = {
   dashboard: 'Overview',
-  scan: 'Scan QR & Transaksi',
+  scan: 'Scan QR',
   units: 'Tool Unit',
-  stock: 'Stock Status',
-  movements: 'Movement Log',
+  stock: 'Stok Alat',
+  movements: 'Log Aktivitas',
   requests: 'Tiket Asah',
   orders: 'Kontrol Asah',
-  machines: 'Monitoring Mesin',
-  vendors: 'Performa Vendor',
+  machines: 'Mesin & Vendor',
+  vendors: 'Mesin & Vendor',
   problems: 'Problem & Action',
   master: 'Master Data',
   approvals: 'Approval SPV',
@@ -254,7 +254,7 @@ const Shell: React.FC = () => {
   if (showApprovalsNav) {
     systemItems.push({
       id: 'approvals',
-      label: settings.requireSpvApproval ? 'Approval SPV' : 'Approval SPV (Off)',
+      label: 'Approval SPV',
       icon: ShieldCheck,
       count: pendingApprovals,
     });
@@ -262,7 +262,7 @@ const Shell: React.FC = () => {
   if (showOfflineNav) {
     systemItems.push({
       id: 'offline-queue',
-      label: settings.enableOfflineQueue ? 'Antrean Offline' : 'Antrean Offline (Off)',
+      label: 'Antrean Offline',
       icon: WifiOff,
       count: pendingOffline,
     });
@@ -277,9 +277,9 @@ const Shell: React.FC = () => {
       items: [
         { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
         { id: 'scan', label: 'Scan QR', icon: QrCode },
-        { id: 'units', label: 'Tool Unit', icon: Wrench },
-        { id: 'stock', label: 'Stock Status', icon: Boxes },
-        { id: 'movements', label: 'Movement Log', icon: History },
+        { id: 'units', label: 'Tool Unit', icon: Wrench, count: agingCount > 0 ? agingCount : undefined },
+        { id: 'stock', label: 'Stok Alat', icon: Boxes },
+        { id: 'movements', label: 'Log Aktivitas', icon: History },
       ],
     },
     {
@@ -310,11 +310,11 @@ const Shell: React.FC = () => {
             <img src={ICON_SRC} alt="BladeTrack" className="h-7 w-7 rounded-md" />
           </div>
           <div className="min-w-0 leading-tight">
-            <div className="font-display text-[15px] font-extrabold tracking-tight text-white truncate">
-              BLADETRACK
+            <div className="font-display text-[15px] font-bold tracking-tight text-white truncate">
+              BladeTrack
             </div>
-            <div className="font-display text-xs font-semibold tracking-wide text-cyan-300 truncate">
-              TOOL CONTROL TOWER
+            <div className="text-[11px] font-medium text-cyan-300/90 truncate">
+              Tool Control Tower
             </div>
           </div>
         </button>
@@ -329,13 +329,13 @@ const Shell: React.FC = () => {
       </div>
 
       {/* Navigation Links */}
-      <nav aria-label="Navigasi utama" className="flex-1 overflow-y-auto px-3.5 py-3 space-y-4">
+      <nav aria-label="Navigasi utama" className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-5">
         {navGroups.map((g) => (
           <div key={g.title}>
-            <div className="px-3 mb-1.5 text-xs font-semibold tracking-wide text-slate-400">
+            <div className="px-3 mb-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
               {g.title}
             </div>
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {g.items.map((item) => {
                 const Icon = item.icon;
                 const active = page === item.id || (item.id === 'machines' && page === 'vendors');
@@ -345,7 +345,7 @@ const Shell: React.FC = () => {
                     type="button"
                     aria-current={active ? 'page' : undefined}
                     onClick={() => navigate(item.id)}
-                    className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
                       active
                         ? 'exec-nav-active text-white font-semibold'
                         : 'text-slate-200 hover:text-white hover:bg-white/10'
@@ -361,8 +361,9 @@ const Shell: React.FC = () => {
                     {item.count ? (
                       <span
                         className={`font-mono text-xs font-semibold tabular-nums ${
-                          active ? 'text-white' : 'text-cyan-300'
+                          active ? 'text-white' : item.id === 'units' ? 'text-amber-300' : 'text-cyan-300'
                         }`}
+                        title={item.id === 'units' ? `${item.count} unit melewati batas aging` : undefined}
                       >
                         {item.count}
                       </span>
@@ -375,49 +376,22 @@ const Shell: React.FC = () => {
         ))}
       </nav>
 
-      {/* Bottom Quick Status & Scan QR Card */}
-      <div className="px-3.5 pb-3 pt-1 shrink-0 space-y-3">
-        <div className="rounded-xl border border-white/12 bg-slate-900/80 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-white">Status Cepat</span>
-            {agingCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => navigate('units', undefined, 'ALL', 'AGING')}
-                className="font-mono font-semibold tabular-nums text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
-                title="Lihat daftar unit aging"
-              >
-                {agingCount} aging
-              </button>
-            ) : openProblems > 0 ? (
-              <button
-                type="button"
-                onClick={() => navigate('problems')}
-                className="font-mono font-semibold tabular-nums text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
-                title="Lihat daftar Problem & Action"
-              >
-                {openProblems} problem
-              </button>
-            ) : (
-              <span className="font-mono font-semibold tabular-nums text-emerald-300">Aman</span>
-            )}
-          </div>
-          <p className="text-xs leading-snug text-slate-300">
-            {agingCount > 0
-              ? `${agingCount} unit melewati batas aging asah/vendor.`
-              : `${toolUnits.length} unit aktif di Plant ${profile.plant || 'RDJ-01'}.`}
-          </p>
+      {/* Compact User Footer + Aging Alert + Theme Toggle + Logout */}
+      <div className="px-3.5 pb-3.5 pt-2 shrink-0 space-y-2.5">
+        {agingCount > 0 && (
           <button
             type="button"
-            onClick={() => navigate('scan')}
-            className="w-full exec-btn-primary rounded-xl py-2.5 px-3 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => navigate('units', undefined, 'ALL', 'AGING')}
+            className="w-full flex items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
           >
-            <QrCode className="h-4 w-4" aria-hidden="true" />
-            <span>Scan QR Sekarang</span>
+            <span className="flex items-center gap-2 truncate font-medium">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className="truncate">Unit melewati aging</span>
+            </span>
+            <span className="font-mono font-bold tabular-nums shrink-0">{agingCount}</span>
           </button>
-        </div>
+        )}
 
-        {/* User Footer + Theme Toggle + Logout */}
         <div className="border-t border-white/12 pt-2.5 space-y-2">
           <div className="px-1.5 flex items-center justify-between gap-2">
             <div className="min-w-0">

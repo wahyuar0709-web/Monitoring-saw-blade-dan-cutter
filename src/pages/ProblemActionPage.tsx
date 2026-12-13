@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react';
+import { AlertCircle, Download, Plus } from 'lucide-react';
+import {
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  PaginationBar,
+  SearchInput,
+  SegmentedTabs,
+} from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { ToolSpecInline, ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
@@ -131,114 +139,97 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
     }
   };
 
+  const activeCount = useMemo(
+    () => problemActions.filter((p) => p.status !== 'CLOSED').length,
+    [problemActions]
+  );
+  const closedCount = useMemo(
+    () => problemActions.filter((p) => p.status === 'CLOSED').length,
+    [problemActions]
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Problem & Action ({rows.length})
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Pelacakan kasus karat, mismatch spesifikasi, discrepancy vendor, aging, dan investigasi unit hilang.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={rows.length === 0}
-            onClick={async () => {
-              const data = rows.map((p) => {
-                const matched = p.unitId ? toolUnits.find((u) => u.unitId === p.unitId) : undefined;
-                return {
-                  Issue_ID: p.issueId,
-                  Kategori: p.category,
-                  Status: p.status,
-                  Unit_ID: p.unitId || '',
-                  Kode_Alat: matched?.toolCode || '',
-                  Spesifikasi: matched ? toolTypeMap[matched.toolCode]?.specification || '' : '',
-                  Order_ID: p.orderId || '',
-                  Deskripsi: p.description,
-                  Akar_Masalah: p.rootCause || '',
-                  Rencana_Tindakan: p.actionPlan || '',
-                  Resolusi: p.resolution || '',
-                  PIC: p.pic,
-                  Target_Selesai: p.dueDate || '',
-                };
-              });
-              try {
-                await exportRowsToXlsx(data, 'Problem & Action', `Problem_Action_${todayISO()}.xlsx`);
-              } catch (err) {
-                notify(formatUserError(err, 'Gagal mengekspor Excel.'), 'error');
-              }
-            }}
-            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            XLSX
-          </button>
-          {operable && (
+      <PageHeader
+        title="Problem & Action"
+        subtitle={`${rows.length} catatan · Pelacakan kasus karat, mismatch spesifikasi, discrepancy vendor, aging, dan investigasi unit hilang.`}
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => {
-                setPic(profile?.displayName || '');
-                setOpenNew(true);
+              disabled={rows.length === 0}
+              onClick={async () => {
+                const data = rows.map((p) => {
+                  const matched = p.unitId ? toolUnits.find((u) => u.unitId === p.unitId) : undefined;
+                  return {
+                    Issue_ID: p.issueId,
+                    Kategori: p.category,
+                    Status: p.status,
+                    Unit_ID: p.unitId || '',
+                    Kode_Alat: matched?.toolCode || '',
+                    Spesifikasi: matched ? toolTypeMap[matched.toolCode]?.specification || '' : '',
+                    Order_ID: p.orderId || '',
+                    Deskripsi: p.description,
+                    Akar_Masalah: p.rootCause || '',
+                    Rencana_Tindakan: p.actionPlan || '',
+                    Resolusi: p.resolution || '',
+                    PIC: p.pic,
+                    Target_Selesai: p.dueDate || '',
+                  };
+                });
+                try {
+                  await exportRowsToXlsx(data, 'Problem & Action', `Problem_Action_${todayISO()}.xlsx`);
+                } catch (err) {
+                  notify(formatUserError(err, 'Gagal mengekspor Excel.'), 'error');
+                }
               }}
-              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Catat Masalah
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              XLSX
             </button>
-          )}
-        </div>
-      </div>
+            {operable && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPic(profile?.displayName || '');
+                  setOpenNew(true);
+                }}
+                className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Catat Masalah
+              </button>
+            )}
+          </>
+        }
+      />
 
       <div className="flex flex-col md:flex-row gap-2.5 md:items-center">
-        <div
-          role="tablist"
-          aria-label="Filter status masalah"
-          className="inline-flex rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-100 dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start"
-        >
-          {(
-            [
-              { id: 'ACTIVE', label: 'Terbuka / Proses' },
-              { id: 'CLOSED', label: 'Selesai' },
-              { id: 'ALL', label: 'Semua' },
-            ] as const
-          ).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              role="tab"
-              aria-selected={statusFilter === s.id}
-              onClick={() => setStatusFilter(s.id)}
-              className={`exec-touch px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer ${
-                statusFilter === s.id
-                  ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          ariaLabel="Filter status masalah"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          tabs={[
+            { id: 'ACTIVE', label: 'Terbuka', count: activeCount },
+            { id: 'CLOSED', label: 'Selesai', count: closedCount },
+            { id: 'ALL', label: 'Semua', count: problemActions.length },
+          ]}
+        />
 
-        <div className="relative flex-1">
-          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-          <input
-            type="text"
-            aria-label="Cari Issue_ID, Unit_ID, Ukuran/Spesifikasi, Order_ID, atau PIC"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari Issue_ID, Unit_ID, Ukuran/Spesifikasi, Order_ID, PIC..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100"
-          />
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          ariaLabel="Cari Issue_ID, Unit_ID, Ukuran/Spesifikasi, Order_ID, atau PIC"
+          placeholder="Cari Issue_ID, Unit_ID, Ukuran, Order_ID, PIC..."
+          className="flex-1"
+        />
 
         <select
           aria-label="Filter kategori masalah"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value as 'ALL' | IssueCategory)}
-          className="exec-touch rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+          className="exec-touch rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 min-h-10 shrink-0"
         >
           <option value="ALL">Semua Kategori</option>
           <option value="HILANG">HILANG</option>
@@ -251,13 +242,13 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
       </div>
 
       {loadingData && problemActions.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-          Memuat catatan Problem & Action...
-        </div>
+        <LoadingState label="Memuat catatan Problem & Action..." />
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-          Tidak ada catatan Problem & Action pada filter ini.
-        </div>
+        <EmptyState
+          icon={AlertCircle}
+          title="Tidak ada catatan masalah"
+          description="Belum ada catatan Problem & Action yang sesuai dengan filter saat ini."
+        />
       ) : (
         <div className="space-y-2.5">
           {rows
@@ -344,31 +335,13 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
         const currentPage = Math.min(page, totalPages);
         return (
-          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-            <span className="font-mono">
-              Halaman {currentPage} / {totalPages} · {rows.length} catatan
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
-                aria-label="Halaman sebelumnya"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                disabled={currentPage >= totalPages}
-                onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-                className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
-                aria-label="Halaman berikutnya"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+          <PaginationBar
+            page={currentPage}
+            totalPages={totalPages}
+            totalItems={rows.length}
+            itemLabel="catatan"
+            onPageChange={setPage}
+          />
         );
       })()}
 

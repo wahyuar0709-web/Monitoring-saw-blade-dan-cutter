@@ -2,19 +2,26 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
   Download,
   FileText,
   GitBranch,
   PackageCheck,
   Pencil,
   Plus,
-  Search,
   Send,
   Trash2,
-  X,
 } from 'lucide-react';
+import {
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  PaginationBar,
+  SearchInput,
+  SegmentedTabs,
+} from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { PurchaseRequisitionModal } from '../components/PurchaseRequisitionModal';
@@ -22,7 +29,7 @@ import { ToolSpecInline } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
-import { matchesToolSearch } from '../lib/toolDetails';
+import { getToolDetailFields, matchesToolSearch } from '../lib/toolDetails';
 import {
   classifyOrderSopStage,
   isOrderNonBc,
@@ -193,6 +200,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
 
   // Delete empty DRAFT confirmation modal
   const [deleteDraftTarget, setDeleteDraftTarget] = useState<RegrindOrder | null>(null);
+  const [expandedOrderUnits, setExpandedOrderUnits] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let active = true;
@@ -214,7 +222,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({
   }, [journeyOrder, journeyLogsLoaded]);
 
   const waitingUnits = useMemo(
-    () => toolUnits.filter((u) => u.currentStatus === 'MENUNGGU ASAH'),
+    () =>
+      toolUnits
+        .filter((u) => u.currentStatus === 'MENUNGGU ASAH')
+        .sort((a, b) =>
+          a.unitId.localeCompare(b.unitId, 'id', { numeric: true, sensitivity: 'base' })
+        ),
     [toolUnits]
   );
 
@@ -582,196 +595,159 @@ export const RegrindOrdersPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Kontrol Asah / Regrind Orders ({filteredOrders.length.toLocaleString('id-ID')})
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            {waitingUnits.length} unit MENUNGGU ASAH siap dikirim · Mendukung penerimaan parsial per Unit_ID &amp; tombol Edit untuk ubah dokumen PR/PO/BC/SJ, biaya, atau rencana unit.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPrModal({ open: true, order: null })}
-            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium hover:border-blue-500 cursor-pointer whitespace-nowrap"
-            title="Buat & cetak Purchase Requisition (RDI-A-CG-01) pengajuan asah"
-          >
-            <FileText className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
-            PR Asah
-          </button>
-          <button
-            type="button"
-            onClick={exportXlsx}
-            disabled={filteredOrders.length === 0}
-            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            XLSX
-          </button>
-          {operable && (
+      <PageHeader
+        title="Kontrol Asah"
+        subtitle={`${filteredOrders.length.toLocaleString('id-ID')} order · ${waitingUnits.length} unit menunggu asah siap dikirim`}
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => {
-                setVendorId(activeVendors[0]?.vendorId || '');
-                setTglPr(todayISO());
-                setNoPo('');
-                setTglPo('');
-                setTglAjukanBc('');
-                setBcType('Non-BC');
-                setNoBc('');
-                setTglBc('');
-                setTglJadwalPickup('');
-                setNoSj('');
-                setTotalCost('0');
-                setNotes('');
-                setCreatePlannedIds([]);
-                setCreatePlanSearch('');
-                setCreateOpen(true);
-              }}
-              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              onClick={() => setPrModal({ open: true, order: null })}
+              className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
+              title="Buat & cetak Purchase Requisition (RDI-A-CG-01) pengajuan asah"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Buat Order Asah
+              <FileText className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+              PR Asah
             </button>
-          )}
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={exportXlsx}
+              disabled={filteredOrders.length === 0}
+              className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              XLSX
+            </button>
+            {operable && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVendorId(activeVendors[0]?.vendorId || '');
+                  setTglPr(todayISO());
+                  setNoPo('');
+                  setTglPo('');
+                  setTglAjukanBc('');
+                  setBcType('Non-BC');
+                  setNoBc('');
+                  setTglBc('');
+                  setTglJadwalPickup('');
+                  setNoSj('');
+                  setTotalCost('0');
+                  setNotes('');
+                  setCreatePlannedIds([]);
+                  setCreatePlanSearch('');
+                  setCreateOpen(true);
+                }}
+                className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Buat Order Asah
+              </button>
+            )}
+          </>
+        }
+      />
 
-      {/* Tabs + Search */}
-      <div className="flex flex-col xl:flex-row gap-2.5 xl:items-center">
-        <div
-          role="tablist"
-          aria-label="Filter status order"
-          className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-1 shadow-2xs shrink-0 self-start"
-        >
-          {(
-            [
+      {/* Filter Bar */}
+      <div className="space-y-2.5">
+        <div className="flex flex-col xl:flex-row gap-2.5 xl:items-center">
+          <SegmentedTabs
+            ariaLabel="Filter status order"
+            value={statusFilter}
+            onChange={(next) => {
+              setStatusFilter(next);
+              if (next === 'SELESAI') setStageFilter('ALL');
+              setPage(1);
+            }}
+            tabs={[
               { id: 'ALL', label: 'Semua' },
               { id: 'OPEN', label: 'Aktif / Parsial' },
-              { id: 'COMPLIANCE', label: `Parsial / Tanpa BC (${complianceCount})` },
+              { id: 'COMPLIANCE', label: 'Tanpa BC / Parsial', count: complianceCount },
               { id: 'SELESAI', label: 'Selesai' },
-            ] as const
-          ).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              role="tab"
-              aria-selected={statusFilter === s.id}
-              onClick={() => {
-                setStatusFilter(s.id);
-                if (s.id === 'SELESAI') setStageFilter('ALL');
-                setPage(1);
-              }}
-              className={`exec-touch px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer whitespace-nowrap transition-colors ${
-                statusFilter === s.id
-                  ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-2xs'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+            ]}
+          />
 
-        <select
-          aria-label="Filter tahap SOP"
-          value={stageFilter}
-          onChange={(e) => {
-            const next = e.target.value as 'ALL' | OrderSopStage;
-            setStageFilter(next);
-            if (next !== 'ALL' && next !== 'RETURNED_PT' && statusFilter === 'SELESAI') {
-              setStatusFilter('OPEN');
-            }
-            setPage(1);
-          }}
-          className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 shrink-0"
-        >
-          <option value="ALL">Semua Tahap SOP</option>
-          <option value="PR_TO_PO">Tahap 2 · PR → PO Purchasing</option>
-          <option value="EXIM_BC">Tahap 3 · EXIM / Bea Cukai</option>
-          <option value="READY_PICKUP">Tahap 4 · Jadwal & Pickup</option>
-          <option value="AT_VENDOR">Tahap 5 · Proses Asah Vendor</option>
-          <option value="RETURNED_PT">Tahap 6 · Kembali ke PT</option>
-        </select>
+          <select
+            aria-label="Filter tahap SOP"
+            value={stageFilter}
+            onChange={(e) => {
+              const next = e.target.value as 'ALL' | OrderSopStage;
+              setStageFilter(next);
+              if (next !== 'ALL' && next !== 'RETURNED_PT' && statusFilter === 'SELESAI') {
+                setStatusFilter('OPEN');
+              }
+              setPage(1);
+            }}
+            className="exec-touch rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 min-h-10 shrink-0"
+          >
+            <option value="ALL">Semua Tahap</option>
+            <option value="PR_TO_PO">02 · PR → PO</option>
+            <option value="EXIM_BC">03 · EXIM / Bea Cukai</option>
+            <option value="READY_PICKUP">04 · Siap Pickup</option>
+            <option value="AT_VENDOR">05 · Proses Vendor</option>
+            <option value="RETURNED_PT">06 · Kembali ke PT</option>
+          </select>
 
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-          <input
-            type="text"
-            aria-label="Cari order pengasahan"
+          <SearchInput
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
+            onChange={(val) => {
+              setSearch(val);
               setPage(1);
             }}
+            ariaLabel="Cari order pengasahan"
             placeholder="Cari Order_ID, No. BC, No. SJ, Vendor, Unit_ID, atau Ukuran..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-10 py-2 text-xs text-slate-900 dark:text-slate-100"
+            className="flex-1 min-w-[200px]"
           />
-          {search && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                setPage(1);
-              }}
-              aria-label="Bersihkan pencarian"
-              className="exec-touch inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <input
-            type="date"
-            aria-label="Tanggal order dari"
-            title="Filter berdasarkan Tgl Kirim (atau Tgl PR untuk draft)"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2.5 py-2 font-mono text-xs"
-          />
-          <span className="text-slate-600 dark:text-slate-400">–</span>
-          <input
-            type="date"
-            aria-label="Tanggal order sampai"
-            title="Filter berdasarkan Tgl Kirim (atau Tgl PR untuk draft)"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2.5 py-2 font-mono text-xs"
-          />
-          {(dateFrom || dateTo) && (
-            <button
-              type="button"
-              onClick={() => {
-                setDateFrom('');
-                setDateTo('');
+          <div className="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+            <input
+              type="date"
+              aria-label="Tanggal order dari"
+              title="Filter berdasarkan Tgl Kirim (atau Tgl PR untuk draft)"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
                 setPage(1);
               }}
-              className="exec-touch exec-btn-secondary rounded-lg px-2.5 py-2 text-xs cursor-pointer"
-            >
-              Reset
-            </button>
-          )}
+              className="rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-2.5 py-2 font-mono text-xs min-h-10"
+            />
+            <span className="text-slate-500 dark:text-slate-400">–</span>
+            <input
+              type="date"
+              aria-label="Tanggal order sampai"
+              title="Filter berdasarkan Tgl Kirim (atau Tgl PR untuk draft)"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-2.5 py-2 font-mono text-xs min-h-10"
+            />
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                  setPage(1);
+                }}
+                className="exec-touch exec-btn-secondary rounded-xl px-3 py-2 text-xs cursor-pointer whitespace-nowrap"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {loadingData && regrindOrders.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-          Memuat daftar Kontrol Asah...
-        </div>
+        <LoadingState label="Memuat daftar Kontrol Asah..." />
       ) : filteredOrders.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#1E2D45] p-10 text-center text-xs text-slate-600 dark:text-slate-400">
-          Tidak ada Regrind Order yang cocok dengan filter.
-        </div>
+        <EmptyState
+          icon={ClipboardList}
+          title="Tidak ada Regrind Order yang cocok"
+          description="Ubah filter status, tahap, rentang tanggal, atau kata kunci pencarian."
+        />
       ) : (
         <div className="space-y-3">
           {pageOrders.map((o) => {
@@ -794,105 +770,282 @@ export const RegrindOrdersPage: React.FC<Props> = ({
               !sop.isNonBc &&
               !String(o.noBc || '').trim();
 
+            const sentUnits = o.unitIdsSent || [];
+            const activeUnitList = sentUnits.length > 0 ? sentUnits : plannedList;
+            const isSentList = sentUnits.length > 0;
+            const sortedUnitList = [...activeUnitList].sort((a, b) =>
+              a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' })
+            );
+            const receivedSet = new Set(o.unitIdsReceived || []);
+            const receivedCount = isSentList
+              ? sortedUnitList.filter((uid) => receivedSet.has(uid)).length
+              : 0;
+            const unitsExpanded = Boolean(expandedOrderUnits[o.orderId]);
+
             return (
-              <div
-                key={o.orderId}
-                className="exec-card bg-white dark:bg-[#111B2E] p-4"
-              >
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {o.orderId}
-                      </span>
-                      <span className="text-xs text-slate-500">·</span>
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        {o.vendorId} — {o.vendorName}
-                      </span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">·</span>
-                      <span
-                        className={`font-mono text-xs font-semibold ${
-                          o.status === 'SELESAI'
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : o.status === 'DISCREPANCY'
-                            ? 'text-red-700 dark:text-red-400'
-                            : o.status === 'PARSIAL'
-                            ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-blue-700 dark:text-cyan-400'
-                        }`}
-                      >
-                        {o.status}
-                      </span>
-                      {o.status !== 'SELESAI' && (
+              <div key={o.orderId} className="exec-card p-4 space-y-3">
+                {/* Order Card Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {o.orderId}
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                      {o.vendorId} — {o.vendorName}
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span
+                      className={`font-mono text-xs font-semibold ${
+                        o.status === 'SELESAI'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : o.status === 'DISCREPANCY'
+                          ? 'text-red-700 dark:text-red-400'
+                          : o.status === 'PARSIAL'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-blue-700 dark:text-cyan-400'
+                      }`}
+                    >
+                      {o.status}
+                    </span>
+                    {o.status !== 'SELESAI' && (
+                      <>
+                        <span className="text-slate-400">·</span>
                         <span
-                          className={`font-mono text-xs font-semibold px-2 py-0.5 rounded border ${
+                          className={`font-mono text-xs font-medium ${
                             stageOverdue
-                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400'
-                              : 'border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] text-slate-700 dark:text-slate-300'
+                              ? 'text-rose-700 dark:text-rose-400 font-semibold'
+                              : 'text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           {sop.stageLabel}
-                          {stageAge !== null ? ` · ${stageAge} hari` : ''}
+                          {stageAge !== null ? ` (${stageAge} hari)` : ''}
                         </span>
-                      )}
-                      {missingBc && (
-                        <span className="font-mono text-xs font-semibold text-amber-800 dark:text-amber-400">
-                          · Belum ada No. BC
+                      </>
+                    )}
+                    {missingBc && (
+                      <>
+                        <span className="text-slate-400">·</span>
+                        <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-400">
+                          Belum ada No. BC
                         </span>
-                      )}
-                    </div>
-                    <div className="mt-1 font-mono text-xs text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
-                      <span>PR: {o.tglPr || '—'}</span>
-                      {(o.noPo || o.tglPo) && (
-                        <span>
-                          PO: {o.noPo || '—'}
-                          {o.tglPo ? ` (${o.tglPo})` : ''}
-                        </span>
-                      )}
-                      <span>
-                        {o.bcType || 'Non-BC'}
-                        {o.noBc ? ` ${o.noBc}` : ''}
-                        {o.tglBc ? ` (${o.tglBc})` : o.tglAjukanBc ? ` (Ajukan ${o.tglAjukanBc})` : ''}
-                      </span>
-                      {o.tglJadwalPickup && <span>Pickup: {o.tglJadwalPickup}</span>}
-                      {o.noSj && <span>SJ: {o.noSj}</span>}
-                      <span>Kirim: {o.tglKirim || '—'}</span>
-                      {o.tglVendorSelesai && <span>Vendor Selesai: {o.tglVendorSelesai}</span>}
-                      <span>Terima: {o.tglTerima || '—'}</span>
-                      <span className={overdue ? 'text-red-700 dark:text-red-400 font-semibold' : ''}>
-                        LT: {lt !== null ? `${lt} hari` : '—'} (SLA {sla} hari)
-                      </span>
-                      {o.totalCost > 0 && (
-                        <span>Rp {o.totalCost.toLocaleString('id-ID')}</span>
-                      )}
-                    </div>
+                      </>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <div className="font-mono text-xs tabular-nums text-slate-800 dark:text-slate-200 mr-1">
+                  <div className="flex items-center gap-3 font-mono text-xs tabular-nums shrink-0">
+                    <span className="text-slate-800 dark:text-slate-200">
                       {o.qtySent > 0 ? (
                         <>
-                          Terima <strong>{o.qtyReceived}</strong> / {o.qtySent}
+                          Terima <strong>{o.qtyReceived}</strong>/{o.qtySent} unit
                         </>
                       ) : (
                         <>
                           Rencana <strong>{plannedList.length}</strong> unit
                         </>
                       )}
+                    </span>
+                    <span className="text-slate-400">·</span>
+                    <span
+                      className={
+                        overdue
+                          ? 'text-red-700 dark:text-red-400 font-semibold'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }
+                    >
+                      LT {lt !== null ? `${lt}h` : '—'} (SLA {sla}h)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Structured 4-Column Milestone Grid */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-2 border-t border-slate-100 dark:border-[#1E2D45] pt-2.5 text-xs">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      PR &amp; PO Purchasing
                     </div>
+                    <div className="font-mono text-slate-800 dark:text-slate-200 mt-0.5 truncate">
+                      PR {o.tglPr || '—'}
+                      {o.noPo || o.tglPo
+                        ? ` · PO ${o.noPo || '—'}${o.tglPo ? ` (${o.tglPo})` : ''}`
+                        : ''}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Dokumen Bea Cukai
+                    </div>
+                    <div className="font-mono text-slate-800 dark:text-slate-200 mt-0.5 truncate">
+                      {o.bcType || 'Non-BC'}
+                      {o.noBc ? ` ${o.noBc}` : ''}
+                      {o.tglBc
+                        ? ` (${o.tglBc})`
+                        : o.tglAjukanBc
+                        ? ` (Ajukan ${o.tglAjukanBc})`
+                        : ''}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Pickup, SJ &amp; Kirim
+                    </div>
+                    <div className="font-mono text-slate-800 dark:text-slate-200 mt-0.5 truncate">
+                      {o.tglKirim ? `Kirim ${o.tglKirim}` : o.tglJadwalPickup ? `Pickup ${o.tglJadwalPickup}` : 'Belum dikirim'}
+                      {o.noSj ? ` · SJ ${o.noSj}` : ''}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Terima &amp; Biaya
+                    </div>
+                    <div className="font-mono text-slate-800 dark:text-slate-200 mt-0.5 truncate">
+                      {o.tglTerima ? `Terima ${o.tglTerima}` : o.tglVendorSelesai ? `Vendor selesai ${o.tglVendorSelesai}` : 'Belum diterima'}
+                      {o.totalCost > 0 ? ` · Rp ${o.totalCost.toLocaleString('id-ID')}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Collapsible Unit List Dropdown */}
+                {sortedUnitList.length > 0 && (
+                  <div className="border-t border-slate-100 dark:border-[#1E2D45] pt-2.5 text-xs">
+                    <button
+                      type="button"
+                      aria-expanded={unitsExpanded}
+                      onClick={() =>
+                        setExpandedOrderUnits((prev) => ({
+                          ...prev,
+                          [o.orderId]: !unitsExpanded,
+                        }))
+                      }
+                      className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-slate-50/70 dark:bg-[#0B1220]/70 hover:bg-slate-100/80 dark:hover:bg-[#131F35] px-3 py-2 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
+                        <ClipboardList
+                          className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">
+                          {isSentList
+                            ? `Daftar Unit Dikirim (${sortedUnitList.length})`
+                            : `Rencana Unit PR (${sortedUnitList.length})`}
+                        </span>
+                        {isSentList && (
+                          <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                            {outstanding.length === 0
+                              ? `· Lengkap (${receivedCount}/${sortedUnitList.length} diterima)`
+                              : `· Diterima ${receivedCount} · Di Vendor ${outstanding.length}`}
+                          </span>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center gap-1 font-semibold text-blue-700 dark:text-cyan-400 whitespace-nowrap shrink-0">
+                        <span>{unitsExpanded ? 'Tutup Daftar' : 'Lihat Daftar'}</span>
+                        {unitsExpanded ? (
+                          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </span>
+                    </button>
+
+                    {unitsExpanded && (
+                      <div className="mt-2 overflow-x-auto max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-[#1E2D45]">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead className="sticky top-0 z-10">
+                            <tr>
+                              <th className="py-2 px-2.5 w-10 text-right font-semibold">No</th>
+                              <th className="py-2 px-2.5 font-semibold">Unit ID</th>
+                              <th className="py-2 px-2.5 font-semibold">Brand</th>
+                              <th className="py-2 px-2.5 font-semibold">Tipe Alat</th>
+                              <th className="py-2 px-2.5 font-semibold">Material</th>
+                              <th className="py-2 px-2.5 font-semibold">Spesifikasi</th>
+                              <th className="py-2 px-2.5 font-semibold">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-[#1E2D45] bg-white dark:bg-[#0D1526]">
+                            {sortedUnitList.map((uid, idx) => {
+                              const back = isSentList && receivedSet.has(uid);
+                              const info = unitMap[uid];
+                              const tt = info ? toolTypeMap[info.toolCode] : undefined;
+                              const details = getToolDetailFields(tt, info?.toolCode);
+                              return (
+                                <tr
+                                  key={uid}
+                                  className="hover:bg-slate-50/90 dark:hover:bg-[#131F35]/70"
+                                >
+                                  <td className="py-1.5 px-2.5 text-right font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-mono font-semibold whitespace-nowrap">
+                                    {onNavigate ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onNavigate('scan', uid)}
+                                        className="text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-cyan-400 hover:underline cursor-pointer"
+                                        title={`Lihat detail ${uid} di Scan QR`}
+                                      >
+                                        {uid}
+                                      </button>
+                                    ) : (
+                                      <span className="text-slate-900 dark:text-slate-100">
+                                        {uid}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                    {details.brand}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                    {details.toolType}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                    {details.material}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 font-mono font-medium text-blue-700 dark:text-cyan-300 whitespace-nowrap">
+                                    {details.specification}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 whitespace-nowrap">
+                                    {isSentList ? (
+                                      back ? (
+                                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                          Diterima
+                                        </span>
+                                      ) : (
+                                        <span className="font-medium text-blue-700 dark:text-cyan-400">
+                                          Di Vendor
+                                        </span>
+                                      )
+                                    ) : (
+                                      <span className="font-medium text-slate-600 dark:text-slate-400">
+                                        Rencana PR
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Grouped Action Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-[#1E2D45] pt-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setJourneyOrder(o)}
-                      className="exec-touch inline-flex items-center gap-1 rounded-lg border border-blue-500/40 bg-blue-500/10 px-2.5 py-1.5 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:bg-blue-500/15 cursor-pointer"
+                      className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-cyan-400 cursor-pointer whitespace-nowrap shrink-0"
                       title="Lihat diagram 7 fase SOP, tanggal, qty, dan durasi perjalanan order"
                     >
                       <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
-                      Alur & Durasi
+                      Alur &amp; Durasi
                     </button>
                     <button
                       type="button"
                       onClick={() => setPrModal({ open: true, order: o })}
-                      className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:border-blue-500 cursor-pointer"
+                      className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
                       title="Cetak / Export Purchase Requisition (RDI-A-CG-01)"
                     >
                       <FileText className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
@@ -903,7 +1056,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                         type="button"
                         disabled={o.status === 'SELESAI' && !userIsSpv}
                         onClick={() => openEditMeta(o)}
-                        className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:border-blue-500 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                        className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
                         title={
                           o.status === 'SELESAI' && !userIsSpv
                             ? 'Order SELESAI terkunci — hanya Admin / Warehouse SPV yang dapat mengedit'
@@ -914,6 +1067,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                         Edit
                       </button>
                     )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
                     {operable && o.status !== 'SELESAI' && (
                       <>
                         {o.status !== 'DISCREPANCY' && (
@@ -942,7 +1098,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                                 ? `Batas maksimal ${MAX_ORDER_UNITS} unit per order telah tercapai`
                                 : 'Pilih unit MENUNGGU ASAH untuk dikirim ke vendor'
                             }
-                            className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
                           >
                             <Send className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
                             Kirim Unit
@@ -960,7 +1116,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                               setRecvDate(todayISO());
                               setRecvRemark('');
                             }}
-                            className="exec-touch inline-flex items-center gap-1 rounded-lg exec-btn-primary px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
+                            className="exec-touch inline-flex items-center gap-1.5 rounded-lg exec-btn-primary px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                           >
                             <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
                             Terima ({outstanding.length})
@@ -974,7 +1130,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                               setDiscOrder(o);
                               setDiscNote('');
                             }}
-                            className="exec-touch inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-red-700 dark:text-red-400 hover:underline disabled:opacity-40 cursor-pointer"
+                            className="exec-touch inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-red-700 dark:text-red-400 hover:underline disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
                           >
                             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                             Discrepancy
@@ -987,7 +1143,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => setDeleteDraftTarget(o)}
-                        className="exec-touch inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-500/20 disabled:opacity-40 cursor-pointer"
+                        className="exec-touch inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-500/10 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
                         title="Hapus order draft kosong"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -995,85 +1151,24 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                       </button>
                     )}
                     {o.status === 'SELESAI' && (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Lengkap
                       </span>
                     )}
                   </div>
                 </div>
-
-                {(o.unitIdsSent?.length ?? 0) > 0 ? (
-                  <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-xs font-mono text-slate-600 dark:text-slate-400">
-                    Unit:{' '}
-                    {o.unitIdsSent.map((uid, idx) => {
-                      const back = (o.unitIdsReceived || []).includes(uid);
-                      const unitSpec = unitMap[uid]?.spec || '';
-                      return (
-                        <span key={uid} title={unitSpec || uid}>
-                          {idx > 0 ? ' · ' : ''}
-                          <span className={back ? 'text-emerald-700 dark:text-emerald-400 line-through' : 'text-slate-900 dark:text-slate-200'}>
-                            {uid}
-                          </span>
-                          {unitSpec && (
-                            <span className="text-xs text-slate-600 dark:text-slate-400">
-                              {' '}({unitSpec})
-                            </span>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                ) : plannedList.length > 0 ? (
-                  <div className="mt-3 border-t border-slate-200 dark:border-[#1E2D45] pt-2.5 text-xs font-mono text-slate-600 dark:text-slate-400">
-                    Rencana PR ({plannedList.length}):{' '}
-                    {plannedList.map((uid, idx) => {
-                      const unitSpec = unitMap[uid]?.spec || '';
-                      return (
-                        <span key={uid} title={unitSpec || uid}>
-                          {idx > 0 ? ' · ' : ''}
-                          <span className="text-slate-800 dark:text-slate-200">{uid}</span>
-                          {unitSpec && (
-                            <span className="text-xs text-slate-600 dark:text-slate-400">
-                              {' '}({unitSpec})
-                            </span>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                ) : null}
               </div>
             );
           })}
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
-              <span className="font-mono tabular-nums">
-                Halaman {currentPage} / {totalPages} · {filteredOrders.length.toLocaleString('id-ID')} order
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  aria-label="Halaman sebelumnya"
-                  className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-lg p-1.5 disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  aria-label="Halaman berikutnya"
-                  className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-lg p-1.5 disabled:opacity-40 cursor-pointer"
-                >
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            page={currentPage}
+            totalPages={totalPages}
+            totalItems={filteredOrders.length}
+            itemLabel="order"
+            onPageChange={setPage}
+          />
         </div>
       )}
 
@@ -2003,9 +2098,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         }
       >
         {recvOrder && (() => {
-          const outstandingRecv = (recvOrder.unitIdsSent || []).filter(
-            (id) => !(recvOrder.unitIdsReceived || []).includes(id)
-          );
+          const outstandingRecv = (recvOrder.unitIdsSent || [])
+            .filter((id) => !(recvOrder.unitIdsReceived || []).includes(id))
+            .sort((a, b) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }));
           return (
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

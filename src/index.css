@@ -10,11 +10,13 @@
 :root {
   --sidebar-bg: #0B1324;
   --sidebar-bg-deep: #0F172A;
-  --canvas-bg: #F3F6FB;
+  --canvas-bg: #F4F7FB;
   --surface-bg: #FFFFFF;
   --surface-muted: #F8FAFC;
   --surface-border: #D9E2EF;
-  --table-head-bg: #0F172A;
+  --table-head-bg: #F1F5F9;
+  --table-head-text: #334155;
+  --table-head-border: #D9E2EF;
   --text-primary: #0F172A;
   --text-secondary: #475569;
   --accent-primary: #1D4ED8;
@@ -29,7 +31,9 @@
   --surface-bg: #111B2E;
   --surface-muted: #0E1729;
   --surface-border: #1E2D45;
-  --table-head-bg: #091121;
+  --table-head-bg: #0D1627;
+  --table-head-text: #CBD5E1;
+  --table-head-border: #1E2D45;
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
   --accent-primary: #2563EB;
@@ -67,7 +71,7 @@
   background-color: var(--surface-bg);
   border: 1px solid var(--surface-border);
   border-radius: 0.875rem;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .dark .exec-card {
@@ -109,25 +113,26 @@
   background-color: var(--surface-muted);
 }
 
-/* Consistent operational table headers (>=12px readable at warehouse distance) */
+/* Consistent operational table headers (>=12px readable, high contrast in both themes) */
 .exec-canvas table thead {
   background-color: var(--table-head-bg);
-  color: #e2e8f0;
+  color: var(--table-head-text);
+  border-bottom: 1px solid var(--table-head-border);
 }
 
 .exec-canvas table thead th {
-  color: #f8fafc;
+  color: var(--table-head-text);
   font-weight: 600;
   font-size: 12px;
-  letter-spacing: 0.015em;
-  border-color: rgba(255, 255, 255, 0.08);
+  letter-spacing: 0.01em;
+  border-color: var(--table-head-border);
 }
 
 .exec-kpi-card {
   border-radius: 0.875rem;
   background-color: var(--surface-bg);
   border: 1px solid var(--surface-border);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .dark .exec-kpi-card {

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   Download,
   FileSpreadsheet,
@@ -9,13 +11,17 @@ import {
   Link2,
   RefreshCw,
   Save,
-  Search,
   Shield,
   Sparkles,
   Trash2,
   Unlink,
   Users,
 } from 'lucide-react';
+import {
+  PageHeader,
+  SearchInput,
+  SegmentedTabs,
+} from '../components/ExecutiveUI';
 import { useApp } from '../context/AppContext';
 import { Modal } from '../components/Modal';
 import { formatUserError } from '../lib/errors';
@@ -125,6 +131,8 @@ export const AdminPage: React.FC = () => {
   const [progress, setProgress] = useState<{ done: number; total: number; stage: string } | null>(
     null
   );
+  const [showFullCleanPkg, setShowFullCleanPkg] = useState(false);
+  const [showMasterOnlyPkg, setShowMasterOnlyPkg] = useState(false);
 
   // Settings form
   const [formSettings, setFormSettings] = useState<SystemSettings>(settings);
@@ -645,86 +653,60 @@ export const AdminPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Administrasi, Impor Master & Audit
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Kelola migrasi Master Data, parameter SLA/aging, feature flags, peran pengguna, dan audit trail.
-          </p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Navigasi Administrasi"
-          className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white/80 dark:bg-[#111B2E] p-1 shadow-2xs"
-        >
-          {(
-            [
+      <PageHeader
+        title="Administrasi & Data"
+        subtitle="Kelola sinkronisasi Google Sheets, parameter SLA/aging, feature flags, pengguna, dan audit trail."
+        actions={
+          <SegmentedTabs
+            ariaLabel="Navigasi Administrasi"
+            value={tab}
+            onChange={(next) => setTab(next)}
+            tabs={[
               { id: 'import', label: 'Impor Master' },
-              { id: 'settings', label: 'Pengaturan & Flags' },
-              ...(isAdmin ? [{ id: 'users', label: 'User & Role' }] : []),
+              { id: 'settings', label: 'Pengaturan' },
+              ...(isAdmin ? [{ id: 'users' as const, label: 'Users' }] : []),
               { id: 'id-corrections', label: 'Koreksi ID' },
-              ...(canViewAudit ? [{ id: 'audit', label: 'Audit Log' }] : []),
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id as Tab)}
-              className={`exec-touch px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap cursor-pointer ${
-                tab === t.id
-                  ? 'bg-slate-100 dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+              ...(canViewAudit ? [{ id: 'audit' as const, label: 'Audit Log' }] : []),
+            ]}
+          />
+        }
+      />
 
       {/* Tab: Impor Master & Full Clean Migration */}
       {tab === 'import' && (
-        <div className="space-y-5 max-w-4xl">
-          {/* Status Live + Progress */}
-          <div className="exec-card bg-white dark:bg-[#111B2E] p-5 space-y-4">
+        <div className="space-y-4 max-w-4xl">
+          {/* Compact Firestore Record Summary Bar */}
+          <div className="exec-card p-5 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Status Koleksi Cloud Firestore Saat Ini
+                Ringkasan Koleksi Firestore Saat Ini
               </div>
               {settings.masterImported && (
                 <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
-                    Terakhir impor: <span className="font-mono">{settings.masterImportMode}</span> ·{' '}
+                    Impor terakhir: <span className="font-mono">{settings.masterImportMode}</span> ·{' '}
                     {settings.masterImportedAt || '—'}
                   </span>
                 </div>
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 border-t border-slate-100 dark:border-[#1E2D45] pt-3 text-xs">
               {[
-                { label: 'Master Tools', seed: fullInfo?.counts.toolTypes ?? 72, live: toolTypes.length },
-                { label: 'Tool Units', seed: fullInfo?.counts.toolUnits ?? 610, live: toolUnits.length },
+                { label: 'Tools', seed: fullInfo?.counts.toolTypes ?? 72, live: toolTypes.length },
+                { label: 'Unit', seed: fullInfo?.counts.toolUnits ?? 610, live: toolUnits.length },
                 { label: 'Mesin', seed: fullInfo?.counts.machines ?? 19, live: machines.length },
-                { label: 'Relasi Mesin', seed: fullInfo?.counts.toolMachines ?? 87, live: toolMachines.length },
+                { label: 'Relasi', seed: fullInfo?.counts.toolMachines ?? 87, live: toolMachines.length },
                 { label: 'Vendor', seed: fullInfo?.counts.vendors ?? 4, live: vendors.length },
                 { label: 'Order Asah', seed: fullInfo?.counts.regrindOrders ?? 251, live: liveCounts.regrindOrders },
                 { label: 'Movement Log', seed: fullInfo?.counts.movementLogs ?? 1761, live: liveCounts.movementLogs },
               ].map((c) => (
-                <div
-                  key={c.label}
-                  className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5"
-                >
-                  <div className="text-slate-600 dark:text-slate-400 text-xs truncate">{c.label}</div>
-                  <div className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                <div key={c.label}>
+                  <div className="text-slate-500 dark:text-slate-400 text-[11px] truncate">{c.label}</div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
                     {c.live}{' '}
-                    <span className="text-xs font-normal text-slate-600 dark:text-slate-400">
+                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
                       / {c.seed}
                     </span>
                   </div>
@@ -733,21 +715,21 @@ export const AdminPage: React.FC = () => {
             </div>
 
             {liveCounts.movementLogs > 0 && (
-              <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div className="flex items-start gap-2 border-t border-slate-100 dark:border-[#1E2D45] pt-3 text-xs text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <strong>Catatan Penggantian Snapshot Data:</strong> Koleksi{' '}
+                  <strong>Catatan Snapshot:</strong> Koleksi{' '}
                   <span className="font-mono">movementLogs</span> bersifat append-only ({liveCounts.movementLogs}{' '}
-                  log aktif saat ini). Jika ingin mengganti histori lama (mis. snapshot 5 Des ke data terbaru) agar tidak bentrok nomor{' '}
-                  <span className="font-mono">TRX-00001..</span>, hapus koleksi{' '}
-                  <span className="font-mono">movementLogs</span> (dan <span className="font-mono">regrindOrders</span> /{' '}
-                  <span className="font-mono">toolUnits</span>) di Firebase Console sebelum menjalankan Impor Hasil.
+                  log aktif). Untuk mengganti histori lama secara total, hapus koleksi{' '}
+                  <span className="font-mono">movementLogs</span>,{' '}
+                  <span className="font-mono">regrindOrders</span>, dan{' '}
+                  <span className="font-mono">toolUnits</span> di Firebase Console sebelum menjalankan Impor Hasil.
                 </div>
               </div>
             )}
 
             {progress && (
-              <div className="space-y-1.5 pt-1">
+              <div className="space-y-1.5 border-t border-slate-100 dark:border-[#1E2D45] pt-3">
                 <div className="flex justify-between font-mono text-xs text-slate-600 dark:text-slate-400">
                   <span>{progress.stage}</span>
                   <span className="tabular-nums">
@@ -767,32 +749,30 @@ export const AdminPage: React.FC = () => {
             )}
           </div>
 
-          {/* Card 0: Tarik & Audit Langsung dari Google Sheets */}
-          <div className="exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4">
+          {/* Card 1 (Primary): Tarik & Audit Langsung dari Google Sheets */}
+          <div className="exec-card p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <Sparkles className="h-5 w-5 text-blue-600 dark:text-cyan-400 mt-0.5 shrink-0" />
+                <Sparkles className="h-5 w-5 text-blue-600 dark:text-cyan-400 mt-0.5 shrink-0" aria-hidden="true" />
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                      Tarik & Audit Langsung dari Google Sheets
+                      1. Tarik &amp; Audit Langsung dari Google Sheets
                     </h2>
-                    <span className="font-mono text-xs font-semibold text-blue-700 dark:text-cyan-400 border border-blue-500/30 rounded px-1.5 py-0.5">
-                      READ-ONLY
+                    <span className="font-mono text-xs font-medium text-blue-700 dark:text-cyan-400">
+                      · Read-only
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    Ambil seluruh tab spreadsheet lama langsung dari akun Google Anda, audit bug &amp;
-                    rekonsiliasi urutan status hingga 0 error, lalu unduh Excel bersih atau impor ke
-                    BladeTrack.
+                    Ambil tab spreadsheet lama langsung dari akun Google Anda, audit &amp; rekonsiliasi status hingga 0 error, lalu unduh Excel bersih atau impor ke BladeTrack.
                   </p>
                 </div>
               </div>
 
               {sheetsConnected ? (
                 <div className="flex items-center gap-2 text-xs shrink-0">
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-emerald-700 dark:text-emerald-300 font-medium">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span className="max-w-[180px] truncate">{sheetsAccountEmail || 'Google Terhubung'}</span>
                   </span>
                   <button
@@ -802,10 +782,10 @@ export const AdminPage: React.FC = () => {
                       setSheetMeta(null);
                       setSheetsAuditResult(null);
                     }}
-                    className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+                    className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
                     title="Putuskan koneksi Google Sheets"
                   >
-                    <Unlink className="h-3.5 w-3.5" />
+                    <Unlink className="h-3.5 w-3.5" aria-hidden="true" />
                     Putuskan
                   </button>
                 </div>
@@ -814,7 +794,7 @@ export const AdminPage: React.FC = () => {
                   type="button"
                   disabled={connectingSheets}
                   onClick={handleConnectSheets}
-                  className="exec-touch gsi-material-button inline-flex items-center gap-2.5 rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 shadow-2xs hover:bg-slate-50 dark:hover:bg-[#16233A] disabled:opacity-50 shrink-0 cursor-pointer"
+                  className="exec-touch gsi-material-button inline-flex items-center gap-2.5 rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 shadow-2xs hover:bg-slate-50 dark:hover:bg-[#16233A] disabled:opacity-50 shrink-0 cursor-pointer whitespace-nowrap"
                 >
                   <svg className="h-4 w-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
                     <path
@@ -835,7 +815,7 @@ export const AdminPage: React.FC = () => {
                     />
                   </svg>
                   <span>
-                    {connectingSheets ? 'Menghubungkan...' : 'Hubungkan Google Sheets (Sign in with Google)'}
+                    {connectingSheets ? 'Menghubungkan...' : 'Hubungkan Google Sheets'}
                   </span>
                 </button>
               )}
@@ -946,17 +926,17 @@ export const AdminPage: React.FC = () => {
                           Hasil Audit &amp; Rekonsiliasi Langsung
                         </div>
                         <span
-                          className={`font-mono text-xs font-semibold border rounded px-2 py-0.5 ${
+                          className={`font-mono text-xs font-semibold ${
                             sheetsAuditResult.payload.verifierErrors === 0
-                              ? 'text-emerald-700 dark:text-emerald-400 border-emerald-500/40'
-                              : 'text-rose-700 dark:text-rose-400 border-rose-500/40'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-rose-700 dark:text-rose-400'
                           }`}
                         >
-                          VERIFIER: {sheetsAuditResult.payload.verifierErrors} ERROR
+                          Verifier: {sheetsAuditResult.payload.verifierErrors} error
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 border-t border-slate-100 dark:border-[#1E2D45] pt-3">
                         {[
                           {
                             label: 'Transaksi Mentah',
@@ -983,12 +963,9 @@ export const AdminPage: React.FC = () => {
                             value: sheetsAuditResult.payload.counts.auditChanges,
                           },
                         ].map((stat) => (
-                          <div
-                            key={stat.label}
-                            className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5"
-                          >
-                            <div className="text-xs text-slate-600 dark:text-slate-400">{stat.label}</div>
-                            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                          <div key={stat.label}>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">{stat.label}</div>
+                            <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
                               {stat.value}
                             </div>
                           </div>
@@ -1006,36 +983,36 @@ export const AdminPage: React.FC = () => {
                         const ordSt = sheetsAuditResult.payload.summary.regrindOrderStatus;
                         const inVendorOrd = (ordSt.DI_VENDOR ?? 0) + (ordSt.PARSIAL ?? 0);
                         return (
-                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
-                              <div className="text-xs text-slate-600 dark:text-slate-400">Kirim Asah (Unit)</div>
-                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 border-t border-slate-100 dark:border-[#1E2D45] pt-3">
+                            <div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">Kirim Asah (Unit)</div>
+                              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                                 {kirimCount}
                               </div>
                             </div>
-                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
-                              <div className="text-xs text-slate-600 dark:text-slate-400">Selesai Asah (Unit)</div>
-                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                            <div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">Selesai Asah (Unit)</div>
+                              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                                 {selesaiCount}
                               </div>
                             </div>
-                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
-                              <div className="text-xs text-slate-600 dark:text-slate-400">Menunggu Asah</div>
-                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                            <div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">Menunggu Asah</div>
+                              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-amber-700 dark:text-amber-300">
                                 {unitSt['MENUNGGU ASAH'] ?? 0}
                               </div>
                             </div>
-                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
-                              <div className="text-xs text-slate-600 dark:text-slate-400">Sedang Di Vendor</div>
-                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-indigo-700 dark:text-indigo-400">
+                            <div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">Sedang Di Vendor</div>
+                              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-indigo-700 dark:text-indigo-400">
                                 {unitSt.DIASAH ?? 0}
                               </div>
                             </div>
-                            <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70 p-2.5">
-                              <div className="text-xs text-slate-600 dark:text-slate-400">
+                            <div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                                 Order (Selesai / Proses / Draft)
                               </div>
-                              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                                 {ordSt.SELESAI ?? 0} / {inVendorOrd} / {ordSt.DRAFT ?? 0}
                               </div>
                             </div>
@@ -1045,21 +1022,17 @@ export const AdminPage: React.FC = () => {
 
                       {sheetsAuditResult.findings.length > 0 && (
                         <div className="space-y-2">
-                          <div className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                          <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                             Ringkasan Temuan Audit
                           </div>
-                          <div className="divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/60 dark:bg-[#0B1220]/70">
+                          <div className="divide-y divide-slate-200 dark:divide-[#1E2D45] border-t border-b border-slate-200 dark:border-[#1E2D45]">
                             {sheetsAuditResult.findings.map((f) => (
-                              <div key={f.id} className="px-3.5 py-2.5 flex items-start gap-2.5">
-                                <span
-                                  className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
-                                    f.severity === 'warning'
-                                      ? 'bg-amber-500'
-                                      : f.severity === 'fixed'
-                                      ? 'bg-emerald-500'
-                                      : 'bg-sky-500'
-                                  }`}
-                                />
+                              <div key={f.id} className="py-2.5 flex items-start gap-2.5">
+                                {f.severity === 'warning' ? (
+                                  <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                                ) : (
+                                  <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                                )}
                                 <div>
                                   <div className="font-semibold text-slate-900 dark:text-slate-100">
                                     {f.title}
@@ -1077,21 +1050,17 @@ export const AdminPage: React.FC = () => {
                       {(sheetsAuditResult.payload.auditChanges?.length || 0) > 0 && (
                         <div className="space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400">
+                            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                               Pratinjau Audit Perubahan (
                               {sheetsAuditResult.payload.auditChanges?.length || 0} baris)
                             </div>
-                            <div className="relative w-full sm:w-64">
-                              <Search className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                              <input
-                                type="text"
-                                aria-label="Cari perubahan audit Google Sheets"
-                                value={auditSearch}
-                                onChange={(e) => setAuditSearch(e.target.value)}
-                                placeholder="Cari Unit_ID atau kategori..."
-                                className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] pl-8 pr-3 py-1.5 text-xs"
-                              />
-                            </div>
+                            <SearchInput
+                              value={auditSearch}
+                              onChange={setAuditSearch}
+                              ariaLabel="Cari perubahan audit Google Sheets"
+                              placeholder="Cari Unit_ID atau kategori..."
+                              className="w-full sm:w-64"
+                            />
                           </div>
 
                           {/* Mobile cards */}
@@ -1117,12 +1086,12 @@ export const AdminPage: React.FC = () => {
                           {/* Desktop table */}
                           <div className="hidden md:block max-h-60 overflow-auto rounded-xl border border-slate-200 dark:border-[#1E2D45]">
                             <table className="w-full text-left text-xs">
-                              <thead className="sticky top-0 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#1E2D45] text-slate-600 dark:text-slate-300">
+                              <thead className="sticky top-0 whitespace-nowrap">
                                 <tr>
-                                  <th className="px-3 py-2 font-medium">Kategori</th>
-                                  <th className="px-3 py-2 font-medium">Unit / Kode</th>
-                                  <th className="px-3 py-2 font-medium">Aksi</th>
-                                  <th className="px-3 py-2 font-medium">Detail Perbaikan</th>
+                                  <th className="px-3 py-2">Kategori</th>
+                                  <th className="px-3 py-2">Unit / Kode</th>
+                                  <th className="px-3 py-2">Aksi</th>
+                                  <th className="px-3 py-2">Detail Perbaikan</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -1156,9 +1125,9 @@ export const AdminPage: React.FC = () => {
                           type="button"
                           disabled={downloadingExcel}
                           onClick={handleDownloadAuditedExcel}
-                          className="exec-touch inline-flex items-center gap-2 rounded-xl border border-emerald-500/60 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                          className="exec-touch exec-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                         >
-                          <Download className="h-4 w-4" />
+                          <Download className="h-4 w-4" aria-hidden="true" />
                           {downloadingExcel
                             ? 'Menyiapkan Excel...'
                             : 'Download Excel (.xlsx) Hasil Audit (9 Sheet)'}
@@ -1171,9 +1140,9 @@ export const AdminPage: React.FC = () => {
                               Boolean(importing) || sheetsAuditResult.payload.verifierErrors > 0
                             }
                             onClick={() => setConfirmImport('sheets')}
-                            className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                            className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
                           >
-                            <History className="h-4 w-4" />
+                            <History className="h-4 w-4" aria-hidden="true" />
                             {importing === 'sheets'
                               ? 'Mengimpor Hasil Audit ke Firestore...'
                               : `Impor Hasil Audit ke Firestore (${
@@ -1195,188 +1164,216 @@ export const AdminPage: React.FC = () => {
             )}
           </div>
 
-          {/* Card 1: Download Excel Bersih + Impor Full Clean */}
-          <div className="exec-card border-emerald-500/40 bg-white dark:bg-[#111B2E] p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <FileSpreadsheet className="h-5 w-5 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" />
-                <div>
+          {/* Card 2 (Collapsible): Paket Migrasi Full Clean (Bawaan) */}
+          <div className="exec-card overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={showFullCleanPkg}
+              onClick={() => setShowFullCleanPkg((prev) => !prev)}
+              className="w-full px-6 py-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-50/70 dark:hover:bg-[#16233A]/60 transition-colors"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <FileSpreadsheet className="h-5 w-5 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                      Paket Migrasi Full Clean (Terverifikasi 0 Error)
-                    </h2>
-                    <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-500/40 rounded px-1.5 py-0.5">
-                      VERIFIER: {fullInfo?.verifierErrors ?? 0} ERROR
+                    <span className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      2. Paket Migrasi Full Clean (Bawaan)
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      · {fullInfo?.verifierErrors ?? 0} error
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    Seluruh <strong>1.730 baris</strong> transaksi lama sudah direkonstruksi menjadi{' '}
-                    <strong>{fullInfo?.counts.movementLogs ?? 1761} baris valid</strong> (3 baris
-                    sampah/duplikat dihapus, 34 bridge event disisipkan) dan{' '}
-                    <strong>{fullInfo?.counts.regrindOrders ?? 251} order asah</strong>. Mesin
-                    ambigu diisi <span className="font-mono">LEGACY-UNKNOWN</span> (non-aktif untuk
-                    transaksi baru) dan setiap perubahan dicatat transparan di sheet{' '}
-                    <span className="font-mono">Audit_Perubahan</span>.
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    Snapshot bersih bawaan ({fullInfo?.counts.movementLogs ?? 1761} movement log, {fullInfo?.counts.regrindOrders ?? 251} order asah) siap unduh Excel atau impor ulang.
                   </p>
                 </div>
               </div>
-            </div>
-
-            {fullInfo && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">MIGRASI_ASLI</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                    {fullInfo.summary.bySource.MIGRASI_ASLI ?? 0}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">MIGRASI_DILENGKAPI</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-300">
-                    {fullInfo.summary.bySource.MIGRASI_DILENGKAPI ?? 0}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">MIGRASI_REKONSTRUKSI</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums text-sky-700 dark:text-sky-400">
-                    {fullInfo.summary.bySource.MIGRASI_REKONSTRUKSI ?? 0}
-                  </div>
-                </div>
-                <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220] p-2.5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">Catatan Audit</div>
-                  <div className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                    {fullInfo.counts.auditChanges} baris
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                disabled={downloadingExcel}
-                onClick={handleDownloadExcel}
-                className="exec-touch inline-flex items-center gap-2 rounded-md border border-emerald-500/60 bg-emerald-500/10 px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
-              >
-                <Download className="h-4 w-4" />
-                {downloadingExcel
-                  ? 'Menyiapkan Excel (.xlsx)...'
-                  : 'Download Excel (.xlsx) Bersih + Audit Perubahan (9 Sheet)'}
-              </button>
-
-              {isAdmin && (
-                <button
-                  type="button"
-                  disabled={Boolean(importing) || !fullInfo}
-                  onClick={() => setConfirmImport('full')}
-                  className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  <History className="h-4 w-4" />
-                  {importing === 'full'
-                    ? 'Mengimpor Full Clean ke Firestore...'
-                    : `Impor Full Clean (${
-                        fullInfo
-                          ? fullInfo.counts.toolTypes +
-                            fullInfo.counts.toolUnits +
-                            fullInfo.counts.machines +
-                            fullInfo.counts.toolMachines +
-                            fullInfo.counts.vendors +
-                            fullInfo.counts.regrindOrders +
-                            fullInfo.counts.movementLogs
-                          : 2804
-                      } record)`}
-                </button>
+              {showFullCleanPkg ? (
+                <ChevronUp className="h-4 w-4 text-slate-500 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" aria-hidden="true" />
               )}
-            </div>
+            </button>
 
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Catatan: Karena koleksi <span className="font-mono">movementLogs</span> bersifat
-              append-only (tidak bisa ditimpa/dihapus), jika impor dijalankan ulang, transaksi yang
-              sudah tersimpan otomatis dilewati dengan aman.
-            </p>
-          </div>
+            {showFullCleanPkg && (
+              <div className="px-6 pb-6 pt-3 border-t border-slate-100 dark:border-[#1E2D45] space-y-4">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Seluruh <strong>1.730 baris</strong> transaksi lama sudah direkonstruksi menjadi{' '}
+                  <strong>{fullInfo?.counts.movementLogs ?? 1761} baris valid</strong> (3 baris
+                  sampah/duplikat dihapus, 34 bridge event disisipkan) dan{' '}
+                  <strong>{fullInfo?.counts.regrindOrders ?? 251} order asah</strong>. Mesin ambigu diisi{' '}
+                  <span className="font-mono">LEGACY-UNKNOWN</span> dan setiap perubahan dicatat di sheet{' '}
+                  <span className="font-mono">Audit_Perubahan</span>.
+                </p>
 
-          {/* Card 2: Opsi Alternatif — Impor Master Saja */}
-          <div className="exec-card bg-white dark:bg-[#111B2E] p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <Database className="h-5 w-5 text-slate-600 dark:text-slate-400 mt-0.5 shrink-0" />
-              <div>
-                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Opsi Alternatif: Impor Master Saja (777 record)
-                </h2>
-                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                  Hanya <strong>data Master</strong> yang diimpor tanpa histori{' '}
-                  <span className="font-mono">Tool Movements</span> maupun{' '}
-                  <span className="font-mono">Regrind Orders</span> lama (mulai bersih dari nol
-                  sejak cutover).
+                {fullInfo && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t border-slate-100 dark:border-[#1E2D45] pt-3">
+                    <div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">MIGRASI_ASLI</div>
+                      <div className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                        {fullInfo.summary.bySource.MIGRASI_ASLI ?? 0}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">MIGRASI_DILENGKAPI</div>
+                      <div className="font-mono text-sm font-bold tabular-nums text-amber-800 dark:text-amber-300">
+                        {fullInfo.summary.bySource.MIGRASI_DILENGKAPI ?? 0}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">MIGRASI_REKONSTRUKSI</div>
+                      <div className="font-mono text-sm font-bold tabular-nums text-sky-700 dark:text-sky-400">
+                        {fullInfo.summary.bySource.MIGRASI_REKONSTRUKSI ?? 0}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">Catatan Audit</div>
+                      <div className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                        {fullInfo.counts.auditChanges} baris
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={downloadingExcel}
+                    onClick={handleDownloadExcel}
+                    className="exec-touch exec-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    {downloadingExcel
+                      ? 'Menyiapkan Excel (.xlsx)...'
+                      : 'Download Excel (.xlsx) Bersih + Audit Perubahan (9 Sheet)'}
+                  </button>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={Boolean(importing) || !fullInfo}
+                      onClick={() => setConfirmImport('full')}
+                      className="exec-touch inline-flex items-center gap-2 rounded-xl exec-btn-primary px-5 py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <History className="h-4 w-4" aria-hidden="true" />
+                      {importing === 'full'
+                        ? 'Mengimpor Full Clean ke Firestore...'
+                        : `Impor Full Clean (${
+                            fullInfo
+                              ? fullInfo.counts.toolTypes +
+                                fullInfo.counts.toolUnits +
+                                fullInfo.counts.machines +
+                                fullInfo.counts.toolMachines +
+                                fullInfo.counts.vendors +
+                                fullInfo.counts.regrindOrders +
+                                fullInfo.counts.movementLogs
+                              : 2804
+                          } record)`}
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Karena koleksi <span className="font-mono">movementLogs</span> bersifat append-only, transaksi yang sudah tersimpan otomatis dilewati jika dijalankan ulang.
                 </p>
               </div>
-            </div>
+            )}
+          </div>
 
-            {isAdmin ? (
-              <div className="space-y-4 border-t border-slate-200 dark:border-[#1E2D45] pt-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label
-                    className={`rounded-md border p-3.5 cursor-pointer ${
-                      importMode === 'ACTUAL_STATUS'
-                        ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10'
-                        : 'border-slate-200 dark:border-[#1E2D45]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 font-semibold">
-                      <input
-                        type="radio"
-                        checked={importMode === 'ACTUAL_STATUS'}
-                        onChange={() => setImportMode('ACTUAL_STATUS')}
-                        className="accent-blue-600"
-                      />
-                      Status Aktual Sheet
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 pl-5">
-                      Membawa status terakhir (434 SIAP PAKAI, 102 DIPAKAI, 37 DIASAH, 37 MENUNGGU
-                      ASAH), jumlah Regrind, dan mesin/vendor terakhir.
-                    </p>
-                  </label>
-
-                  <label
-                    className={`rounded-md border p-3.5 cursor-pointer ${
-                      importMode === 'RESET_READY'
-                        ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10'
-                        : 'border-slate-200 dark:border-[#1E2D45]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 font-semibold">
-                      <input
-                        type="radio"
-                        checked={importMode === 'RESET_READY'}
-                        onChange={() => setImportMode('RESET_READY')}
-                        className="accent-blue-600"
-                      />
-                      Reset Semua ke SIAP PAKAI
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 pl-5">
-                      Semua 610 unit dimulai di GUDANG (SIAP PAKAI, Regrind 0) — cocok untuk stock
-                      opname ulang dari awal.
-                    </p>
-                  </label>
+          {/* Card 3 (Collapsible): Reset / Muat Master Saja */}
+          <div className="exec-card overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={showMasterOnlyPkg}
+              onClick={() => setShowMasterOnlyPkg((prev) => !prev)}
+              className="w-full px-6 py-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-50/70 dark:hover:bg-[#16233A]/60 transition-colors"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <Database className="h-5 w-5 text-slate-600 dark:text-slate-400 mt-0.5 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    3. Reset / Muat Master Saja (777 record)
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    Impor data master tanpa histori lama — gunakan untuk mulai bersih atau stock opname dari awal.
+                  </p>
                 </div>
-
-                <button
-                  type="button"
-                  disabled={Boolean(importing) || !seedInfo}
-                  onClick={() => setConfirmImport('master')}
-                  className="exec-touch exec-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  <Database className="h-4 w-4" />
-                  {importing === 'master'
-                    ? 'Mengimpor Master Data...'
-                    : 'Impor Master Saja (777 record)'}
-                </button>
               </div>
-            ) : (
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Hanya Admin Sistem yang dapat menjalankan impor massal ke Firestore.
-              </p>
+              {showMasterOnlyPkg ? (
+                <ChevronUp className="h-4 w-4 text-slate-500 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+
+            {showMasterOnlyPkg && (
+              <div className="px-6 pb-6 pt-3 border-t border-slate-100 dark:border-[#1E2D45]">
+                {isAdmin ? (
+                  <div className="space-y-4 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label
+                        className={`rounded-xl border p-3.5 cursor-pointer ${
+                          importMode === 'ACTUAL_STATUS'
+                            ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10'
+                            : 'border-slate-200 dark:border-[#1E2D45]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 font-semibold">
+                          <input
+                            type="radio"
+                            checked={importMode === 'ACTUAL_STATUS'}
+                            onChange={() => setImportMode('ACTUAL_STATUS')}
+                            className="accent-blue-600"
+                          />
+                          Status Aktual Sheet
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 pl-5">
+                          Membawa status terakhir (434 SIAP PAKAI, 102 DIPAKAI, 37 DIASAH, 37 MENUNGGU
+                          ASAH), jumlah Regrind, dan mesin/vendor terakhir.
+                        </p>
+                      </label>
+
+                      <label
+                        className={`rounded-xl border p-3.5 cursor-pointer ${
+                          importMode === 'RESET_READY'
+                            ? 'border-blue-500 bg-blue-500/8 dark:bg-cyan-500/10'
+                            : 'border-slate-200 dark:border-[#1E2D45]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 font-semibold">
+                          <input
+                            type="radio"
+                            checked={importMode === 'RESET_READY'}
+                            onChange={() => setImportMode('RESET_READY')}
+                            className="accent-blue-600"
+                          />
+                          Reset Semua ke SIAP PAKAI
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 pl-5">
+                          Semua 610 unit dimulai di GUDANG (SIAP PAKAI, Regrind 0) — cocok untuk stock
+                          opname ulang dari awal.
+                        </p>
+                      </label>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(importing) || !seedInfo}
+                      onClick={() => setConfirmImport('master')}
+                      className="exec-touch exec-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <Database className="h-4 w-4" aria-hidden="true" />
+                      {importing === 'master'
+                        ? 'Mengimpor Master Data...'
+                        : 'Impor Master Saja (777 record)'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Hanya Admin Sistem yang dapat menjalankan impor massal ke Firestore.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1667,13 +1664,13 @@ export const AdminPage: React.FC = () => {
           {/* Desktop table */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-300">
+              <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium">Nama / Email</th>
-                  <th className="px-4 py-2.5 font-medium">Plant</th>
-                  <th className="px-4 py-2.5 font-medium">Role</th>
-                  <th className="px-4 py-2.5 font-medium">Aktif</th>
-                  <th className="px-4 py-2.5 font-medium text-right">Aksi</th>
+                  <th className="px-4 py-2.5">Nama / Email</th>
+                  <th className="px-4 py-2.5">Plant</th>
+                  <th className="px-4 py-2.5">Role</th>
+                  <th className="px-4 py-2.5">Aktif</th>
+                  <th className="px-4 py-2.5 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -1824,14 +1821,14 @@ export const AdminPage: React.FC = () => {
           {/* Desktop table */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+              <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5 font-medium">Audit_ID</th>
-                  <th className="px-3 py-2.5 font-medium">Actor</th>
-                  <th className="px-3 py-2.5 font-medium">Action</th>
-                  <th className="px-3 py-2.5 font-medium">Target</th>
-                  <th className="px-3 py-2.5 font-medium">Outcome</th>
-                  <th className="px-3 py-2.5 font-medium">Ringkasan</th>
+                  <th className="px-3 py-2.5">Audit_ID</th>
+                  <th className="px-3 py-2.5">Actor</th>
+                  <th className="px-3 py-2.5">Action</th>
+                  <th className="px-3 py-2.5">Target</th>
+                  <th className="px-3 py-2.5">Outcome</th>
+                  <th className="px-3 py-2.5">Ringkasan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -1965,13 +1962,13 @@ export const AdminPage: React.FC = () => {
             {/* Desktop table */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-300">
+                <thead className="whitespace-nowrap">
                   <tr>
-                    <th className="px-3 py-2.5 font-medium">ID Lama</th>
-                    <th className="px-3 py-2.5 font-medium">ID Kanonik</th>
-                    <th className="px-3 py-2.5 font-medium">Alasan</th>
-                    <th className="px-3 py-2.5 font-medium">Tanggal</th>
-                    <th className="px-3 py-2.5 font-medium">Disetujui Oleh</th>
+                    <th className="px-3 py-2.5">ID Lama</th>
+                    <th className="px-3 py-2.5">ID Kanonik</th>
+                    <th className="px-3 py-2.5">Alasan</th>
+                    <th className="px-3 py-2.5">Tanggal</th>
+                    <th className="px-3 py-2.5">Disetujui Oleh</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">

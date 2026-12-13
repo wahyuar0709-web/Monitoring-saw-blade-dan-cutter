@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   Download,
   Pencil,
   Plus,
   QrCode,
-  Search,
 } from 'lucide-react';
+import {
+  PageHeader,
+  PaginationBar,
+  SearchInput,
+} from '../components/ExecutiveUI';
 import { Modal } from '../components/Modal';
 import { QrLabelModal } from '../components/QrLabelModal';
 import { ToolSpecSummaryBox } from '../components/ToolSpecDetails';
@@ -349,75 +351,67 @@ export const ToolUnitsPage: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Tool Unit ({filtered.length})
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Satu Unit_ID mewakili satu alat fisik. Status terkini hanya berubah melalui transaksi resmi.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {selectedIds.length > 0 && (
+      <PageHeader
+        title={`Tool Unit (${filtered.length})`}
+        subtitle="Daftar seluruh alat fisik. Status hanya berubah melalui transaksi resmi."
+        actions={
+          <>
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openBatchQr(selectedIds)}
+                className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+              >
+                <QrCode className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
+                Cetak QR ({selectedIds.length})
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => openBatchQr(selectedIds)}
-              className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+              onClick={exportXlsx}
+              disabled={filtered.length === 0}
+              className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
             >
-              <QrCode className="h-3.5 w-3.5 text-blue-700 dark:text-cyan-400" aria-hidden="true" />
-              Cetak QR ({selectedIds.length})
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              XLSX
             </button>
-          )}
-          <button
-            type="button"
-            onClick={exportXlsx}
-            disabled={filtered.length === 0}
-            className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-40 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            XLSX
-          </button>
-          {canCreate && (
-            <button
-              type="button"
-              onClick={() => {
-                const firstCode = toolTypes[0]?.toolCode || '';
-                setNewToolCode(firstCode);
-                setNewUnitId(firstCode ? suggestNextUnitId(firstCode) : '');
-                setNewQty(1);
-                setNewIdentNr('');
-                setSpecMatches(true);
-                setMismatchDetail('');
-                setNewRemark('');
-                setAutoPrintQr(true);
-                setRegisterOpen(true);
-              }}
-              className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Registrasi Unit Baru
-            </button>
-          )}
-        </div>
-      </div>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => {
+                  const firstCode = toolTypes[0]?.toolCode || '';
+                  setNewToolCode(firstCode);
+                  setNewUnitId(firstCode ? suggestNextUnitId(firstCode) : '');
+                  setNewQty(1);
+                  setNewIdentNr('');
+                  setSpecMatches(true);
+                  setMismatchDetail('');
+                  setNewRemark('');
+                  setAutoPrintQr(true);
+                  setRegisterOpen(true);
+                }}
+                className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Registrasi Unit Baru
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* Filters */}
       <div className="flex flex-col md:flex-row gap-2.5">
-        <div className="relative flex-1">
-          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-          <input
-            type="text"
-            aria-label="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi..."
-            className="w-full rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100"
-          />
-        </div>
+        <SearchInput
+          className="flex-1"
+          value={search}
+          onChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
+          placeholder="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi..."
+          ariaLabel="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi"
+        />
         <select
           aria-label="Filter status unit"
           value={statusFilter}
@@ -425,7 +419,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
             setStatusFilter(e.target.value as 'ALL' | ToolStatus);
             setPage(1);
           }}
-          className="exec-touch rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+          className="exec-touch rounded-xl border border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
         >
           <option value="ALL">Semua Status</option>
           <option value="SIAP PAKAI">SIAP PAKAI</option>
@@ -442,7 +436,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
             setCategoryFilter(e.target.value as 'ALL' | 'Saw Blade' | 'Cutter');
             setPage(1);
           }}
-          className="exec-touch rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+          className="exec-touch rounded-xl border border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
         >
           <option value="ALL">Semua Kategori</option>
           <option value="Saw Blade">Saw Blade</option>
@@ -455,10 +449,10 @@ export const ToolUnitsPage: React.FC<Props> = ({
             setAgingOnly((v) => !v);
             setPage(1);
           }}
-          className={`exec-touch rounded-xl border px-3 py-2 text-xs font-medium whitespace-nowrap cursor-pointer ${
+          className={`exec-touch rounded-xl border px-3 py-2 text-xs font-semibold whitespace-nowrap cursor-pointer ${
             agingOnly
-              ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-semibold'
-              : 'border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] text-slate-700 dark:text-slate-300'
+              ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+              : 'border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] text-slate-700 dark:text-slate-300'
           }`}
         >
           Aging Overdue
@@ -549,10 +543,10 @@ export const ToolUnitsPage: React.FC<Props> = ({
       </div>
 
       {/* Desktop Table */}
-      <div className="exec-card bg-white dark:bg-[#111B2E] overflow-hidden">
+      <div className="exec-card overflow-hidden">
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0F172A] text-slate-600 dark:text-slate-400">
+            <thead>
               <tr>
                 <th className="px-3 py-2.5 w-8">
                   <input
@@ -574,14 +568,14 @@ export const ToolUnitsPage: React.FC<Props> = ({
                     className="accent-blue-600 h-4 w-4"
                   />
                 </th>
-                <th className="px-3 py-2.5 font-medium">Unit_ID</th>
-                <th className="px-3 py-2.5 font-medium">Kode / Kategori</th>
-                <th className="px-3 py-2.5 font-medium">Spesifikasi</th>
-                <th className="px-3 py-2.5 font-medium">Status</th>
-                <th className="px-3 py-2.5 font-medium">Lokasi / Mesin</th>
-                <th className="px-3 py-2.5 font-medium text-right">Asah</th>
-                <th className="px-3 py-2.5 font-medium text-right">Aging</th>
-                <th className="px-3 py-2.5 font-medium text-right">Aksi</th>
+                <th className="px-3 py-2.5">Unit_ID</th>
+                <th className="px-3 py-2.5">Kode / Kategori</th>
+                <th className="px-3 py-2.5">Spesifikasi</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5">Lokasi / Mesin</th>
+                <th className="px-3 py-2.5 text-right">Asah</th>
+                <th className="px-3 py-2.5 text-right">Aging</th>
+                <th className="px-3 py-2.5 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
@@ -682,33 +676,15 @@ export const ToolUnitsPage: React.FC<Props> = ({
           </table>
         </div>
 
-        {/* Pagination */}
-        <div className="flex items-center justify-between border-t border-slate-200 dark:border-[#1E2D45] px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
-          <span className="font-mono tabular-nums">
-            Halaman {currentPage} / {totalPages} · {filtered.length} unit
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              aria-label="Halaman sebelumnya"
-              className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={currentPage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              aria-label="Halaman berikutnya"
-              className="exec-touch exec-btn-secondary inline-flex items-center justify-center rounded-xl p-1.5 disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
       </div>
+
+      <PaginationBar
+        page={currentPage}
+        totalPages={totalPages}
+        totalItems={filtered.length}
+        itemLabel="unit"
+        onPageChange={setPage}
+      />
 
       {/* Unit Detail Drawer */}
       <Modal

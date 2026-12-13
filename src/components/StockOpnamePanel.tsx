@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { exportRowsToXlsx } from '../lib/excel';
 import { STATUS_META, todayISO, type ToolType, type ToolUnit } from '../types/domain';
+import { SegmentedTabs } from './ExecutiveUI';
 
 export type OpnameScope = 'BOTH' | 'SIAP PAKAI' | 'MENUNGGU ASAH';
 
@@ -256,34 +257,16 @@ export const StockOpnamePanel: React.FC<Props> = ({
       </div>
 
       {/* Sub-tabs */}
-      <div
-        role="tablist"
-        aria-label="Kategori hasil Stock Opname"
-        className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] p-1 text-xs"
-      >
-        {(
-          [
-            { id: 'MISSING', label: `Belum Scan (${missingUnits.length})` },
-            { id: 'MATCH', label: `Cocok (${matchedEntries.length})` },
-            { id: 'ANOMALY', label: `Anomali (${anomalyEntries.length})` },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={viewTab === t.id}
-            onClick={() => setViewTab(t.id)}
-            className={`exec-touch px-3 py-1.5 rounded-lg font-medium cursor-pointer ${
-              viewTab === t.id
-                ? 'bg-white dark:bg-[#1E2D45] text-blue-700 dark:text-cyan-300 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        ariaLabel="Kategori hasil Stock Opname"
+        value={viewTab}
+        onChange={setViewTab}
+        tabs={[
+          { id: 'MISSING', label: 'Belum Scan', count: missingUnits.length },
+          { id: 'MATCH', label: 'Cocok', count: matchedEntries.length },
+          { id: 'ANOMALY', label: 'Anomali', count: anomalyEntries.length },
+        ]}
+      />
 
       {/* Result list */}
       <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-200 dark:divide-[var(--surface-border)] rounded-xl border border-slate-200 dark:border-[var(--surface-border)]">
