@@ -18,9 +18,11 @@ import {
 import { Modal } from '../components/Modal';
 import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { PurchaseRequisitionModal } from '../components/PurchaseRequisitionModal';
+import { ToolSpecInline } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { matchesToolSearch } from '../lib/toolDetails';
 import {
   classifyOrderSopStage,
   isOrderNonBc,
@@ -87,11 +89,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({
   const activeVendors = useMemo(() => vendors.filter((v) => v.active), [vendors]);
 
   const unitMap = useMemo(() => {
-    const m: Record<string, { toolCode: string; spec: string }> = {};
+    const m: Record<string, { toolCode: string; spec: string; identNr?: string }> = {};
     toolUnits.forEach((u) => {
       m[u.unitId] = {
         toolCode: u.toolCode,
         spec: toolTypeMap[u.toolCode]?.specification || '',
+        identNr: u.identNr,
       };
     });
     return m;
@@ -233,42 +236,24 @@ export const RegrindOrdersPage: React.FC<Props> = ({
   }, [regrindOrders]);
 
   const filteredCreatePlanUnits = useMemo(() => {
-    const q = createPlanSearch.trim().toLowerCase();
-    if (!q) return waitingUnits;
-    return waitingUnits.filter((u) => {
-      const sp = toolTypeMap[u.toolCode]?.specification || '';
-      return (
-        u.unitId.toLowerCase().includes(q) ||
-        u.toolCode.toLowerCase().includes(q) ||
-        sp.toLowerCase().includes(q)
-      );
-    });
+    if (!createPlanSearch.trim()) return waitingUnits;
+    return waitingUnits.filter((u) =>
+      matchesToolSearch(createPlanSearch, toolTypeMap[u.toolCode], u)
+    );
   }, [waitingUnits, createPlanSearch, toolTypeMap]);
 
   const filteredEditPlanUnits = useMemo(() => {
-    const q = editPlanSearch.trim().toLowerCase();
-    if (!q) return waitingUnits;
-    return waitingUnits.filter((u) => {
-      const sp = toolTypeMap[u.toolCode]?.specification || '';
-      return (
-        u.unitId.toLowerCase().includes(q) ||
-        u.toolCode.toLowerCase().includes(q) ||
-        sp.toLowerCase().includes(q)
-      );
-    });
+    if (!editPlanSearch.trim()) return waitingUnits;
+    return waitingUnits.filter((u) =>
+      matchesToolSearch(editPlanSearch, toolTypeMap[u.toolCode], u)
+    );
   }, [waitingUnits, editPlanSearch, toolTypeMap]);
 
   const filteredWaitingUnits = useMemo(() => {
-    const q = sendSearch.trim().toLowerCase();
-    if (!q) return waitingUnits;
-    return waitingUnits.filter((u) => {
-      const sp = toolTypeMap[u.toolCode]?.specification || '';
-      return (
-        u.unitId.toLowerCase().includes(q) ||
-        u.toolCode.toLowerCase().includes(q) ||
-        sp.toLowerCase().includes(q)
-      );
-    });
+    if (!sendSearch.trim()) return waitingUnits;
+    return waitingUnits.filter((u) =>
+      matchesToolSearch(sendSearch, toolTypeMap[u.toolCode], u)
+    );
   }, [waitingUnits, sendSearch, toolTypeMap]);
 
   const complianceCount = useMemo(
@@ -306,11 +291,8 @@ export const RegrindOrdersPage: React.FC<Props> = ({
       if (!q) return true;
       const matchUnit = [...(o.unitIdsSent || []), ...(o.unitIdsPlanned || [])].some((uid) => {
         const info = unitMap[uid];
-        return (
-          uid.toLowerCase().includes(q) ||
-          (info?.toolCode && info.toolCode.toLowerCase().includes(q)) ||
-          (info?.spec && info.spec.toLowerCase().includes(q))
-        );
+        const tt = info ? toolTypeMap[info.toolCode] : undefined;
+        return matchesToolSearch(q, tt, { unitId: uid, toolCode: info?.toolCode || '', identNr: info?.identNr });
       });
       return (
         o.orderId.toLowerCase().includes(q) ||
@@ -322,7 +304,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         matchUnit
       );
     });
-  }, [regrindOrders, statusFilter, stageFilter, vendorMap, search, dateFrom, dateTo, unitMap]);
+  }, [regrindOrders, statusFilter, stageFilter, vendorMap, search, dateFrom, dateTo, unitMap, toolTypeMap]);
 
   const handleConfirmDeleteDraft = async () => {
     if (!deleteDraftTarget) return;
@@ -1179,10 +1161,10 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                   type="text"
                   value={createPlanSearch}
                   onChange={(e) => setCreatePlanSearch(e.target.value)}
-                  placeholder="Cari Unit_ID atau spesifikasi MENUNGGU ASAH..."
+                  placeholder="Cari Unit_ID, brand, tipe, material, atau spesifikasi..."
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                 />
-                <div className="max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
+                <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
                   {filteredCreatePlanUnits.length === 0 ? (
                     <div className="p-3 text-center text-slate-600 dark:text-slate-400">
                       Tidak ada unit berstatus MENUNGGU ASAH.
@@ -1191,12 +1173,13 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                     filteredCreatePlanUnits.map((u) => {
                       const checked = createPlannedIds.includes(u.unitId);
                       const otherOrder = plannedElsewhereMap[u.unitId];
+                      const tt = toolTypeMap[u.toolCode];
                       return (
                         <label
                           key={u.unitId}
-                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                          className="flex items-start justify-between gap-2 px-2.5 py-2 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-start gap-2.5 min-w-0">
                             <input
                               type="checkbox"
                               checked={checked}
@@ -1209,12 +1192,14 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                                     : prev
                                 )
                               }
-                              className="h-4 w-4 accent-blue-600 shrink-0"
+                              className="h-4 w-4 accent-blue-600 shrink-0 mt-0.5"
                             />
-                            <span className="font-mono font-semibold truncate">{u.unitId}</span>
-                            <span className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
-                              {toolTypeMap[u.toolCode]?.specification || u.toolCode}
-                            </span>
+                            <div className="min-w-0">
+                              <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {u.unitId}
+                              </div>
+                              <ToolSpecInline toolType={tt} fallbackCode={u.toolCode} className="mt-0.5" />
+                            </div>
                           </div>
                           <span className="font-mono text-xs shrink-0 text-slate-600 dark:text-slate-400">
                             {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hari`}
@@ -1628,10 +1613,10 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                     type="text"
                     value={editPlanSearch}
                     onChange={(e) => setEditPlanSearch(e.target.value)}
-                    placeholder="Cari Unit_ID atau spesifikasi MENUNGGU ASAH..."
+                    placeholder="Cari Unit_ID, brand, tipe, material, atau spesifikasi..."
                     className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                   />
-                  <div className="max-h-28 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
+                  <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
                     {filteredEditPlanUnits.length === 0 ? (
                       <div className="p-3 text-center text-slate-600 dark:text-slate-400">
                         Tidak ada unit MENUNGGU ASAH.
@@ -1644,12 +1629,13 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                           plannedElsewhereMap[u.unitId] !== editOrder.orderId
                             ? plannedElsewhereMap[u.unitId]
                             : '';
+                        const tt = toolTypeMap[u.toolCode];
                         return (
                           <label
                             key={u.unitId}
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                            className="flex items-start justify-between gap-2 px-2.5 py-2 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
                           >
-                            <div className="flex items-center gap-2 min-w-0">
+                            <div className="flex items-start gap-2.5 min-w-0">
                               <input
                                 type="checkbox"
                                 checked={checked}
@@ -1662,12 +1648,14 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                                       : prev
                                   )
                                 }
-                                className="h-4 w-4 accent-blue-600 shrink-0"
+                                className="h-4 w-4 accent-blue-600 shrink-0 mt-0.5"
                               />
-                              <span className="font-mono font-semibold truncate">{u.unitId}</span>
-                              <span className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
-                                {toolTypeMap[u.toolCode]?.specification || u.toolCode}
-                              </span>
+                              <div className="min-w-0">
+                                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {u.unitId}
+                                </div>
+                                <ToolSpecInline toolType={tt} fallbackCode={u.toolCode} className="mt-0.5" />
+                              </div>
                             </div>
                             <span className="font-mono text-xs shrink-0 text-slate-600 dark:text-slate-400">
                               {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hari`}
@@ -1827,14 +1815,14 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                 </div>
                 <div>
                   <label htmlFor="ord-send-search" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
-                    Cari Unit / Ukuran
+                    Cari Unit / Brand / Tipe / Material / Spesifikasi
                   </label>
                   <input
                     id="ord-send-search"
                     type="text"
                     value={sendSearch}
                     onChange={(e) => setSendSearch(e.target.value)}
-                    placeholder="Mis. 300x3.2 atau Unit_ID..."
+                    placeholder="Mis. LEUCO, TCT, 400X4,4, atau Unit_ID..."
                     className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                   />
                 </div>
@@ -1888,18 +1876,19 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                     const checked = selectedToSend.includes(u.unitId);
                     const isPlanned = (sendOrder.unitIdsPlanned || []).includes(u.unitId);
                     const disabledByQuota = !checked && quotaFull;
-                    const maxR = toolTypeMap[u.toolCode]?.maxRegrind ?? 4;
+                    const tt = toolTypeMap[u.toolCode];
+                    const maxR = tt?.maxRegrind ?? 4;
                     const atMax = (Number(u.regrindCount) || 0) >= maxR;
                     return (
                       <label
                         key={u.unitId}
-                        className={`flex items-center justify-between gap-2 px-3 py-2 ${
+                        className={`flex items-start justify-between gap-2 px-3 py-2.5 ${
                           disabledByQuota
                             ? 'opacity-50 cursor-not-allowed'
                             : 'hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-start gap-2.5 min-w-0">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -1916,11 +1905,13 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                                 checked ? prev.filter((x) => x !== u.unitId) : [...prev, u.unitId]
                               );
                             }}
-                            className="h-4 w-4 accent-blue-600 shrink-0"
+                            className="h-4 w-4 accent-blue-600 shrink-0 mt-0.5"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-mono font-semibold truncate">{u.unitId}</span>
+                              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {u.unitId}
+                              </span>
                               {isPlanned && (
                                 <span className="font-mono text-xs font-semibold text-blue-700 dark:text-cyan-400">
                                   · Rencana Order
@@ -1933,10 +1924,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="font-mono text-xs text-slate-600 dark:text-slate-300 truncate">
-                              {toolTypeMap[u.toolCode]?.specification || u.toolCode}
-                              {!atMax ? ` · RG ${u.regrindCount}/${maxR}` : ''}
-                            </div>
+                            <ToolSpecInline
+                              toolType={tt}
+                              fallbackCode={u.toolCode}
+                              extra={!atMax ? <span className="font-mono">RG {u.regrindCount}/{maxR}</span> : undefined}
+                              className="mt-0.5"
+                            />
                           </div>
                         </div>
                         <span className="font-mono text-amber-800 dark:text-amber-400 shrink-0">
@@ -2046,10 +2039,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({
               <div className="max-h-72 overflow-y-auto divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-lg">
                 {outstandingRecv.map((uid) => {
                   const checked = selectedToRecv.includes(uid);
-                  const unitSpec = unitMap[uid]?.spec || '';
+                  const unitToolCode = unitMap[uid]?.toolCode || '';
+                  const tt = unitToolCode ? toolTypeMap[unitToolCode] : undefined;
                   return (
-                    <div key={uid} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2">
-                      <label className="flex items-center gap-2 cursor-pointer min-w-0">
+                    <div key={uid} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2.5">
+                      <label className="flex items-start gap-2.5 cursor-pointer min-w-0">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -2058,15 +2052,13 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                               checked ? prev.filter((x) => x !== uid) : [...prev, uid]
                             )
                           }
-                          className="h-4 w-4 accent-blue-600 shrink-0"
+                          className="h-4 w-4 accent-blue-600 shrink-0 mt-0.5"
                         />
                         <div className="min-w-0">
-                          <div className="font-mono font-semibold truncate">{uid}</div>
-                          {unitSpec && (
-                            <div className="font-mono text-xs text-slate-600 dark:text-slate-300 truncate">
-                              {unitSpec}
-                            </div>
-                          )}
+                          <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {uid}
+                          </div>
+                          <ToolSpecInline toolType={tt} fallbackCode={unitToolCode || uid} className="mt-0.5" />
                         </div>
                       </label>
                       <select
@@ -2079,7 +2071,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                             [uid]: e.target.value as 'SIAP PAKAI' | 'PERLU CEK' | 'SCRAP',
                           }))
                         }
-                        className="rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1.5 font-mono text-xs disabled:opacity-40"
+                        className="rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1.5 font-mono text-xs disabled:opacity-40 shrink-0"
                       >
                         <option value="SIAP PAKAI">Layak → SIAP PAKAI (+1)</option>
                         <option value="PERLU CEK">Tidak cocok → PERLU CEK</option>

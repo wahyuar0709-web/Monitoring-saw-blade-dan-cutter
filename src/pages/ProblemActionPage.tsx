@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { ToolSpecInline, ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { matchesToolSearch } from '../lib/toolDetails';
 import { createProblemAction, updateProblemAction } from '../services/firestoreService';
 import {
   canOperate,
@@ -50,34 +52,30 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
     const exact = toolUnits.some((u) => u.unitId.toLowerCase() === q);
     if (exact) return [];
     return toolUnits
-      .filter((u) => {
-        const sp = toolTypeMap[u.toolCode]?.specification || '';
-        return (
-          u.unitId.toLowerCase().includes(q) ||
-          u.toolCode.toLowerCase().includes(q) ||
-          sp.toLowerCase().includes(q)
-        );
-      })
+      .filter((u) => matchesToolSearch(unitId, toolTypeMap[u.toolCode], u))
       .slice(0, 6);
   }, [unitId, toolUnits, toolTypeMap]);
 
+  const selectedNewUnit = useMemo(() => {
+    const q = unitId.trim().toUpperCase();
+    if (!q) return undefined;
+    return toolUnits.find((u) => u.unitId.toUpperCase() === q);
+  }, [unitId, toolUnits]);
+
   const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return problemActions.filter((p) => {
       if (statusFilter === 'ACTIVE' && p.status === 'CLOSED') return false;
       if (statusFilter === 'CLOSED' && p.status !== 'CLOSED') return false;
       if (categoryFilter !== 'ALL' && p.category !== categoryFilter) return false;
-      if (!q) return true;
+      if (!search.trim()) return true;
       const matched = p.unitId ? toolUnits.find((u) => u.unitId === p.unitId) : undefined;
-      const sp = matched ? toolTypeMap[matched.toolCode]?.specification || '' : '';
-      return (
-        p.issueId.toLowerCase().includes(q) ||
-        (p.unitId && p.unitId.toLowerCase().includes(q)) ||
-        (p.orderId && p.orderId.toLowerCase().includes(q)) ||
-        p.description.toLowerCase().includes(q) ||
-        p.pic.toLowerCase().includes(q) ||
-        sp.toLowerCase().includes(q)
-      );
+      return matchesToolSearch(search, matched ? toolTypeMap[matched.toolCode] : undefined, matched, [
+        p.issueId,
+        p.unitId,
+        p.orderId,
+        p.description,
+        p.pic,
+      ]);
     });
   }, [problemActions, statusFilter, categoryFilter, search, toolUnits, toolTypeMap]);
 
@@ -274,27 +272,18 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{p.issueId}</span>
                   <span className="text-slate-400">·</span>
                   <span className="text-orange-700 dark:text-orange-400 font-semibold">{p.category}</span>
-                  {p.unitId && (() => {
-                    const matched = toolUnits.find((u) => u.unitId === p.unitId);
-                    const unitSpec = matched ? toolTypeMap[matched.toolCode]?.specification : '';
-                    return (
-                      <>
-                        <span className="text-slate-400">·</span>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('scan', p.unitId)}
-                          className="text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer py-0.5"
-                        >
-                          {p.unitId}
-                        </button>
-                        {unitSpec && (
-                          <span className="text-xs text-slate-600 dark:text-slate-300">
-                            ({unitSpec})
-                          </span>
-                        )}
-                      </>
-                    );
-                  })()}
+                  {p.unitId && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('scan', p.unitId)}
+                        className="text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer py-0.5"
+                      >
+                        {p.unitId}
+                      </button>
+                    </>
+                  )}
                   {p.orderId && (
                     <>
                       <span className="text-slate-400">·</span>
@@ -302,6 +291,16 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                     </>
                   )}
                 </div>
+                {p.unitId && (() => {
+                  const matched = toolUnits.find((u) => u.unitId === p.unitId);
+                  if (!matched) return null;
+                  return (
+                    <ToolSpecInline
+                      toolType={toolTypeMap[matched.toolCode]}
+                      fallbackCode={matched.toolCode}
+                    />
+                  );
+                })()}
                 <p className="text-slate-700 dark:text-slate-200">{p.description}</p>
                 <div className="text-xs text-slate-600 dark:text-slate-400">
                   PIC: <strong>{p.pic}</strong> · Due: <span className="font-mono">{p.dueDate || '—'}</span>
@@ -402,17 +401,17 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
             </div>
             <div className="relative">
               <label htmlFor="pa-new-unit" className="block text-slate-600 dark:text-slate-400 mb-1">
-                Unit_ID / Cari Ukuran (opsional)
+                Unit_ID / Cari Brand, Material, Ukuran (opsional)
               </label>
               <input
                 id="pa-new-unit"
                 value={unitId}
                 onChange={(e) => setUnitId(e.target.value.toUpperCase())}
-                placeholder="Ketik ukuran atau Unit_ID..."
+                placeholder="Ketik Unit_ID, brand, tipe, material, atau spesifikasi..."
                 className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
               {unitSuggestions.length > 0 && (
-                <div className="absolute z-20 left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] shadow-lg divide-y divide-slate-100 dark:divide-[#1E2D45]">
+                <div className="absolute z-20 left-0 right-0 mt-1 max-h-52 overflow-y-auto rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] shadow-lg divide-y divide-slate-100 dark:divide-[#1E2D45]">
                   {unitSuggestions.map((u) => (
                     <button
                       key={u.unitId}
@@ -421,14 +420,21 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                       className="w-full px-2.5 py-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
                     >
                       <div className="font-mono font-semibold text-xs text-slate-900 dark:text-slate-100">{u.unitId}</div>
-                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
-                        {toolTypeMap[u.toolCode]?.specification || u.toolCode}
-                      </div>
+                      <ToolSpecInline toolType={toolTypeMap[u.toolCode]} fallbackCode={u.toolCode} className="mt-0.5" />
                     </button>
                   ))}
                 </div>
               )}
             </div>
+            {selectedNewUnit && (
+              <div className="sm:col-span-2">
+                <ToolSpecSummaryBox
+                  toolType={toolTypeMap[selectedNewUnit.toolCode]}
+                  toolCode={selectedNewUnit.toolCode}
+                  extraNote={`Unit: ${selectedNewUnit.unitId} · Status ${selectedNewUnit.currentStatus}`}
+                />
+              </div>
+            )}
             <div>
               <label htmlFor="pa-new-pic" className="block text-slate-600 dark:text-slate-400 mb-1">
                 PIC *
@@ -508,6 +514,17 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
       >
         {editItem && (
           <form onSubmit={handleUpdate} className="space-y-3 text-xs">
+            {editItem.unitId && (() => {
+              const matched = toolUnits.find((u) => u.unitId === editItem.unitId);
+              if (!matched) return null;
+              return (
+                <ToolSpecSummaryBox
+                  toolType={toolTypeMap[matched.toolCode]}
+                  toolCode={matched.toolCode}
+                  extraNote={`Unit: ${matched.unitId} · Kategori: ${editItem.category}`}
+                />
+              );
+            })()}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="pa-edit-status" className="block text-slate-600 dark:text-slate-400 mb-1">

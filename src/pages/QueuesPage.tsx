@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, RefreshCw, ShieldCheck, Trash2, WifiOff, X } from 'lucide-react';
+import { ToolSpecInline } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { formatUserError } from '../lib/errors';
@@ -151,7 +152,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
           <div className="space-y-2.5">
             {approvalRequests.map((r) => {
               const matched = toolUnits.find((u) => u.unitId === r.unitId);
-              const unitSpec = matched ? toolTypeMap[matched.toolCode]?.specification : '';
+              const tt = matched ? toolTypeMap[matched.toolCode] : undefined;
               return (
               <div
                 key={r.requestId}
@@ -159,10 +160,12 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
               >
                 <div>
                   <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                    {r.requestId} · {r.unitId}
-                    {unitSpec ? <span className="text-slate-600 dark:text-slate-300 font-normal"> ({unitSpec})</span> : ''} ·{' '}
+                    {r.requestId} · {r.unitId} ·{' '}
                     <span className="text-blue-700 dark:text-cyan-300">{r.activity}</span>
                   </div>
+                  {matched && (
+                    <ToolSpecInline toolType={tt} fallbackCode={matched.toolCode} className="mt-0.5" />
+                  )}
                   <div className="text-slate-600 dark:text-slate-400 mt-0.5">
                     Pemohon: {r.requestedByName} · Alasan: {r.reason || '—'}
                   </div>
@@ -358,6 +361,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
         <div className="space-y-2.5">
           {offlineDrafts.map((d) => {
             const snapshot = resolveOfflineDraftSnapshot(d, toolUnits, toolTypeMap);
+            const tt = snapshot.toolCode ? toolTypeMap[snapshot.toolCode] : undefined;
             return (
             <div
               key={d.id}
@@ -365,21 +369,19 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
             >
               <div>
                 <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                  {d.id} · {d.unitId}
-                  {snapshot.specificationSnapshot ? (
-                    <span className="text-slate-600 dark:text-slate-300 font-normal">
-                      {' '}
-                      ({snapshot.toolCode ? `${snapshot.toolCode} · ` : ''}
-                      {snapshot.specificationSnapshot})
-                    </span>
-                  ) : (
-                    <span className="text-slate-600 dark:text-slate-400 font-normal">
-                      {' '}
-                      ({snapshot.toolCode ? `${snapshot.toolCode} · ` : ''}spesifikasi belum tersedia)
-                    </span>
-                  )}{' '}
-                  · <span className="text-blue-700 dark:text-cyan-300">{d.activity}</span>
+                  {d.id} · {d.unitId} ·{' '}
+                  <span className="text-blue-700 dark:text-cyan-300">{d.activity}</span>
                 </div>
+                <ToolSpecInline
+                  toolType={
+                    tt ||
+                    (snapshot.specificationSnapshot
+                      ? { specification: snapshot.specificationSnapshot }
+                      : undefined)
+                  }
+                  fallbackCode={snapshot.toolCode || d.unitId}
+                  className="mt-0.5"
+                />
                 <div className="text-slate-600 dark:text-slate-400 mt-0.5 font-mono text-xs">
                   {d.eventDate} · {d.createdByName} · {d.status}
                 </div>

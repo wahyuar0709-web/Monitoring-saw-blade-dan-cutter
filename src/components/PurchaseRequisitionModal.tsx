@@ -3,7 +3,9 @@ import { Download, Printer, Search, Sparkles, X } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { exportAoaSheetToXlsx } from '../lib/excel';
 import { sanitizeExcelCell } from '../lib/security';
+import { matchesToolSearch } from '../lib/toolDetails';
 import { todayISO, type RegrindOrder, type ToolType, type ToolUnit } from '../types/domain';
+import { ToolSpecInline } from './ToolSpecDetails';
 
 interface Props {
   order?: RegrindOrder | null;
@@ -117,18 +119,10 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
   const [remarks, setRemarks] = useState<Record<string, string>>({});
 
   const filteredPool = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    if (!q) return selectablePool;
-    return selectablePool.filter((u) => {
-      const tt = toolTypeMap[u.toolCode];
-      return (
-        u.unitId.toLowerCase().includes(q) ||
-        u.toolCode.toLowerCase().includes(q) ||
-        (u.identNr || '').toLowerCase().includes(q) ||
-        (tt?.brand || '').toLowerCase().includes(q) ||
-        (tt?.specification || '').toLowerCase().includes(q)
-      );
-    });
+    if (!pickerSearch.trim()) return selectablePool;
+    return selectablePool.filter((u) =>
+      matchesToolSearch(pickerSearch, toolTypeMap[u.toolCode], u)
+    );
   }, [pickerSearch, selectablePool, toolTypeMap]);
 
   const rows = useMemo(() => {
@@ -539,7 +533,7 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                     type="text"
                     value={pickerSearch}
                     onChange={(e) => setPickerSearch(e.target.value)}
-                    placeholder="Cari Unit_ID, Ident Nr, Brand, atau Spesifikasi..."
+                    placeholder="Cari Unit_ID, Ident Nr, Brand, Tipe, Material, atau Spesifikasi..."
                     className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] pl-8 pr-3 py-1.5 text-xs"
                   />
                 </div>
@@ -563,7 +557,7 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
               {filteredPool.length === 0 ? (
                 <p className="text-slate-600 dark:text-slate-400 py-2">Tidak ada unit yang cocok.</p>
               ) : (
-                <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 pt-1">
+                <div className="max-h-52 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   {filteredPool.map((u) => {
                     const tt = toolTypeMap[u.toolCode];
                     const checked = selectedIds.includes(u.unitId);
@@ -580,18 +574,18 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleUnit(u.unitId)}
-                          className="mt-0.5"
+                          className="mt-0.5 shrink-0"
                         />
                         <div className="min-w-0 leading-tight">
                           <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {u.unitId}{' '}
-                            <span className="font-normal text-xs text-slate-600 dark:text-slate-400">
-                              ({tt?.brand || u.toolCode})
-                            </span>
+                            {u.unitId}
+                            {u.identNr ? (
+                              <span className="font-normal text-slate-600 dark:text-slate-400">
+                                {' '}· Ident {u.identNr}
+                              </span>
+                            ) : null}
                           </div>
-                          <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
-                            {tt?.specification || '—'}
-                          </div>
+                          <ToolSpecInline toolType={tt} fallbackCode={u.toolCode} className="mt-0.5" />
                         </div>
                       </label>
                     );

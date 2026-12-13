@@ -11,9 +11,11 @@ import {
 } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { QrLabelModal } from '../components/QrLabelModal';
+import { ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
 import { exportRowsToXlsx } from '../lib/excel';
+import { formatToolSelectOption, getToolDetailFields, matchesToolSearch } from '../lib/toolDetails';
 import { buildRegisterUnitInputs } from '../lib/toolRegistration';
 import {
   fetchMovementLogs,
@@ -111,7 +113,6 @@ export const ToolUnitsPage: React.FC<Props> = ({
   const canCreate = canEditMaster(profile?.role);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return toolUnits.filter((u) => {
       if (statusFilter !== 'ALL' && u.currentStatus !== statusFilter) return false;
       const tt = toolTypeMap[u.toolCode];
@@ -119,14 +120,8 @@ export const ToolUnitsPage: React.FC<Props> = ({
       if (agingOnly && !isUnitAgingOverdue(u, vendorMap, settings)) {
         return false;
       }
-      if (!q) return true;
-      return (
-        u.unitId.toLowerCase().includes(q) ||
-        u.toolCode.toLowerCase().includes(q) ||
-        (u.identNr && u.identNr.toLowerCase().includes(q)) ||
-        (u.currentMachineId && u.currentMachineId.toLowerCase().includes(q)) ||
-        (tt?.specification && tt.specification.toLowerCase().includes(q))
-      );
+      if (!search.trim()) return true;
+      return matchesToolSearch(search, tt, u, [u.currentMachineId]);
     });
   }, [toolUnits, toolTypeMap, vendorMap, search, statusFilter, categoryFilter, agingOnly, settings]);
 
@@ -758,10 +753,29 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   {detailUnit.currentVendorId ? ` · ${detailUnit.currentVendorId}` : ''}
                 </dd>
               </div>
-              <div>
-                <dt className="text-slate-600 dark:text-slate-400">Spesifikasi</dt>
-                <dd className="font-mono mt-0.5">{toolTypeMap[detailUnit.toolCode]?.specification || '—'}</dd>
-              </div>
+              {(() => {
+                const d = getToolDetailFields(toolTypeMap[detailUnit.toolCode], detailUnit.toolCode);
+                return (
+                  <>
+                    <div>
+                      <dt className="text-slate-600 dark:text-slate-400">Brand / Tipe Alat</dt>
+                      <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                        {d.brand} · {d.toolType}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-600 dark:text-slate-400">Material</dt>
+                      <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">{d.material}</dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-slate-600 dark:text-slate-400">Spesifikasi</dt>
+                      <dd className="font-mono font-semibold text-blue-700 dark:text-cyan-300 mt-0.5">
+                        {d.specification}
+                      </dd>
+                    </div>
+                  </>
+                );
+              })()}
               <div>
                 <dt className="text-slate-600 dark:text-slate-400">Regrind / Life</dt>
                 <dd className="font-mono mt-0.5 tabular-nums">
@@ -951,7 +965,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 <option value="">— Pilih Kode Alat —</option>
                 {toolTypes.map((t) => (
                   <option key={t.toolCode} value={t.toolCode}>
-                    {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
+                    {formatToolSelectOption(t)}
                   </option>
                 ))}
               </select>
@@ -1026,10 +1040,11 @@ export const ToolUnitsPage: React.FC<Props> = ({
           )}
 
           {newToolCode && toolTypeMap[newToolCode] && (
-            <div className="rounded-md bg-slate-100 dark:bg-[#0B1220] px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-300">
-              Spek Master: {toolTypeMap[newToolCode].specification} ·{' '}
-              {toolTypeMap[newToolCode].material} · Max Regrind {toolTypeMap[newToolCode].maxRegrind}
-            </div>
+            <ToolSpecSummaryBox
+              toolType={toolTypeMap[newToolCode]}
+              toolCode={newToolCode}
+              extraNote={`Nama: ${toolTypeMap[newToolCode].toolName || '—'} · Max Regrind ${toolTypeMap[newToolCode].maxRegrind} · Rak ${toolTypeMap[newToolCode].defaultRack || '—'}`}
+            />
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

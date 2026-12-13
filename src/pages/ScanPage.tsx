@@ -19,10 +19,12 @@ import {
   type OpnameScanEntry,
   type OpnameScope,
 } from '../components/StockOpnamePanel';
+import { ToolSpecInline } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { formatUserError } from '../lib/errors';
 import { saveOfflineDraft } from '../lib/offlineQueue';
+import { getToolDetailFields, matchesToolSearch } from '../lib/toolDetails';
 import {
   executeMovementTransaction,
   fetchUnitById,
@@ -369,16 +371,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     const q = searchInput.trim().toLowerCase();
     if (!q || (unit && unit.unitId.toLowerCase() === q)) return [];
     return toolUnits
-      .filter((u) => {
-        const tt = toolTypeMap[u.toolCode];
-        return (
-          u.unitId.toLowerCase().includes(q) ||
-          u.toolCode.toLowerCase().includes(q) ||
-          (u.identNr && u.identNr.toLowerCase().includes(q)) ||
-          (tt?.specification && tt.specification.toLowerCase().includes(q)) ||
-          (tt?.toolName && tt.toolName.toLowerCase().includes(q))
-        );
-      })
+      .filter((u) => matchesToolSearch(searchInput, toolTypeMap[u.toolCode], u))
       .slice(0, 8);
   }, [searchInput, toolUnits, toolTypeMap, unit]);
 
@@ -734,7 +727,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             {suggestions.length > 0 && (
               <div className="mt-2 divide-y divide-slate-200 dark:divide-[#1E2D45] rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50/90 dark:bg-[#0B1220]">
                 {suggestions.map((s) => {
-                  const sp = toolTypeMap[s.toolCode]?.specification;
+                  const tt = toolTypeMap[s.toolCode];
                   return (
                     <button
                       key={s.unitId}
@@ -746,17 +739,13 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           void loadUnit(s.unitId);
                         }
                       }}
-                      className="exec-touch w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
+                      className="exec-touch w-full px-3 py-2 flex items-start justify-between gap-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-[#16233A] cursor-pointer"
                     >
                       <div className="min-w-0">
                         <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {s.unitId}
                         </div>
-                        {sp && (
-                          <div className="font-mono text-xs text-slate-600 dark:text-slate-300 truncate">
-                            {sp}
-                          </div>
-                        )}
+                        <ToolSpecInline toolType={tt} fallbackCode={s.toolCode} className="mt-0.5" />
                       </div>
                       <span className={`font-mono text-xs shrink-0 ${STATUS_META[s.currentStatus].textClass}`}>
                         {s.currentStatus}
@@ -874,15 +863,11 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                   <div className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
                     {unit.unitId}
                   </div>
-                  {spec?.specification && (
-                    <div className="mt-0.5 font-mono text-sm font-semibold text-blue-700 dark:text-cyan-300">
-                      {spec.specification}
-                    </div>
-                  )}
-                  <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                    {unit.toolCode} · {spec?.toolName || '—'} · {spec?.toolType || 'Alat Potong'} ·{' '}
-                    {spec?.material || '—'}
+                  <div className="mt-0.5 font-mono text-xs text-slate-600 dark:text-slate-400">
+                    {unit.toolCode}
+                    {spec?.toolName ? ` · ${spec.toolName}` : ''}
                   </div>
+                  <ToolSpecInline toolType={spec} fallbackCode={unit.toolCode} className="mt-1" />
                 </div>
                 <div className="sm:text-right">
                   <div className={`font-mono text-sm font-semibold ${STATUS_META[unit.currentStatus].textClass}`}>
@@ -1302,7 +1287,9 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           </>
         }
       >
-        {unit && activity && (
+        {unit && activity && (() => {
+          const d = getToolDetailFields(spec, unit.toolCode);
+          return (
           <dl className="space-y-2.5 text-xs">
             <div className="flex justify-between gap-2">
               <dt className="text-slate-600 dark:text-slate-400 shrink-0">Unit_ID</dt>
@@ -1310,14 +1297,24 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 {unit.unitId}
               </dd>
             </div>
-            {spec?.specification && (
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-600 dark:text-slate-400 shrink-0">Spesifikasi</dt>
-                <dd className="font-mono font-semibold text-blue-700 dark:text-cyan-300 text-right">
-                  {spec.specification}
-                </dd>
-              </div>
-            )}
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Brand</dt>
+              <dd className="font-semibold text-slate-900 dark:text-slate-100 text-right">{d.brand}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Tipe Alat</dt>
+              <dd className="font-semibold text-slate-900 dark:text-slate-100 text-right">{d.toolType}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Material</dt>
+              <dd className="font-semibold text-slate-900 dark:text-slate-100 text-right">{d.material}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Spesifikasi</dt>
+              <dd className="font-mono font-semibold text-blue-700 dark:text-cyan-300 text-right">
+                {d.specification}
+              </dd>
+            </div>
             <div className="flex justify-between gap-2">
               <dt className="text-slate-600 dark:text-slate-400 shrink-0">Aktivitas</dt>
               <dd className="font-semibold text-blue-700 dark:text-cyan-300 text-right">{activity}</dd>
@@ -1354,7 +1351,8 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               </dd>
             </div>
           </dl>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

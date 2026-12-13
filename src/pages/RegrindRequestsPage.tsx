@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, ExternalLink, Plus, Search, X } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { ToolSpecInline, ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
 import { isSafeHttpUrl } from '../lib/security';
 import { getEligibleTicketTools, getMachineTicketCandidates } from '../lib/regrindRequests';
+import { formatToolSelectOption, matchesToolSearch } from '../lib/toolDetails';
 import {
   createRegrindRequest,
   executeMovementTransaction,
@@ -65,20 +67,17 @@ export const RegrindRequestsPage: React.FC = () => {
   const pendingCount = statusCounts.pending;
 
   const filteredRequests = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return regrindRequests.filter((r) => {
       if (statusFilter !== 'ALL' && r.processStatus !== statusFilter) return false;
-      if (!q) return true;
-      const spec = toolTypeMap[r.toolCode]?.specification || '';
-      return (
-        r.ticketId.toLowerCase().includes(q) ||
-        r.machineId.toLowerCase().includes(q) ||
-        r.toolCode.toLowerCase().includes(q) ||
-        spec.toLowerCase().includes(q) ||
-        r.operatorName.toLowerCase().includes(q) ||
-        (r.selectedUnitId && r.selectedUnitId.toLowerCase().includes(q)) ||
-        (r.notes && r.notes.toLowerCase().includes(q))
-      );
+      if (!search.trim()) return true;
+      return matchesToolSearch(search, toolTypeMap[r.toolCode], null, [
+        r.ticketId,
+        r.machineId,
+        r.toolCode,
+        r.operatorName,
+        r.selectedUnitId,
+        r.notes,
+      ]);
     });
   }, [regrindRequests, statusFilter, search, toolTypeMap]);
 
@@ -321,13 +320,11 @@ export const RegrindRequestsPage: React.FC = () => {
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <span className="font-mono text-slate-600 dark:text-slate-400">{r.date}</span> · {r.operatorName}
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                          {r.machineId} · {toolTypeMap[r.toolCode]?.specification || r.toolCode}
+                      <td className="px-3 py-2.5">
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          {r.machineId} · {r.toolCode}
                         </div>
-                        <div className="font-mono text-xs text-slate-600 dark:text-slate-400">
-                          {r.toolCode}
-                        </div>
+                        <ToolSpecInline toolType={toolTypeMap[r.toolCode]} fallbackCode={r.toolCode} className="mt-0.5" />
                       </td>
                       <td className="px-3 py-2.5">
                         <div>
@@ -454,10 +451,11 @@ export const RegrindRequestsPage: React.FC = () => {
 
                   <div className="border-t border-slate-100 dark:border-[#1E2D45] pt-2 space-y-1">
                     <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                      {r.machineId} · {toolTypeMap[r.toolCode]?.specification || r.toolCode}
+                      {r.machineId} · {r.toolCode}
                     </div>
+                    <ToolSpecInline toolType={toolTypeMap[r.toolCode]} fallbackCode={r.toolCode} />
                     <div className="font-mono text-xs text-slate-600 dark:text-slate-400">
-                      {r.toolCode} · {r.condition}
+                      {r.condition}
                       {r.actualUsage ? ` · ${r.actualUsage}` : ''}
                     </div>
                     {r.notes && <div className="text-xs text-slate-600 dark:text-slate-400">{r.notes}</div>}
@@ -622,11 +620,18 @@ export const RegrindRequestsPage: React.FC = () => {
               </option>
               {eligibleTools.map((t) => (
                 <option key={t.toolCode} value={t.toolCode}>
-                  {t.specification ? `${t.specification} — ` : ''}
-                  {t.toolCode} ({t.toolName}) · {mountedCountByCode[t.toolCode]} terpasang
+                  {formatToolSelectOption(t, `${mountedCountByCode[t.toolCode]} terpasang`)}
                 </option>
               ))}
             </select>
+            {toolCode && toolTypeMap[toolCode] && (
+              <ToolSpecSummaryBox
+                toolType={toolTypeMap[toolCode]}
+                toolCode={toolCode}
+                extraNote={`${toolTypeMap[toolCode].toolName || toolCode} · ${mountedCountByCode[toolCode] ?? 0} unit terpasang di ${machineId}`}
+                className="mt-2"
+              />
+            )}
             {machineId && eligibleTools.length === 0 && (
               <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
                 {unmappedMountedCodes.length > 0
@@ -726,13 +731,11 @@ export const RegrindRequestsPage: React.FC = () => {
       >
         {rejectTarget && (
           <form onSubmit={handleConfirmReject} className="space-y-3 text-xs">
-            <p className="text-slate-700 dark:text-slate-300">
-              {rejectTarget.machineId} ·{' '}
-              <span className="font-mono font-semibold">
-                {toolTypeMap[rejectTarget.toolCode]?.specification || rejectTarget.toolCode}
-              </span>{' '}
-              ({rejectTarget.toolCode})
-            </p>
+            <ToolSpecSummaryBox
+              toolType={toolTypeMap[rejectTarget.toolCode]}
+              toolCode={rejectTarget.toolCode}
+              extraNote={`Mesin: ${rejectTarget.machineId} · Kode Alat: ${rejectTarget.toolCode}`}
+            />
             <div>
               <label htmlFor="req-reject-reason" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
                 Alasan Penolakan *
@@ -814,16 +817,18 @@ export const RegrindRequestsPage: React.FC = () => {
                 {confirmTarget.req.machineId} · {confirmTarget.req.operatorName}
               </dd>
             </div>
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 space-y-1.5">
               <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 Unit_ID Terpilih
               </dt>
-              <dd className="font-mono font-bold text-blue-700 dark:text-cyan-400 mt-0.5">
-                {confirmTarget.unitId} ·{' '}
-                <span className="font-normal text-slate-700 dark:text-slate-300">
-                  {toolTypeMap[confirmTarget.req.toolCode]?.specification || confirmTarget.req.toolCode}
-                </span>
+              <dd className="font-mono font-bold text-blue-700 dark:text-cyan-400">
+                {confirmTarget.unitId}
               </dd>
+              <ToolSpecSummaryBox
+                toolType={toolTypeMap[confirmTarget.req.toolCode]}
+                toolCode={confirmTarget.req.toolCode}
+                extraNote={`Kode Alat: ${confirmTarget.req.toolCode}`}
+              />
             </div>
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">

@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { ToolSpecInline, ToolSpecSummaryBox } from '../components/ToolSpecDetails';
 import { useApp } from '../context/AppContext';
 import { formatUserError } from '../lib/errors';
+import { formatToolSelectOption, matchesToolSearch } from '../lib/toolDetails';
 import {
   addToolMachine,
   removeToolMachine,
@@ -48,16 +50,8 @@ export const MasterDataPage: React.FC = () => {
   const q = search.trim().toLowerCase();
 
   const filteredTools = useMemo(
-    () =>
-      toolTypes.filter(
-        (t) =>
-          !q ||
-          t.toolCode.toLowerCase().includes(q) ||
-          t.toolName.toLowerCase().includes(q) ||
-          t.specification.toLowerCase().includes(q) ||
-          t.brand.toLowerCase().includes(q)
-      ),
-    [toolTypes, q]
+    () => toolTypes.filter((t) => !q || matchesToolSearch(search, t)),
+    [toolTypes, search, q]
   );
 
   const filteredMachines = useMemo(
@@ -76,16 +70,13 @@ export const MasterDataPage: React.FC = () => {
     () =>
       toolMachines.filter((r) => {
         if (!q) return true;
-        const sp = toolTypeMap[r.toolCode]?.specification || '';
-        const mn = machineMap[r.machineId]?.machineName || '';
-        return (
-          r.toolCode.toLowerCase().includes(q) ||
-          r.machineId.toLowerCase().includes(q) ||
-          sp.toLowerCase().includes(q) ||
-          mn.toLowerCase().includes(q)
-        );
+        return matchesToolSearch(search, toolTypeMap[r.toolCode], null, [
+          r.toolCode,
+          r.machineId,
+          machineMap[r.machineId]?.machineName,
+        ]);
       }),
-    [toolMachines, toolTypeMap, machineMap, q]
+    [toolMachines, toolTypeMap, machineMap, search, q]
   );
 
   const saveTool = async (e: React.FormEvent) => {
@@ -451,7 +442,7 @@ export const MasterDataPage: React.FC = () => {
                 <option value="">— Pilih Ukuran / Kode Alat —</option>
                 {toolTypes.map((t) => (
                   <option key={t.toolCode} value={t.toolCode}>
-                    {t.specification ? `${t.specification} — ` : ''}{t.toolCode} ({t.toolName})
+                    {formatToolSelectOption(t)}
                   </option>
                 ))}
               </select>
@@ -487,20 +478,26 @@ export const MasterDataPage: React.FC = () => {
             </form>
           )}
 
+          {editable && relTool && toolTypeMap[relTool] && (
+            <ToolSpecSummaryBox
+              toolType={toolTypeMap[relTool]}
+              toolCode={relTool}
+              extraNote={`Kode: ${relTool} · ${toolTypeMap[relTool].toolName || '—'}`}
+            />
+          )}
+
           <div className="md:hidden space-y-2.5">
             {filteredRels.map((r) => {
-              const sp = toolTypeMap[r.toolCode]?.specification;
+              const tt = toolTypeMap[r.toolCode];
               const mn = machineMap[r.machineId]?.machineName;
               return (
                 <div key={r.id} className="exec-card bg-white dark:bg-[#111B2E] p-3.5 text-xs flex items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
-                    <div className="font-mono font-bold text-slate-900 dark:text-slate-100 break-words">
-                      {sp || r.toolCode}
-                    </div>
-                    <div className="font-mono text-xs text-slate-600 dark:text-slate-400">
-                      {r.toolCode} &rarr; <span className="text-slate-900 dark:text-slate-100 font-semibold">{r.machineId}</span>
+                    <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      {r.toolCode} &rarr; {r.machineId}
                       {mn ? ` · ${mn}` : ''}
                     </div>
+                    <ToolSpecInline toolType={tt} fallbackCode={r.toolCode} />
                     {r.notes && <div className="text-xs text-slate-600 dark:text-slate-400">{r.notes}</div>}
                   </div>
                   {editable && (
@@ -538,17 +535,15 @@ export const MasterDataPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">
                 {filteredRels.map((r) => {
-                  const sp = toolTypeMap[r.toolCode]?.specification;
+                  const tt = toolTypeMap[r.toolCode];
                   const mn = machineMap[r.machineId]?.machineName;
                   return (
                   <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-[#16233A]">
                     <td className="px-4 py-2">
                       <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {sp || r.toolCode}
-                      </div>
-                      <div className="font-mono text-xs text-slate-600 dark:text-slate-400">
                         {r.toolCode}
                       </div>
+                      <ToolSpecInline toolType={tt} fallbackCode={r.toolCode} className="mt-0.5" />
                     </td>
                     <td className="px-4 py-2">
                       <span className="font-mono font-medium">{r.machineId}</span>
