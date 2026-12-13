@@ -516,6 +516,33 @@ describe('Collection: regrindOrders (10 Roles & Qty/Status Invariants)', () => {
         db.doc(`regrindOrders/${orderId}`).set(buildValidRegrindOrder(orderId, acct.uid))
       );
 
+      // Changing vendor on DRAFT order (qtySent == 0) allowed for operator & doc-editor roles
+      await (isOp || isDocOnly ? assertSucceeds : assertFails)(
+        db.doc('regrindOrders/ORD-001').update({
+          vendorId: 'VND-02',
+          vendorName: 'PT Tajam Presisi',
+          updatedAt: '2026-12-05T02:55:00.000Z',
+        })
+      );
+      if (isOp || isDocOnly) {
+        await assertSucceeds(
+          db.doc('regrindOrders/ORD-001').update({
+            vendorId: 'VND-01',
+            vendorName: 'PT Asah Presisi',
+            updatedAt: '2026-12-05T02:56:00.000Z',
+          })
+        );
+      }
+
+      // Changing vendor on shipped order (qtySent > 0) denied even for ADMIN
+      await assertFails(
+        db.doc('regrindOrders/ORD-VENDOR').update({
+          vendorId: 'VND-02',
+          vendorName: 'PT Tajam Presisi',
+          updatedAt: '2026-12-05T02:57:00.000Z',
+        })
+      );
+
       await (isOp || isDocOnly ? assertSucceeds : assertFails)(
         db.doc('regrindOrders/ORD-001').update({
           noBc: `BC-${role}`,

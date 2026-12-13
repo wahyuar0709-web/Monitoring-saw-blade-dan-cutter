@@ -583,20 +583,23 @@ service cloud.firestore {
         && (isAdmin() || (incoming().status == 'DRAFT' && incoming().qtySent == 0 && incoming().qtyReceived == 0));
       allow update: if isValidId(orderId) && isValidRegrindOrder(incoming(), orderId)
         && incoming().createdByUid == existing().createdByUid
-        && incoming().vendorId == existing().vendorId
+        && (
+          (incoming().vendorId == existing().vendorId && incoming().get('vendorName', '') == existing().get('vendorName', '')) ||
+          (existing().qtySent == 0 && existing().status == 'DRAFT' && incoming().qtySent == 0 && incoming().status == 'DRAFT' && exists(/databases/$(database)/documents/vendors/$(incoming().vendorId)))
+        )
         && isValidOrderInvariants(incoming())
         && (existing().status != 'SELESAI' || isSpv())
         && (incoming().status != 'SELESAI' || isSpv() || (incoming().qtySent > 0 && incoming().qtyReceived >= incoming().qtySent))
         && (
           isAdmin() ||
           (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'tglPr', 'noPo', 'tglPo', 'tglAjukanBc', 'tglBc', 'noBc', 'bcType',
+            'vendorId', 'vendorName', 'tglPr', 'noPo', 'tglPo', 'tglAjukanBc', 'tglBc', 'noBc', 'bcType',
             'tglJadwalPickup', 'noSj', 'tglVendorSelesai', 'totalCost', 'notes',
             'tglKirim', 'tglTerima', 'unitIdsPlanned', 'unitIdsSent', 'unitIdsReceived',
             'qtySent', 'qtyReceived', 'status', 'updatedAt'
           ])) ||
           (isDocEditor() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'tglPr', 'noPo', 'tglPo', 'tglAjukanBc', 'tglBc', 'noBc', 'bcType',
+            'vendorId', 'vendorName', 'tglPr', 'noPo', 'tglPo', 'tglAjukanBc', 'tglBc', 'noBc', 'bcType',
             'tglJadwalPickup', 'noSj', 'tglVendorSelesai', 'totalCost', 'notes',
             'unitIdsPlanned', 'updatedAt'
           ]))

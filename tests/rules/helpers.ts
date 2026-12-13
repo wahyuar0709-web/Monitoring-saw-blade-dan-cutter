@@ -654,6 +654,10 @@ export async function seedBaselineFixture(env: RulesTestEnvironment): Promise<vo
     batch.set(db.doc('machines/MC-01'), buildValidMachine('MC-01', { updatedAt: '2026-12-01' }));
     batch.set(db.doc('toolMachines/SB-350__MC-01'), buildValidToolMachine('SB-350__MC-01'));
     batch.set(db.doc('vendors/VND-01'), buildValidVendor('VND-01', { updatedAt: '2026-12-01' }));
+    batch.set(
+      db.doc('vendors/VND-02'),
+      buildValidVendor('VND-02', { vendorName: 'PT Tajam Presisi', updatedAt: '2026-12-01' })
+    );
 
     batch.set(
       db.doc('movementLogs/TRX-001'),

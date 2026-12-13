@@ -1823,6 +1823,8 @@ export async function updateRegrindOrderMeta(
   patch: Partial<
     Pick<
       RegrindOrder,
+      | 'vendorId'
+      | 'vendorName'
       | 'tglPr'
       | 'noPo'
       | 'tglPo'
@@ -1844,6 +1846,20 @@ export async function updateRegrindOrderMeta(
   const cleanOrderId = sanitizeId(orderId);
   if (!cleanOrderId) throw new Error('Order_ID tidak valid.');
   const safePatch: Record<string, unknown> = {};
+  if (patch.vendorId !== undefined) {
+    const nextVendorId = sanitizeId(patch.vendorId).slice(0, 20);
+    if (!nextVendorId) throw new Error('Vendor wajib dipilih.');
+    if (
+      existingOrder &&
+      (existingOrder.qtySent > 0 || existingOrder.status !== 'DRAFT') &&
+      nextVendorId !== existingOrder.vendorId
+    ) {
+      throw new Error('Vendor tidak bisa diubah setelah unit dikirim dari order ini.');
+    }
+    safePatch.vendorId = nextVendorId;
+    safePatch.vendorName =
+      String(patch.vendorName ?? nextVendorId).trim().slice(0, 120) || nextVendorId;
+  }
   if (patch.tglPr !== undefined) safePatch.tglPr = String(patch.tglPr).trim().slice(0, 20);
   if (patch.noPo !== undefined) {
     const val = String(patch.noPo).trim().slice(0, 60);
