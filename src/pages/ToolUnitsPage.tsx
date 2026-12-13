@@ -42,6 +42,7 @@ import {
 interface Props {
   initialStatusFilter?: 'ALL' | ToolStatus;
   initialAgingOnly?: boolean;
+  initialSearch?: string;
   onNavigate: (page: string, unitId?: string, statusFilter?: 'ALL' | ToolStatus) => void;
 }
 
@@ -50,6 +51,7 @@ const PAGE_SIZE = 25;
 export const ToolUnitsPage: React.FC<Props> = ({
   initialStatusFilter,
   initialAgingOnly,
+  initialSearch,
   onNavigate,
 }) => {
   const {
@@ -59,14 +61,16 @@ export const ToolUnitsPage: React.FC<Props> = ({
     toolTypes,
     toolTypeMap,
     toolUnits,
+    machineMap,
     vendorMap,
     refreshAll,
     refreshUnits,
     notify,
   } = useApp();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch ?? '');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ToolStatus>(initialStatusFilter || 'ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'Saw Blade' | 'Cutter'>('ALL');
+  const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [agingOnly, setAgingOnly] = useState(Boolean(initialAgingOnly));
   const [page, setPage] = useState(1);
   const resetPage = useCallback(() => setPage(1), []);
@@ -93,6 +97,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
       setPage(1);
     }
   }, [initialAgingOnly]);
+
+  useEffect(() => {
+    if (initialSearch !== undefined) {
+      setSearch(initialSearch);
+      setPage(1);
+    }
+  }, [initialSearch]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [qrItems, setQrItems] = useState<Array<{
@@ -128,18 +139,47 @@ export const ToolUnitsPage: React.FC<Props> = ({
 
   const canCreate = canEditMaster(profile?.role);
 
+  const brandOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(toolTypes.map((t) => t.brand?.trim()).filter((b): b is string => Boolean(b)))
+      ).sort((a, b) => a.localeCompare(b, 'id')),
+    [toolTypes]
+  );
+
   const filtered = useMemo(() => {
     return toolUnits.filter((u) => {
       if (statusFilter !== 'ALL' && u.currentStatus !== statusFilter) return false;
       const tt = toolTypeMap[u.toolCode];
       if (categoryFilter !== 'ALL' && tt?.toolType !== categoryFilter) return false;
+      if (brandFilter !== 'ALL' && (tt?.brand?.trim() || '') !== brandFilter) return false;
       if (agingOnly && !isUnitAgingOverdue(u, vendorMap, settings)) {
         return false;
       }
       if (!search.trim()) return true;
-      return matchesToolSearch(search, tt, u, [u.currentMachineId]);
+      return matchesToolSearch(search, tt, u, [
+        u.currentMachineId,
+        machineMap[u.currentMachineId]?.machineName,
+        u.currentVendorId,
+        vendorMap[u.currentVendorId]?.vendorName,
+        u.currentOrderId,
+        u.storageArea,
+        u.toolId,
+        u.lastActivity,
+      ]);
     });
-  }, [toolUnits, toolTypeMap, vendorMap, search, statusFilter, categoryFilter, agingOnly, settings]);
+  }, [
+    toolUnits,
+    toolTypeMap,
+    machineMap,
+    vendorMap,
+    search,
+    statusFilter,
+    categoryFilter,
+    brandFilter,
+    agingOnly,
+    settings,
+  ]);
 
   const sorted = useMemo(
     () =>
@@ -149,13 +189,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
           case 'unitId':
             return u.unitId;
           case 'toolCode':
-            return `${u.toolCode} ${tt?.toolType || ''}`;
+            return `${tt?.toolName || ''} ${u.toolCode} ${tt?.brand || ''}`;
           case 'spec':
             return tt?.specification || '';
           case 'status':
-            return u.currentStatus;
+            return `${u.currentStatus} ${u.lastActivity || ''}`;
           case 'location':
-            return `${u.currentLocation} ${u.currentMachineId || ''} ${u.currentVendorId || ''}`.trim();
+            return `${u.currentLocation} ${u.currentMachineId || ''} ${u.currentVendorId || ''} ${u.storageArea || tt?.defaultRack || ''}`.trim();
           case 'regrindCount':
             return u.regrindCount;
           case 'days':
@@ -282,6 +322,8 @@ export const ToolUnitsPage: React.FC<Props> = ({
     try {
       const rows = sorted.map((u) => {
         const tt = toolTypeMap[u.toolCode];
+        const maxR = tt?.maxRegrind ?? 4;
+        const days = daysBetween(u.lastEventDate);
         return {
           Unit_ID: u.unitId,
           Kode_Alat: u.toolCode,
@@ -296,12 +338,16 @@ export const ToolUnitsPage: React.FC<Props> = ({
           Lokasi: u.currentLocation,
           Rak_Area: u.storageArea || tt?.defaultRack || '',
           Mesin: u.currentMachineId || '',
+          Nama_Mesin: u.currentMachineId ? machineMap[u.currentMachineId]?.machineName || '' : '',
           Vendor: u.currentVendorId || '',
+          Nama_Vendor: u.currentVendorId ? vendorMap[u.currentVendorId]?.vendorName || '' : '',
           Order_Aktif: u.currentOrderId || '',
           Cycle_ID: u.currentCycleId || '',
           Regrind_Count: u.regrindCount,
-          Max_Regrind: tt?.maxRegrind ?? 4,
+          Max_Regrind: maxR,
+          Sisa_Asah: Math.max(0, maxR - u.regrindCount),
           Life_No: u.lifeNo,
+          Lama_Status_Hari: days ?? '',
           Tgl_Masuk: u.purchaseDate || '',
           Aktivitas_Terakhir: u.lastActivity || '',
           Tgl_Terakhir: u.lastEventDate || '',
@@ -439,7 +485,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
       />
 
       {/* Filters */}
-      <div className="flex flex-col md:flex-row gap-2.5">
+      <div className="flex flex-col lg:flex-row gap-2.5">
         <SearchInput
           className="flex-1"
           value={search}
@@ -447,8 +493,8 @@ export const ToolUnitsPage: React.FC<Props> = ({
             setSearch(val);
             setPage(1);
           }}
-          placeholder="Cari ID Unit, Kode Alat, No. Seri, Mesin, atau Spesifikasi..."
-          ariaLabel="Cari ID Unit, Kode Alat, No. Seri, Mesin, atau Spesifikasi"
+          placeholder="Cari ID Unit, No. Seri, Brand, Mesin, Vendor, Order, atau Spesifikasi..."
+          ariaLabel="Cari ID Unit, No. Seri, Brand, Mesin, Vendor, Order, atau Spesifikasi"
         />
         <select
           aria-label="Filter status unit"
@@ -480,6 +526,24 @@ export const ToolUnitsPage: React.FC<Props> = ({
           <option value="Saw Blade">Saw Blade</option>
           <option value="Cutter">Cutter</option>
         </select>
+        {brandOptions.length > 0 && (
+          <select
+            aria-label="Filter brand alat"
+            value={brandFilter}
+            onChange={(e) => {
+              setBrandFilter(e.target.value);
+              setPage(1);
+            }}
+            className="exec-touch rounded-xl border border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100"
+          >
+            <option value="ALL">Semua Brand</option>
+            {brandOptions.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+        )}
         <button
           type="button"
           aria-pressed={agingOnly}
@@ -503,12 +567,12 @@ export const ToolUnitsPage: React.FC<Props> = ({
         onSelectKey={setSortKey}
         onToggleDir={() => sort.key && toggleSort(sort.key)}
         options={[
-          { key: 'unitId', label: 'ID Unit' },
-          { key: 'toolCode', label: 'Kode / Kategori' },
+          { key: 'unitId', label: 'ID Unit / No. Seri' },
+          { key: 'toolCode', label: 'Alat & Brand' },
           { key: 'spec', label: 'Spesifikasi' },
           { key: 'status', label: 'Status' },
-          { key: 'location', label: 'Lokasi / Mesin' },
-          { key: 'regrindCount', label: 'Jumlah Asah' },
+          { key: 'location', label: 'Lokasi / Penempatan' },
+          { key: 'regrindCount', label: 'Asah / Siklus' },
           { key: 'days', label: 'Lama Status' },
         ]}
       />
@@ -526,9 +590,14 @@ export const ToolUnitsPage: React.FC<Props> = ({
         ) : (
           pageRows.map((u) => {
             const tt = toolTypeMap[u.toolCode];
+            const d = getToolDetailFields(tt, u.toolCode);
             const maxR = tt?.maxRegrind ?? 4;
+            const remainingRegrind = Math.max(0, maxR - u.regrindCount);
             const days = daysBetween(u.lastEventDate);
             const isOverdue = isUnitAgingOverdue(u, vendorMap, settings);
+            const rack = u.storageArea || tt?.defaultRack || '—';
+            const machineName = u.currentMachineId ? machineMap[u.currentMachineId]?.machineName : '';
+            const vendorName = u.currentVendorId ? vendorMap[u.currentVendorId]?.vendorName : '';
             return (
               <div key={u.unitId} className="exec-card bg-white dark:bg-[#111B2E] p-3.5 text-xs space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
@@ -541,39 +610,83 @@ export const ToolUnitsPage: React.FC<Props> = ({
                       className="accent-blue-600 h-4 w-4 mt-0.5 shrink-0"
                     />
                     <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => openDetail(u)}
-                        className="font-mono font-bold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-cyan-400 hover:underline cursor-pointer text-left"
-                      >
-                        {u.unitId}
-                      </button>
-                      <div className="text-xs text-slate-600 dark:text-slate-400">
-                        <span className="font-mono">{u.toolCode}</span> · {tt?.toolType || '—'}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => openDetail(u)}
+                          className="font-mono font-bold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-cyan-400 hover:underline cursor-pointer text-left"
+                        >
+                          {u.unitId}
+                        </button>
+                        {u.specMismatch && (
+                          <span className="font-mono text-[11px] font-semibold text-orange-700 dark:text-orange-400">
+                            · Spek Beda
+                          </span>
+                        )}
                       </div>
+                      <div className="font-medium text-slate-800 dark:text-slate-200">
+                        {tt?.toolName || u.toolCode}
+                      </div>
+                      <div className="text-xs text-slate-600 dark:text-slate-400">
+                        <span className="font-mono">{u.toolCode}</span> · {d.brand} · {d.toolType} · {d.material}
+                      </div>
+                      {(u.identNr || u.toolId) && (
+                        <div className="font-mono text-xs text-slate-600 dark:text-slate-400">
+                          {u.identNr ? `Ident: ${u.identNr}` : ''}
+                          {u.identNr && u.toolId ? ' · ' : ''}
+                          {u.toolId ? `Tool ID: ${u.toolId}` : ''}
+                        </div>
+                      )}
                     </div>
                   </div>
-                  <span className={`font-mono font-semibold shrink-0 ${STATUS_META[u.currentStatus].textClass}`}>
-                    {u.currentStatus}
-                  </span>
+                  <div className="text-right shrink-0">
+                    <span className={`font-mono font-semibold block ${STATUS_META[u.currentStatus].textClass}`}>
+                      {u.currentStatus}
+                    </span>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400 block">
+                      {u.lastActivity || '—'}
+                    </span>
+                  </div>
                 </div>
                 <div className="font-mono text-xs text-slate-800 dark:text-slate-200 break-words">
-                  {tt?.specification || '—'}
+                  {d.specification}
                 </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-slate-600 dark:text-slate-400">
-                  <span>
-                    {u.currentLocation}
-                    {u.currentMachineId ? ` · ${u.currentMachineId}` : ''}
-                    {u.currentVendorId ? ` · ${u.currentVendorId}` : ''}
-                  </span>
-                  <span className={u.regrindCount >= maxR ? 'text-red-700 dark:text-red-400 font-semibold' : ''}>
-                    Asah: {u.regrindCount}/{maxR}
-                  </span>
-                  <span className={isOverdue ? 'text-amber-800 dark:text-amber-300 font-semibold' : ''}>
-                    Lama Status: {days !== null ? `${days} hari` : '—'}
-                  </span>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-[#1E2D45] pt-2">
+                  <div>
+                    <span className="text-slate-600 dark:text-slate-400">Penempatan: </span>
+                    <span className="font-mono text-slate-800 dark:text-slate-200">
+                      {u.currentLocation === 'MESIN' && u.currentMachineId
+                        ? `${u.currentMachineId}${machineName ? ` (${machineName})` : ''}`
+                        : u.currentLocation === 'VENDOR'
+                        ? `${u.currentVendorId || 'Vendor'}${vendorName ? ` (${vendorName})` : ''}${u.currentOrderId ? ` · ${u.currentOrderId}` : ''}`
+                        : `${u.currentLocation} · Rak ${rack}${u.currentOrderId ? ` · ${u.currentOrderId}` : ''}`}
+                    </span>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <span className={u.regrindCount >= maxR ? 'text-red-700 dark:text-red-400 font-semibold' : 'text-slate-800 dark:text-slate-200'}>
+                      Asah {u.regrindCount}/{maxR}x
+                    </span>{' '}
+                    <span>(Sisa {remainingRegrind}x · #{u.lifeNo})</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-600 dark:text-slate-400">Masuk: </span>
+                    <span className="font-mono">{u.purchaseDate || '—'}</span>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <span className={isOverdue ? 'text-amber-800 dark:text-amber-300 font-semibold' : ''}>
+                      {days !== null ? `${days} hari` : '—'}
+                    </span>
+                    {u.lastEventDate ? ` (${u.lastEventDate})` : ''}
+                  </div>
                 </div>
                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 dark:border-[#1E2D45] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => openDetail(u)}
+                    className="exec-touch exec-btn-secondary inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer"
+                  >
+                    Detail
+                  </button>
                   <button
                     type="button"
                     onClick={() => openBatchQr([u.unitId])}
@@ -622,13 +735,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
                     className="accent-blue-600 h-4 w-4"
                   />
                 </th>
-                <SortableTh label="ID Unit" sortKey="unitId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
-                <SortableTh label="Kode / Kategori" sortKey="toolCode" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="ID Unit / No. Seri" sortKey="unitId" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Alat & Brand" sortKey="toolCode" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
                 <SortableTh label="Spesifikasi" sortKey="spec" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
-                <SortableTh label="Status" sortKey="status" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
-                <SortableTh label="Lokasi / Mesin" sortKey="location" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
-                <SortableTh label="Asah" sortKey="regrindCount" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
-                <SortableTh label="Lama Status" sortKey="days" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                <SortableTh label="Status & Aktivitas" sortKey="status" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Lokasi / Penempatan" sortKey="location" sort={sort} onSort={toggleSort} className="px-3 py-2.5" />
+                <SortableTh label="Asah / Siklus" sortKey="regrindCount" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
+                <SortableTh label="Lama Status / Tgl" sortKey="days" sort={sort} onSort={toggleSort} align="right" className="px-3 py-2.5" />
                 <th className="px-3 py-2.5 text-right">Aksi</th>
               </tr>
             </thead>
@@ -648,64 +761,153 @@ export const ToolUnitsPage: React.FC<Props> = ({
               ) : (
                 pageRows.map((u) => {
                   const tt = toolTypeMap[u.toolCode];
+                  const d = getToolDetailFields(tt, u.toolCode);
                   const maxR = tt?.maxRegrind ?? 4;
+                  const remainingRegrind = Math.max(0, maxR - u.regrindCount);
                   const days = daysBetween(u.lastEventDate);
                   const isOverdue = isUnitAgingOverdue(u, vendorMap, settings);
+                  const rack = u.storageArea || tt?.defaultRack || '—';
+                  const machineName = u.currentMachineId
+                    ? machineMap[u.currentMachineId]?.machineName || ''
+                    : '';
+                  const vendorName = u.currentVendorId
+                    ? vendorMap[u.currentVendorId]?.vendorName || ''
+                    : '';
 
                   return (
                     <tr
                       key={u.unitId}
-                      className="h-10 hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
+                      className="hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors align-top"
                     >
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2.5">
                         <input
                           type="checkbox"
                           aria-label={`Pilih unit ${u.unitId}`}
                           checked={selectedIds.includes(u.unitId)}
                           onChange={() => toggleSelect(u.unitId)}
-                          className="accent-blue-600 h-4 w-4"
+                          className="accent-blue-600 h-4 w-4 mt-0.5"
                         />
                       </td>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(u)}
+                            className="font-mono font-semibold text-slate-900 dark:text-slate-100 hover:text-blue-700 dark:hover:text-cyan-400 hover:underline cursor-pointer text-left"
+                          >
+                            {u.unitId}
+                          </button>
+                          {u.specMismatch && (
+                            <span className="font-mono text-[11px] font-semibold text-orange-700 dark:text-orange-400">
+                              · Spek Beda
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          {u.identNr
+                            ? `Ident: ${u.identNr}`
+                            : u.toolId
+                            ? `Tool ID: ${u.toolId}`
+                            : u.purchaseDate
+                            ? `Masuk: ${u.purchaseDate}`
+                            : '—'}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 min-w-[180px] max-w-[240px]">
+                        <div className="font-medium text-slate-900 dark:text-slate-100 truncate" title={tt?.toolName || u.toolCode}>
+                          {tt?.toolName || u.toolCode}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          <span className="font-mono">{u.toolCode}</span> · {d.brand} · {d.toolType} · {d.material}
+                        </div>
+                      </td>
+                      <td
+                        className="px-3 py-2.5 font-mono text-xs font-medium text-slate-800 dark:text-slate-100 min-w-[170px] max-w-[230px] break-words"
+                        title={d.specification}
+                      >
+                        {d.specification}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className={`font-mono font-semibold ${STATUS_META[u.currentStatus].textClass}`}>
+                          {u.currentStatus}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          {u.lastActivity || '—'}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 min-w-[160px] max-w-[220px]">
+                        {u.currentLocation === 'MESIN' && u.currentMachineId ? (
+                          <>
+                            <div className="font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                              Mesin {u.currentMachineId}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5" title={machineName}>
+                              {machineName || 'Area Produksi'}
+                            </div>
+                          </>
+                        ) : u.currentLocation === 'VENDOR' ? (
+                          <>
+                            <div className="font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                              Vendor {u.currentVendorId || '—'}
+                            </div>
+                            <div
+                              className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5"
+                              title={[vendorName, u.currentOrderId].filter(Boolean).join(' · ')}
+                            >
+                              {vendorName || 'Vendor Asah'}
+                              {u.currentOrderId ? ` · ${u.currentOrderId}` : ''}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                              {u.currentLocation}
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                              Rak: {rack}
+                              {u.currentOrderId ? ` · ${u.currentOrderId}` : ''}
+                            </div>
+                          </>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-right tabular-nums whitespace-nowrap">
+                        <div
+                          className={
+                            u.regrindCount >= maxR
+                              ? 'text-red-700 dark:text-red-400 font-semibold'
+                              : remainingRegrind === 1 && maxR > 0
+                              ? 'text-amber-800 dark:text-amber-300 font-semibold'
+                              : 'text-slate-900 dark:text-slate-100 font-semibold'
+                          }
+                        >
+                          {u.regrindCount}/{maxR}x
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          Siklus #{u.lifeNo} · Sisa {remainingRegrind}x
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-right tabular-nums whitespace-nowrap">
+                        <div
+                          className={
+                            isOverdue
+                              ? 'text-amber-800 dark:text-amber-300 font-semibold'
+                              : 'text-slate-800 dark:text-slate-200 font-medium'
+                          }
+                        >
+                          {days !== null ? `${days} hari` : '—'}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                          {isOverdue ? `Lewat · ${u.lastEventDate || '—'}` : u.lastEventDate || '—'}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-2">
                         <button
                           type="button"
                           onClick={() => openDetail(u)}
-                          className="hover:text-blue-700 dark:hover:text-cyan-400 hover:underline cursor-pointer"
+                          className="text-slate-700 dark:text-slate-300 hover:text-blue-700 dark:hover:text-cyan-400 hover:underline font-medium cursor-pointer"
                         >
-                          {u.unitId}
+                          Detail
                         </button>
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-slate-700 dark:text-slate-300">
-                        <span className="font-mono">{u.toolCode}</span>
-                        <span className="text-slate-600 dark:text-slate-400"> · {tt?.toolType || '—'}</span>
-                      </td>
-                      <td
-                        className="px-3 py-2 font-mono text-xs font-medium text-slate-800 dark:text-slate-100 max-w-[240px] truncate"
-                        title={tt?.specification || ''}
-                      >
-                        {tt?.specification || '—'}
-                      </td>
-                      <td className={`px-3 py-2 font-mono font-medium whitespace-nowrap ${STATUS_META[u.currentStatus].textClass}`}>
-                        {u.currentStatus}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {u.currentLocation}
-                        {u.currentMachineId ? ` · ${u.currentMachineId}` : ''}
-                        {u.currentVendorId ? ` · ${u.currentVendorId}` : ''}
-                      </td>
-                      <td className="px-3 py-2 font-mono text-right tabular-nums whitespace-nowrap">
-                        <span className={u.regrindCount >= maxR ? 'text-red-700 dark:text-red-400 font-semibold' : ''}>
-                          {u.regrindCount}/{maxR}
-                        </span>
-                      </td>
-                      <td
-                        className={`px-3 py-2 font-mono text-right tabular-nums whitespace-nowrap ${
-                          isOverdue ? 'text-amber-800 dark:text-amber-300 font-semibold' : 'text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {days !== null ? `${days} hari` : '—'}
-                      </td>
-                      <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
                         <button
                           type="button"
                           onClick={() => openBatchQr([u.unitId])}
@@ -735,7 +937,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
       <PaginationBar
         page={currentPage}
         totalPages={totalPages}
-        totalItems={filtered.length}
+        totalItems={sorted.length}
         itemLabel="unit"
         onPageChange={setPage}
       />

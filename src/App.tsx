@@ -136,6 +136,7 @@ const Shell: React.FC = () => {
   const [scanUnitId, setScanUnitId] = useState<string | undefined>(initialRoute.unitId);
   const [unitStatusFilter, setUnitStatusFilter] = useState<'ALL' | ToolStatus | undefined>(undefined);
   const [unitAgingOnly, setUnitAgingOnly] = useState(false);
+  const [unitSearchPreset, setUnitSearchPreset] = useState<string | undefined>(undefined);
   const [stockLevelFilter, setStockLevelFilter] = useState<'ALL' | StockLevel | undefined>(undefined);
   const [orderFilter, setOrderFilter] = useState<'ALL' | 'OPEN' | 'COMPLIANCE' | 'SELESAI' | undefined>(undefined);
   const [orderStageFilter, setOrderStageFilter] = useState<'ALL' | OrderSopStage | undefined>(undefined);
@@ -176,6 +177,13 @@ const Shell: React.FC = () => {
     setScanUnitId(unitId);
     setUnitStatusFilter(target === 'units' ? statusFilter ?? 'ALL' : undefined);
     setUnitAgingOnly(target === 'units' && extraFilter === 'AGING');
+    setUnitSearchPreset(
+      target === 'units'
+        ? extraFilter?.startsWith('TOOL:')
+          ? extraFilter.slice('TOOL:'.length)
+          : ''
+        : undefined
+    );
     setStockLevelFilter(
       target === 'stock'
         ? ((extraFilter as 'ALL' | StockLevel | undefined) ?? 'ALL')
@@ -522,10 +530,13 @@ const Shell: React.FC = () => {
             <ToolUnitsPage
               initialStatusFilter={unitStatusFilter}
               initialAgingOnly={unitAgingOnly}
+              initialSearch={unitSearchPreset}
               onNavigate={navigate}
             />
           )}
-          {page === 'stock' && <StockStatusPage initialLevelFilter={stockLevelFilter} />}
+          {page === 'stock' && (
+            <StockStatusPage initialLevelFilter={stockLevelFilter} onNavigate={navigate} />
+          )}
           {page === 'movements' && <MovementLogPage />}
           {page === 'requests' && <RegrindRequestsPage />}
           {page === 'orders' && (

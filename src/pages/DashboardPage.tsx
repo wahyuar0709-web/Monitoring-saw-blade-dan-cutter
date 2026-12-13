@@ -24,6 +24,8 @@ import {
   CartesianGrid,
   Cell,
   LabelList,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -39,10 +41,16 @@ import {
   SegmentedTabs,
   SortableTh,
 } from '../components/ExecutiveUI';
+import { Modal } from '../components/Modal';
 import { OrderJourneyModal } from '../components/OrderJourneyModal';
 import { useApp } from '../context/AppContext';
 import { useTableSort } from '../hooks/useTableSort';
 import { formatUserError } from '../lib/errors';
+import {
+  buildMachineUsageAnalytics,
+  type MachineUsageSummary,
+  type MachineUsageWindow,
+} from '../lib/machineUsage';
 import { buildRegrindJourney, SOP_STAGE_LEAD_DAYS } from '../lib/regrindJourney';
 import { sortByKey } from '../lib/tableSort';
 import { fetchAllMovementLogsPaged } from '../services/firestoreService';
@@ -103,14 +111,19 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | ToolCategory>('ALL');
   const [brandFilter, setBrandFilter] = useState<string>('ALL');
-  const [barMode, setBarMode] = useState<'line' | 'sku' | 'brand'>('line');
-  const [tableMode, setTableMode] = useState<'sku' | 'aging' | 'vendor' | 'brand'>('sku');
+  const [barMode, setBarMode] = useState<'machine' | 'sku' | 'brand'>('machine');
+  const [machineWindow, setMachineWindow] = useState<MachineUsageWindow>('ALL');
+  const [selectedMachineUsage, setSelectedMachineUsage] = useState<MachineUsageSummary | null>(null);
+  const [tableMode, setTableMode] = useState<'sku' | 'machine' | 'aging' | 'vendor' | 'brand'>('sku');
   const [journeyTab, setJourneyTab] = useState<'active' | 'returned'>('active');
   const [journeyOrder, setJourneyOrder] = useState<RegrindOrder | null>(null);
   const [recentLogs, setRecentLogs] = useState<MovementLog[]>([]);
   const [logsError, setLogsError] = useState<string | null>(null);
 
   const skuSort = useTableSort<'toolCode' | 'active' | 'ready' | 'used' | 'regrindCycle' | 'level'>();
+  const machineSort = useTableSort<
+    'machineId' | 'topItem' | 'mountCount' | 'dullCount' | 'currentlyMounted' | 'lastEventDate'
+  >();
   const vendorSort = useTableSort<'label' | 'totalOrders' | 'openOrders' | 'inVendorUnits' | 'avgLead' | 'sla'>();
   const brandSort = useTableSort<'brand' | 'total' | 'readyCount' | 'avgRgVal' | 'cycle' | 'scrap'>();
 
@@ -380,62 +393,45 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     }));
   }, [counts, filteredUnits.length]);
 
-  // Bar Chart data: Per Area/Line Mesin | Top 5 SKU Kritis | Per Brand
-  const lineBarData = useMemo(() => {
-    const areaToolCodes: Record<string, Set<string>> = {};
-    const activeMachines = machines.filter((m) => m.active);
-    const areaSet = new Set(activeMachines.map((m) => (m.areaLine || '').trim()).filter(Boolean));
-    const groupByArea = areaSet.size >= 2;
-
-    toolMachines.forEach((tm) => {
-      const mc = machineMap[tm.machineId];
-      if (!mc || !mc.active) return;
-      const key = groupByArea ? (mc.areaLine || 'LAINNYA').trim() : mc.machineId;
-      if (!areaToolCodes[key]) areaToolCodes[key] = new Set();
-      areaToolCodes[key].add(tm.toolCode);
-    });
-
-    const skuMap: Record<string, { ready: number; active: number }> = {};
-    skuHealthList.forEach((s) => {
-      skuMap[s.toolCode] = { ready: s.ready, active: s.active };
-    });
-
-    const rows = Object.entries(areaToolCodes)
-      .map(([name, codes]) => {
-        let ready = 0;
-        let total = 0;
-        codes.forEach((code) => {
-          const stat = skuMap[code];
-          if (stat) {
-            ready += stat.ready;
-            total += stat.active;
+  // Tren Pemakaian per Mesin (frekuensi pasang/lepas tumpul & item ukuran per mesin)
+  const machineUsage = useMemo(
+    () =>
+      buildMachineUsageAnalytics({
+        logs: recentLogs,
+        machines,
+        machineMap,
+        toolTypeMap,
+        toolUnits,
+        window: machineWindow,
+        matchesToolFilter: (code) => {
+          if (categoryFilter !== 'ALL' && toolTypeMap[code]?.toolType !== categoryFilter) {
+            return false;
           }
-        });
-        return {
-          name: name.length > 10 ? name.slice(0, 10) : name,
-          fullName: name,
-          readiness: total > 0 ? Math.round((ready / total) * 100) : 0,
-          ready,
-          total,
-        };
-      })
-      .filter((r) => r.total > 0)
-      .sort((a, b) => a.readiness - b.readiness || b.total - a.total)
-      .slice(0, 5);
+          if (brandFilter !== 'ALL' && getBrand(code) !== brandFilter) {
+            return false;
+          }
+          return true;
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [recentLogs, machines, machineMap, toolTypeMap, toolUnits, machineWindow, categoryFilter, brandFilter]
+  );
 
-    return {
-      groupByArea,
-      items: rows.map((x, idx) => ({
-        ...x,
-        color:
-          x.readiness < 35
-            ? '#EF4444'
-            : x.readiness < 60
-            ? '#F59E0B'
-            : BAR_PALETTE[idx % BAR_PALETTE.length],
-      })),
-    };
-  }, [machines, machineMap, toolMachines, skuHealthList]);
+  const machineSingleBarData = useMemo(() => {
+    return machineUsage.machines
+      .filter((m) => m.primaryCount > 0)
+      .slice(0, 5)
+      .map((m, idx) => ({
+        name: m.machineId,
+        fullName: `${m.machineId} · ${m.machineName}`,
+        count: m.primaryCount,
+        topItem: m.topItem
+          ? `${m.topItem.specification || m.topItem.toolCode} (${m.topItem.mountCount || m.topItem.dullCount}×)`
+          : '—',
+        color: BAR_PALETTE[idx % BAR_PALETTE.length],
+        summary: m,
+      }));
+  }, [machineUsage]);
 
   const skuBarData = useMemo(() => {
     return skuHealthList.slice(0, 5).map((s) => ({
@@ -471,22 +467,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredUnits, toolTypeMap]);
 
-  const activeBarData =
-    barMode === 'line'
-      ? lineBarData.items.length > 0
-        ? lineBarData.items
-        : skuBarData
-      : barMode === 'sku'
-      ? skuBarData
-      : brandBarData;
+  const activeBarData = barMode === 'sku' ? skuBarData : brandBarData;
 
   const barChartTitle =
-    barMode === 'line'
-      ? lineBarData.items.length > 0
-        ? lineBarData.groupByArea
-          ? 'Kesiapan per Area / Line'
-          : 'Kesiapan per Mesin'
-        : 'Kesiapan SKU Terendah'
+    barMode === 'machine'
+      ? 'Tren Pemakaian per Mesin'
       : barMode === 'sku'
       ? 'Kesiapan SKU Terendah'
       : 'Kesiapan Stok per Brand';
@@ -679,6 +664,25 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
       }
     }).slice(0, 6);
   }, [skuHealthList, skuSort.sort]);
+
+  const sortedMachineUsageRows = useMemo(() => {
+    return sortByKey(machineUsage.machines, machineSort.sort, (m, key) => {
+      switch (key) {
+        case 'machineId':
+          return `${m.machineId} ${m.machineName}`;
+        case 'topItem':
+          return m.topItem ? `${m.topItem.specification} ${m.topItem.toolCode}` : '';
+        case 'mountCount':
+          return m.mountCount;
+        case 'dullCount':
+          return m.dullCount;
+        case 'currentlyMounted':
+          return m.currentlyMounted;
+        case 'lastEventDate':
+          return m.lastEventDate;
+      }
+    }).slice(0, 8);
+  }, [machineUsage.machines, machineSort.sort]);
 
   const sortedVendorOverviewRows = useMemo(() => {
     return sortByKey(vendorOverviewRows, vendorSort.sort, (v, key) => {
@@ -1433,80 +1437,327 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           </div>
         </div>
 
-        {/* Bar Chart: Kesiapan per Line / SKU / Brand */}
+        {/* Chart Card: Tren Pemakaian per Mesin | Kesiapan SKU | Kesiapan Brand */}
         <div className="lg:col-span-7 exec-card p-5 flex flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white truncate">
-              {barChartTitle}
-            </h2>
-            <SegmentedTabs
-              ariaLabel="Mode grafik kesiapan"
-              value={barMode}
-              onChange={setBarMode}
-              tabs={[
-                { id: 'line', label: 'Line' },
-                { id: 'sku', label: 'SKU' },
-                { id: 'brand', label: 'Brand' },
-              ]}
-            />
+          <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white truncate">
+                {barChartTitle}
+              </h2>
+              {barMode === 'machine' && (
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                  {machineUsage.metricActivity === 'DIPASANG KE MESIN'
+                    ? 'Frekuensi pasang alat ke mesin'
+                    : 'Frekuensi lepas tumpul dari mesin'}{' '}
+                  · {machineUsage.totalMounts} pasang · {machineUsage.totalDulls} tumpul
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {barMode === 'machine' && (
+                <select
+                  aria-label="Rentang waktu tren pemakaian mesin"
+                  value={machineWindow}
+                  onChange={(e) => setMachineWindow(e.target.value as MachineUsageWindow)}
+                  className="h-8 rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[#0B1220] px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                >
+                  <option value="ALL">Histori (6 Bln)</option>
+                  <option value="90D">90 Hari</option>
+                  <option value="30D">30 Hari</option>
+                </select>
+              )}
+              <SegmentedTabs
+                ariaLabel="Mode grafik analisis dashboard"
+                value={barMode}
+                onChange={setBarMode}
+                tabs={[
+                  { id: 'machine', label: 'Pemakaian Mesin' },
+                  { id: 'sku', label: 'SKU' },
+                  { id: 'brand', label: 'Brand' },
+                ]}
+              />
+            </div>
           </div>
 
-          <div className="flex-1 min-h-[220px] w-full">
-            {activeBarData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
-                Belum ada data untuk ditampilkan.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={activeBarData} margin={{ top: 22, right: 8, left: -22, bottom: 2 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" vertical={false} />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    domain={[0, 100]}
-                    ticks={[0, 25, 50, 75, 100]}
-                    tickFormatter={(v) => `${v}%`}
-                    tick={{ fontSize: 11, fill: '#64748B' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: 'rgba(37,99,235,0.06)' }}
-                    labelFormatter={(_label, payload) => {
-                      const p = payload?.[0]?.payload as { fullName?: string } | undefined;
-                      return p?.fullName || String(_label);
-                    }}
-                    formatter={(val, _name, ctx) => {
-                      const p = ctx?.payload as { ready?: number; total?: number } | undefined;
-                      return [`${val}% (${p?.ready ?? 0}/${p?.total ?? 0} siap)`, 'Kesiapan'];
-                    }}
-                    contentStyle={{
-                      backgroundColor: '#091432',
-                      border: 'none',
-                      borderRadius: '10px',
-                      fontSize: '12px',
-                      color: '#F8FAFC',
-                    }}
-                  />
-                  <Bar dataKey="readiness" radius={[8, 8, 2, 2]} maxBarSize={42}>
-                    {activeBarData.map((entry) => (
-                      <Cell key={entry.fullName} fill={entry.color} />
-                    ))}
-                    <LabelList
-                      dataKey="readiness"
-                      position="top"
-                      formatter={(v: unknown) => `${v}%`}
-                      style={{ fontSize: 11, fontWeight: 700, fill: barLabelColor }}
+          {barMode === 'machine' ? (
+            <div className="flex-1 flex flex-col justify-between gap-3">
+              {machineUsage.machines.filter((m) => m.primaryCount > 0).length === 0 ? (
+                <div className="min-h-[210px] flex items-center justify-center text-center px-4 text-xs text-slate-600 dark:text-slate-400">
+                  Belum ada histori pasang atau lepas tumpul per mesin pada rentang waktu ini.
+                </div>
+              ) : (
+                <>
+                  <div className="h-[175px] w-full">
+                    {machineUsage.granularity !== 'single' && machineUsage.chartSeries.length > 0 ? (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart
+                          data={machineUsage.chartPoints}
+                          margin={{ top: 10, right: 12, left: -20, bottom: 2 }}
+                        >
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="rgba(148,163,184,0.18)"
+                            vertical={false}
+                          />
+                          <XAxis
+                            dataKey="label"
+                            tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={{ fontSize: 11, fill: '#64748B' }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <Tooltip
+                            content={({ active, label, payload }) => {
+                              if (!active || !payload || payload.length === 0) return null;
+                              const sortedPayload = payload
+                                .slice()
+                                .sort((a, b) => Number(b.value || 0) - Number(a.value || 0));
+                              return (
+                                <div className="rounded-xl bg-[#091432] px-3 py-2.5 text-xs text-slate-100 shadow-lg space-y-1 max-w-[280px]">
+                                  <div className="font-mono font-bold text-cyan-300 border-b border-slate-700 pb-1">
+                                    Periode {String(label)}
+                                  </div>
+                                  {sortedPayload.map((entry) => {
+                                    const meta = machineUsage.chartSeries.find(
+                                      (s) => s.machineId === entry.dataKey
+                                    );
+                                    return (
+                                      <div key={String(entry.dataKey)} className="space-y-0.5">
+                                        <div className="flex items-center justify-between gap-3">
+                                          <span className="inline-flex items-center gap-1.5 font-mono font-semibold truncate">
+                                            <span
+                                              className="h-2 w-2 rounded-full shrink-0"
+                                              style={{ backgroundColor: entry.color || '#38BDF8' }}
+                                            />
+                                            {meta ? `${meta.machineId} · ${meta.machineName}` : String(entry.name)}
+                                          </span>
+                                          <span className="font-mono font-bold tabular-nums shrink-0">
+                                            {entry.value}×
+                                          </span>
+                                        </div>
+                                        {meta && (
+                                          <div className="font-mono text-[11px] text-slate-300 pl-3.5 truncate">
+                                            Terbanyak: {meta.topItemLabel}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            }}
+                          />
+                          {machineUsage.chartSeries.map((s) => (
+                            <Line
+                              key={s.machineId}
+                              type="monotone"
+                              dataKey={s.machineId}
+                              name={s.machineId}
+                              stroke={s.color}
+                              strokeWidth={2.25}
+                              dot={{ r: 3, strokeWidth: 1.5 }}
+                              activeDot={{ r: 5 }}
+                            />
+                          ))}
+                        </LineChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={machineSingleBarData}
+                          margin={{ top: 20, right: 8, left: -20, bottom: 2 }}
+                        >
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="rgba(148,163,184,0.18)"
+                            vertical={false}
+                          />
+                          <XAxis
+                            dataKey="name"
+                            tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={{ fontSize: 11, fill: '#64748B' }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <Tooltip
+                            cursor={{ fill: 'rgba(37,99,235,0.06)' }}
+                            labelFormatter={(_label, payload) => {
+                              const p = payload?.[0]?.payload as { fullName?: string } | undefined;
+                              return p?.fullName || String(_label);
+                            }}
+                            formatter={(val, _name, ctx) => {
+                              const p = ctx?.payload as { topItem?: string } | undefined;
+                              return [`${val}× · Item terbanyak: ${p?.topItem || '—'}`, 'Ganti'];
+                            }}
+                            contentStyle={{
+                              backgroundColor: '#091432',
+                              border: 'none',
+                              borderRadius: '10px',
+                              fontSize: '12px',
+                              color: '#F8FAFC',
+                            }}
+                          />
+                          <Bar dataKey="count" radius={[8, 8, 2, 2]} maxBarSize={42}>
+                            {machineSingleBarData.map((entry) => (
+                              <Cell key={entry.name} fill={entry.color} />
+                            ))}
+                            <LabelList
+                              dataKey="count"
+                              position="top"
+                              formatter={(v: unknown) => `${v}×`}
+                              style={{ fontSize: 11, fontWeight: 700, fill: barLabelColor }}
+                            />
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    )}
+                  </div>
+
+                  {/* Top Machines & Most Replaced Item/Size */}
+                  <div className="border-t border-slate-200 dark:border-[var(--surface-border)] pt-2.5 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-400 px-1.5">
+                      <span>Mesin Paling Sering Ganti &amp; Item/Ukuran Terbanyak</span>
+                      <span>Klik mesin untuk rincian item</span>
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-[var(--surface-border)]">
+                      {machineUsage.machines.slice(0, 4).map((m, idx) => {
+                        const seriesMeta = machineUsage.chartSeries.find(
+                          (s) => s.machineId === m.machineId
+                        );
+                        return (
+                          <button
+                            key={m.machineId}
+                            type="button"
+                            onClick={() => setSelectedMachineUsage(m)}
+                            className="w-full px-1.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-[#16233A] rounded-lg transition-colors cursor-pointer text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="h-2.5 w-2.5 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor:
+                                    seriesMeta?.color || BAR_PALETTE[idx % BAR_PALETTE.length],
+                                }}
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                                    {m.machineId}
+                                  </span>
+                                  <span className="text-slate-600 dark:text-slate-400 truncate">
+                                    {m.machineName}
+                                  </span>
+                                </div>
+                                <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                                  {m.topItem ? (
+                                    <>
+                                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                        {m.topItem.specification || m.topItem.toolCode}
+                                      </span>
+                                      {' · '}
+                                      {m.topItem.toolCode} ({m.topItem.mountCount || m.topItem.dullCount}×)
+                                      {m.uniqueItemsCount > 1
+                                        ? ` +${m.uniqueItemsCount - 1} item lain`
+                                        : ''}
+                                    </>
+                                  ) : (
+                                    `Terpasang saat ini: ${m.currentlyMounted} unit`
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              {m.series.length >= 2 && (
+                                <span className="hidden sm:inline-flex">
+                                  <InlineSparkline values={m.series} tone="neutral" width={54} height={18} />
+                                </span>
+                              )}
+                              <div className="text-right font-mono tabular-nums">
+                                <div className="font-bold text-blue-700 dark:text-cyan-400">
+                                  {m.mountCount}× pasang
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                                  {m.dullCount}× tumpul
+                                </div>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="flex-1 min-h-[220px] w-full">
+              {activeBarData.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-600 dark:text-slate-400">
+                  Belum ada data untuk ditampilkan.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={activeBarData} margin={{ top: 22, right: 8, left: -22, bottom: 2 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.18)" vertical={false} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 11, fill: '#64748B', fontWeight: 600 }}
+                      axisLine={false}
+                      tickLine={false}
                     />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
+                    <YAxis
+                      domain={[0, 100]}
+                      ticks={[0, 25, 50, 75, 100]}
+                      tickFormatter={(v) => `${v}%`}
+                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(37,99,235,0.06)' }}
+                      labelFormatter={(_label, payload) => {
+                        const p = payload?.[0]?.payload as { fullName?: string } | undefined;
+                        return p?.fullName || String(_label);
+                      }}
+                      formatter={(val, _name, ctx) => {
+                        const p = ctx?.payload as { ready?: number; total?: number } | undefined;
+                        return [`${val}% (${p?.ready ?? 0}/${p?.total ?? 0} siap)`, 'Kesiapan'];
+                      }}
+                      contentStyle={{
+                        backgroundColor: '#091432',
+                        border: 'none',
+                        borderRadius: '10px',
+                        fontSize: '12px',
+                        color: '#F8FAFC',
+                      }}
+                    />
+                    <Bar dataKey="readiness" radius={[8, 8, 2, 2]} maxBarSize={42}>
+                      {activeBarData.map((entry) => (
+                        <Cell key={entry.fullName} fill={entry.color} />
+                      ))}
+                      <LabelList
+                        dataKey="readiness"
+                        position="top"
+                        formatter={(v: unknown) => `${v}%`}
+                        style={{ fontSize: 11, fontWeight: 700, fill: barLabelColor }}
+                      />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
@@ -1518,6 +1769,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
                 {tableMode === 'sku'
                   ? 'Prioritas Stok per Kode Alat'
+                  : tableMode === 'machine'
+                  ? 'Rekap Pergantian Alat per Mesin'
                   : tableMode === 'aging'
                   ? agingPriorityRows.isFallback
                     ? 'Unit Mendekati Batas Maksimal Asah'
@@ -1529,6 +1782,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 {tableMode === 'sku'
                   ? `Safety Stock minimal ${settings.minSafetyStock} unit atau 50% unit terpasang.`
+                  : tableMode === 'machine'
+                  ? 'Urutan mesin paling sering ganti beserta item & ukuran terbanyak. Klik baris untuk daftar lengkap item.'
                   : tableMode === 'aging'
                   ? `Batas tunggu kirim ${settings.waitingAgingLimitDays} hari · SLA vendor standar ${settings.vendorAgingLimitDays} hari.`
                   : tableMode === 'vendor' && hasActiveFilter
@@ -1542,6 +1797,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               onChange={setTableMode}
               tabs={[
                 { id: 'sku', label: 'Stok Kritis' },
+                { id: 'machine', label: 'Mesin' },
                 {
                   id: 'aging',
                   label: 'Keterlambatan',
@@ -1720,6 +1976,163 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                               >
                                 {s.level}
                               </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : tableMode === 'machine' ? (
+              <>
+                {/* Mobile cards */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
+                  {machineUsage.machines.length > 1 && (
+                    <div className="p-2.5">
+                      <MobileSortBar
+                        ariaLabel="Urutkan rekap pemakaian per mesin"
+                        sort={machineSort.sort}
+                        onSelectKey={machineSort.setSortKey}
+                        onToggleDir={() => machineSort.sort.key && machineSort.toggleSort(machineSort.sort.key)}
+                        options={[
+                          { key: 'machineId', label: 'Mesin' },
+                          { key: 'topItem', label: 'Item / Ukuran' },
+                          { key: 'mountCount', label: 'Pasang' },
+                          { key: 'dullCount', label: 'Tumpul' },
+                          { key: 'currentlyMounted', label: 'Terpasang' },
+                          { key: 'lastEventDate', label: 'Terakhir Ganti' },
+                        ]}
+                      />
+                    </div>
+                  )}
+                  {sortedMachineUsageRows.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
+                      Belum ada histori pemakaian per mesin pada rentang waktu ini.
+                    </div>
+                  ) : (
+                    sortedMachineUsageRows.map((m) => (
+                      <button
+                        key={m.machineId}
+                        type="button"
+                        onClick={() => setSelectedMachineUsage(m)}
+                        className="w-full p-3.5 text-left space-y-2 hover:bg-slate-50 dark:hover:bg-[#16233A] cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {m.machineId} · {m.machineName}
+                            </div>
+                            <div className="font-mono text-xs text-slate-600 dark:text-slate-400 truncate">
+                              {m.topItem
+                                ? `${m.topItem.specification || m.topItem.toolCode} · ${m.topItem.toolCode}`
+                                : 'Belum ada transaksi item'}
+                            </div>
+                          </div>
+                          <span className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-400 shrink-0 tabular-nums">
+                            {m.mountCount}× pasang
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Tumpul</span>
+                            <span className="font-semibold">{m.dullCount}×</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Terpasang</span>
+                            <span>{m.currentlyMounted} unit</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-600 dark:text-slate-400 block">Terakhir</span>
+                            <span>{m.lastEventDate || '—'}</span>
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr>
+                        <SortableTh label="Mesin" sortKey="machineId" sort={machineSort.sort} onSort={machineSort.toggleSort} className="px-4 py-3" />
+                        <SortableTh label="Item & Ukuran Terbanyak" sortKey="topItem" sort={machineSort.sort} onSort={machineSort.toggleSort} className="px-3 py-3" />
+                        <SortableTh label="Pasang" sortKey="mountCount" sort={machineSort.sort} onSort={machineSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Tumpul" sortKey="dullCount" sort={machineSort.sort} onSort={machineSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Terpasang" sortKey="currentlyMounted" sort={machineSort.sort} onSort={machineSort.toggleSort} align="right" className="px-3 py-3" />
+                        <SortableTh label="Terakhir" sortKey="lastEventDate" sort={machineSort.sort} onSort={machineSort.toggleSort} align="right" className="px-3 py-3" />
+                        <th scope="col" className="px-4 py-3 text-center">
+                          Tren
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
+                      {sortedMachineUsageRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
+                            Belum ada histori pemakaian per mesin pada rentang waktu ini.
+                          </td>
+                        </tr>
+                      ) : (
+                        sortedMachineUsageRows.map((m) => (
+                          <tr
+                            key={m.machineId}
+                            className="hover:bg-slate-50 dark:hover:bg-[#16233A] transition-colors"
+                          >
+                            <td className="px-4 py-2.5 max-w-[190px]">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedMachineUsage(m)}
+                                className="w-full text-left group cursor-pointer"
+                              >
+                                <div className="font-mono font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-cyan-300 group-hover:underline truncate">
+                                  {m.machineId}
+                                </div>
+                                <div className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                                  {m.machineName}
+                                  {m.areaLine ? ` · ${m.areaLine}` : ''}
+                                </div>
+                              </button>
+                            </td>
+                            <td className="px-3 py-2.5 max-w-[230px]">
+                              {m.topItem ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedMachineUsage(m)}
+                                  className="w-full text-left cursor-pointer"
+                                >
+                                  <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {m.topItem.specification || m.topItem.toolCode}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                                    {m.topItem.toolCode} ({m.topItem.mountCount || m.topItem.dullCount}×)
+                                    {m.uniqueItemsCount > 1 ? ` · +${m.uniqueItemsCount - 1} item lain` : ''}
+                                  </div>
+                                </button>
+                              ) : (
+                                <span className="text-slate-600 dark:text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right font-bold tabular-nums text-blue-700 dark:text-cyan-400 whitespace-nowrap">
+                              {m.mountCount}×
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-amber-800 dark:text-amber-300 whitespace-nowrap">
+                              {m.dullCount}×
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                              {m.currentlyMounted} unit
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-right tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                              {m.lastEventDate || '—'}
+                            </td>
+                            <td className="px-4 py-2 text-center">
+                              {m.series.length >= 2 ? (
+                                <InlineSparkline values={m.series} tone="neutral" width={64} height={20} />
+                              ) : (
+                                <span className="font-mono text-xs text-slate-600 dark:text-slate-400">—</span>
+                              )}
                             </td>
                           </tr>
                         ))
@@ -2052,6 +2465,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             <span>
               {tableMode === 'sku'
                 ? `Menampilkan 6 dari ${skuHealthList.length} kode alat aktif · ${stockoutSkuCount} kritis, ${lowStockSkuCount} tipis.`
+                : tableMode === 'machine'
+                ? `Menampilkan ${sortedMachineUsageRows.length} dari ${machineUsage.machines.length} mesin · ${machineUsage.totalMounts} pasang & ${machineUsage.totalDulls} lepas tumpul.`
                 : tableMode === 'aging'
                 ? `Total ${agingAlerts.waitingOverdue.length} tunggu kirim asah & ${agingAlerts.vendorOverdue.length} terlambat di vendor.`
                 : `Grafik Vol. Asah menampilkan tren ${sparkBuckets.monthCount} bulan terakhir.`}
@@ -2062,6 +2477,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                 onNavigate(
                   tableMode === 'aging'
                     ? 'units'
+                    : tableMode === 'machine'
+                    ? 'monitoring'
                     : tableMode === 'vendor'
                     ? 'vendors'
                     : 'stock',
@@ -2075,6 +2492,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <span>
                 {tableMode === 'aging'
                   ? 'Lihat Unit Terlambat'
+                  : tableMode === 'machine'
+                  ? 'Lihat Monitoring Mesin'
                   : tableMode === 'vendor'
                   ? 'Detail Vendor'
                   : 'Lihat Semua Stok'}
@@ -2171,6 +2590,104 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           onInspectUnit={(uid) => onNavigate('scan', uid)}
         />
       )}
+
+      <Modal
+        open={Boolean(selectedMachineUsage)}
+        onClose={() => setSelectedMachineUsage(null)}
+        size="lg"
+        title={
+          selectedMachineUsage
+            ? `${selectedMachineUsage.machineId} — ${selectedMachineUsage.machineName}`
+            : ''
+        }
+        subtitle={
+          selectedMachineUsage
+            ? `${selectedMachineUsage.areaLine ? `Area ${selectedMachineUsage.areaLine} · ` : ''}${selectedMachineUsage.mountCount}× pasang · ${selectedMachineUsage.dullCount}× tumpul · ${selectedMachineUsage.currentlyMounted} unit terpasang saat ini`
+            : undefined
+        }
+      >
+        {selectedMachineUsage && (
+          <div className="space-y-4 text-xs">
+            {machineUsage.bucketLabels.length > 0 && selectedMachineUsage.series.length > 0 && (
+              <div className="rounded-xl border border-slate-200 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] p-3 space-y-2">
+                <div className="font-semibold text-slate-700 dark:text-slate-300">
+                  Tren Pergantian per Periode (
+                  {machineUsage.metricActivity === 'DIPASANG KE MESIN' ? 'Pasang ke Mesin' : 'Lepas Tumpul'})
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 font-mono tabular-nums text-center">
+                  {machineUsage.bucketLabels.map((lbl, idx) => (
+                    <div
+                      key={lbl}
+                      className="rounded-lg border border-slate-200 dark:border-[#1E2D45] bg-white dark:bg-[#111B2E] px-2 py-1.5"
+                    >
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">{lbl}</div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100">
+                        {selectedMachineUsage.series[idx] ?? 0}×
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Item &amp; Ukuran yang Diganti ({selectedMachineUsage.items.length})
+                </h3>
+                <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                  Diurutkan paling sering
+                </span>
+              </div>
+              {selectedMachineUsage.items.length === 0 ? (
+                <p className="py-4 text-center text-slate-600 dark:text-slate-400">
+                  Belum ada rincian item pada rentang waktu ini.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-200 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded-xl overflow-hidden">
+                  {selectedMachineUsage.items.map((it) => (
+                    <div
+                      key={it.toolCode}
+                      className="p-3 bg-white dark:bg-[#0D1526] flex items-start justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {it.toolName}
+                        </div>
+                        <div className="font-mono text-xs font-semibold text-blue-700 dark:text-cyan-300 break-words">
+                          {it.specification}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                          {it.toolCode} · {it.brand} · Terakhir {it.lastEventDate || '—'}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 space-y-1">
+                        <div className="font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100">
+                          {it.mountCount}× pasang
+                          <span className="font-normal text-slate-600 dark:text-slate-400">
+                            {' '}· {it.dullCount}× tumpul
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = it.toolCode;
+                            setSelectedMachineUsage(null);
+                            onNavigate('units', undefined, 'ALL', `TOOL:${code}`);
+                          }}
+                          className="text-blue-700 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
+                        >
+                          Lihat Unit Alat
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };
