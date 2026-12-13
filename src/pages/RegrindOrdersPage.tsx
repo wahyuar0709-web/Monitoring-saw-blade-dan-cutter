@@ -36,7 +36,9 @@ import { exportRowsToXlsx } from '../lib/excel';
 import { sortByKey } from '../lib/tableSort';
 import { getToolDetailFields, matchesToolSearch } from '../lib/toolDetails';
 import {
+  buildReservedPrUnitMap,
   classifyOrderSopStage,
+  getAvailablePrWaitingUnits,
   isOrderNonBc,
   type OrderSopStage,
 } from '../lib/regrindJourney';
@@ -247,31 +249,42 @@ export const RegrindOrdersPage: React.FC<Props> = ({
     [waitingUnits]
   );
 
-  const plannedElsewhereMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    regrindOrders.forEach((o) => {
-      if (o.status === 'DRAFT' && o.qtySent === 0) {
-        (o.unitIdsPlanned || []).forEach((uid) => {
-          if (!map[uid]) map[uid] = o.orderId;
-        });
-      }
-    });
-    return map;
-  }, [regrindOrders]);
+  const plannedElsewhereMap = useMemo(
+    () => buildReservedPrUnitMap(regrindOrders),
+    [regrindOrders]
+  );
+
+  const createAvailablePlanUnits = useMemo(
+    () => getAvailablePrWaitingUnits(waitingUnits, plannedElsewhereMap),
+    [waitingUnits, plannedElsewhereMap]
+  );
 
   const filteredCreatePlanUnits = useMemo(() => {
-    if (!createPlanSearch.trim()) return waitingUnits;
-    return waitingUnits.filter((u) =>
+    if (!createPlanSearch.trim()) return createAvailablePlanUnits;
+    return createAvailablePlanUnits.filter((u) =>
       matchesToolSearch(createPlanSearch, toolTypeMap[u.toolCode], u)
     );
-  }, [waitingUnits, createPlanSearch, toolTypeMap]);
+  }, [createAvailablePlanUnits, createPlanSearch, toolTypeMap]);
+
+  const editAvailablePlanUnits = useMemo(
+    () =>
+      editOrder
+        ? getAvailablePrWaitingUnits(
+            waitingUnits,
+            plannedElsewhereMap,
+            editOrder.orderId,
+            editOrder.unitIdsPlanned || []
+          )
+        : [],
+    [waitingUnits, plannedElsewhereMap, editOrder]
+  );
 
   const filteredEditPlanUnits = useMemo(() => {
-    if (!editPlanSearch.trim()) return waitingUnits;
-    return waitingUnits.filter((u) =>
+    if (!editPlanSearch.trim()) return editAvailablePlanUnits;
+    return editAvailablePlanUnits.filter((u) =>
       matchesToolSearch(editPlanSearch, toolTypeMap[u.toolCode], u)
     );
-  }, [waitingUnits, editPlanSearch, toolTypeMap]);
+  }, [editAvailablePlanUnits, editPlanSearch, toolTypeMap]);
 
   const filteredWaitingUnits = useMemo(() => {
     if (!sendSearch.trim()) return waitingUnits;
@@ -1333,21 +1346,23 @@ export const RegrindOrdersPage: React.FC<Props> = ({
               <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor="ord-create-plan-search" className="font-semibold text-slate-800 dark:text-slate-200">
-                    Rencana Unit Tumpul / PR ({createPlannedIds.length} dipilih dari {waitingUnits.length} MENUNGGU ASAH)
+                    Rencana Unit Tumpul / PR ({createPlannedIds.length} dipilih dari {createAvailablePlanUnits.length} tersedia
+                    {waitingUnits.length > createAvailablePlanUnits.length
+                      ? ` · ${waitingUnits.length - createAvailablePlanUnits.length} sudah di PR lain`
+                      : ''}
+                    )
                   </label>
                   <div className="flex items-center gap-2">
                     {filteredCreatePlanUnits.length > 0 && (
                       <button
                         type="button"
                         onClick={() => {
-                          const free = filteredCreatePlanUnits
-                            .filter((u) => !plannedElsewhereMap[u.unitId])
-                            .map((u) => u.unitId);
+                          const free = filteredCreatePlanUnits.map((u) => u.unitId);
                           setCreatePlannedIds(free.slice(0, MAX_ORDER_UNITS));
                         }}
                         className="text-blue-700 dark:text-cyan-400 hover:underline font-medium cursor-pointer"
                       >
-                        Pilih Unit Bebas
+                        Pilih Semua
                       </button>
                     )}
                     {createPlannedIds.length > 0 && (
@@ -1372,12 +1387,15 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                 <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
                   {filteredCreatePlanUnits.length === 0 ? (
                     <div className="p-3 text-center text-slate-600 dark:text-slate-400">
-                      Tidak ada unit berstatus MENUNGGU ASAH.
+                      {createAvailablePlanUnits.length === 0 && waitingUnits.length > 0
+                        ? 'Semua unit MENUNGGU ASAH sudah diajukan di PR lain.'
+                        : createPlanSearch.trim()
+                        ? 'Tidak ada unit yang cocok.'
+                        : 'Tidak ada unit berstatus MENUNGGU ASAH.'}
                     </div>
                   ) : (
                     filteredCreatePlanUnits.map((u) => {
                       const checked = createPlannedIds.includes(u.unitId);
-                      const otherOrder = plannedElsewhereMap[u.unitId];
                       const tt = toolTypeMap[u.toolCode];
                       return (
                         <label
@@ -1407,7 +1425,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                             </div>
                           </div>
                           <span className="font-mono text-xs shrink-0 text-slate-600 dark:text-slate-400">
-                            {otherOrder ? `Di ${otherOrder}` : `${daysBetween(u.lastEventDate) ?? 0} hari`}
+                            {daysBetween(u.lastEventDate) ?? 0} hari
                           </span>
                         </label>
                       );
@@ -1856,7 +1874,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                 <div className="rounded-lg border border-slate-200 dark:border-[#1E2D45] p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label htmlFor="ord-edit-plan-search" className="font-semibold text-slate-800 dark:text-slate-200">
-                      Rencana Unit Tumpul / PR ({editPlannedIds.length} dipilih)
+                      Rencana Unit Tumpul / PR ({editPlannedIds.length} dipilih dari {editAvailablePlanUnits.length} tersedia)
                     </label>
                     {editPlannedIds.length > 0 && (
                       <button
@@ -1879,7 +1897,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                   <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
                     {filteredEditPlanUnits.length === 0 ? (
                       <div className="p-3 text-center text-slate-600 dark:text-slate-400">
-                        Tidak ada unit MENUNGGU ASAH.
+                        {editAvailablePlanUnits.length === 0 && waitingUnits.length > 0
+                          ? 'Semua unit MENUNGGU ASAH sudah diajukan di PR lain.'
+                          : editPlanSearch.trim()
+                          ? 'Tidak ada unit yang cocok.'
+                          : 'Tidak ada unit MENUNGGU ASAH.'}
                       </div>
                     ) : (
                       filteredEditPlanUnits.map((u) => {
@@ -2135,6 +2157,10 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                   filteredWaitingUnits.map((u) => {
                     const checked = selectedToSend.includes(u.unitId);
                     const isPlanned = (sendOrder.unitIdsPlanned || []).includes(u.unitId);
+                    const reservedOtherOrder =
+                      plannedElsewhereMap[u.unitId] && plannedElsewhereMap[u.unitId] !== sendOrder.orderId
+                        ? plannedElsewhereMap[u.unitId]
+                        : '';
                     const disabledByQuota = !checked && quotaFull;
                     const tt = toolTypeMap[u.toolCode];
                     const maxR = tt?.maxRegrind ?? 4;
@@ -2175,6 +2201,11 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                               {isPlanned && (
                                 <span className="font-mono text-xs font-semibold text-blue-700 dark:text-cyan-400">
                                   · Rencana Order
+                                </span>
+                              )}
+                              {reservedOtherOrder && (
+                                <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-400">
+                                  · Di PR {reservedOtherOrder}
                                 </span>
                               )}
                               {atMax && (
@@ -2386,6 +2417,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
           order={prModal.order}
           toolUnits={toolUnits}
           toolTypeMap={toolTypeMap}
+          reservedUnitOrderMap={plannedElsewhereMap}
           defaultPreparedBy={profile?.displayName || ''}
           onClose={() => setPrModal({ open: false, order: null })}
         />

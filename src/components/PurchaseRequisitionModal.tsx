@@ -11,6 +11,7 @@ interface Props {
   order?: RegrindOrder | null;
   toolUnits: ToolUnit[];
   toolTypeMap: Record<string, ToolType>;
+  reservedUnitOrderMap?: Record<string, string>;
   defaultPreparedBy?: string;
   onClose: () => void;
 }
@@ -36,6 +37,7 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
   order,
   toolUnits,
   toolTypeMap,
+  reservedUnitOrderMap,
   defaultPreparedBy = '',
   onClose,
 }) => {
@@ -76,9 +78,14 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
       return [...(order.unitIdsPlanned || [])];
     }
     return toolUnits
-      .filter((u) => u.currentStatus === 'MENUNGGU ASAH')
+      .filter(
+        (u) =>
+          u.currentStatus === 'MENUNGGU ASAH' &&
+          (!reservedUnitOrderMap?.[u.unitId] ||
+            reservedUnitOrderMap[u.unitId] === order?.orderId)
+      )
       .map((u) => u.unitId);
-  }, [order, toolUnits]);
+  }, [order, toolUnits, reservedUnitOrderMap]);
 
   const selectablePool = useMemo(() => {
     const ids = new Set<string>();
@@ -93,13 +100,32 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
       });
     }
     toolUnits.forEach((u) => {
-      if (u.currentStatus === 'MENUNGGU ASAH' && !ids.has(u.unitId)) {
+      if (
+        u.currentStatus === 'MENUNGGU ASAH' &&
+        !ids.has(u.unitId) &&
+        (!reservedUnitOrderMap?.[u.unitId] ||
+          reservedUnitOrderMap[u.unitId] === order?.orderId)
+      ) {
         ids.add(u.unitId);
         list.push(u);
       }
     });
     return list;
-  }, [order, toolUnits, unitById]);
+  }, [order, toolUnits, unitById, reservedUnitOrderMap]);
+
+  const excludedReservedCount = useMemo(() => {
+    const ownSet = new Set([
+      ...(order?.unitIdsSent || []),
+      ...(order?.unitIdsPlanned || []),
+    ]);
+    return toolUnits.filter(
+      (u) =>
+        u.currentStatus === 'MENUNGGU ASAH' &&
+        !ownSet.has(u.unitId) &&
+        Boolean(reservedUnitOrderMap?.[u.unitId]) &&
+        reservedUnitOrderMap?.[u.unitId] !== order?.orderId
+    ).length;
+  }, [toolUnits, reservedUnitOrderMap, order]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>(initialSelected);
   const [pickerOpen, setPickerOpen] = useState(
@@ -554,8 +580,17 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
+              {excludedReservedCount > 0 && (
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  {excludedReservedCount} unit MENUNGGU ASAH sudah diajukan di PR lain dan disembunyikan dari daftar.
+                </p>
+              )}
               {filteredPool.length === 0 ? (
-                <p className="text-slate-600 dark:text-slate-400 py-2">Tidak ada unit yang cocok.</p>
+                <p className="text-slate-600 dark:text-slate-400 py-2">
+                  {excludedReservedCount > 0 && !pickerSearch.trim()
+                    ? 'Semua unit MENUNGGU ASAH sudah diajukan di PR lain.'
+                    : 'Tidak ada unit yang cocok.'}
+                </p>
               ) : (
                 <div className="max-h-52 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   {filteredPool.map((u) => {

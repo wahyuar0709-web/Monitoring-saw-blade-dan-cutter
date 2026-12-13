@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildOrderJourneyDetail,
   buildRegrindJourney,
+  buildReservedPrUnitMap,
   classifyOrderSopStage,
+  getAvailablePrWaitingUnits,
 } from '../../src/lib/regrindJourney';
 import {
   DEFAULT_SETTINGS,
@@ -488,5 +490,25 @@ describe('regrindJourney & SOP milestone flow', () => {
     expect(res.returnedItems[0].kind).toBe('ORDER_DONE');
     expect(res.returnedItems[0].title).toContain('ORD-001');
     expect(res.returnedItems[0].leadTimeDays).toBe(14);
+  });
+
+  it('excludes units already planned in another DRAFT PR from new PR selection while keeping own units in edit mode', () => {
+    const waitingOnly = units.filter((u) => u.currentStatus === 'MENUNGGU ASAH');
+    const reservedMap = buildReservedPrUnitMap(orders);
+
+    expect(reservedMap).toEqual({
+      'AKE-SB-01-004': 'ORD-PR',
+      'AKE-SB-01-005': 'ORD-BC',
+    });
+
+    // New PR only shows unplanned MENUNGGU ASAH units
+    const forNewPr = getAvailablePrWaitingUnits(waitingOnly, reservedMap);
+    expect(forNewPr.map((u) => u.unitId)).toEqual(['AKE-SB-01-001']);
+
+    // Editing ORD-PR keeps its own unit (-004) + unplanned (-001), hiding -005 from ORD-BC
+    const forEditOrdPr = getAvailablePrWaitingUnits(waitingOnly, reservedMap, 'ORD-PR', [
+      'AKE-SB-01-004',
+    ]);
+    expect(forEditOrdPr.map((u) => u.unitId)).toEqual(['AKE-SB-01-001', 'AKE-SB-01-004']);
   });
 });

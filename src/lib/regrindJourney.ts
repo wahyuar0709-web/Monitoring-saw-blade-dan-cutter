@@ -1211,3 +1211,39 @@ export function buildOrderJourneyDetail(params: {
     unitTraces,
   };
 }
+
+/**
+ * Memetakan Unit_ID yang sudah terikat pada order PR berstatus DRAFT (qtySent === 0)
+ * agar tidak muncul lagi saat membuat PR baru atau memilih unit pada PR lain.
+ */
+export function buildReservedPrUnitMap(orders: RegrindOrder[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  orders.forEach((o) => {
+    if (o.status === 'DRAFT' && o.qtySent === 0) {
+      (o.unitIdsPlanned || []).forEach((uid) => {
+        if (uid && !map[uid]) map[uid] = o.orderId;
+      });
+    }
+  });
+  return map;
+}
+
+/**
+ * Menyaring daftar unit MENUNGGU ASAH agar unit yang sudah diajukan di PR lain
+ * tidak muncul lagi di PR baru. Pada mode edit PR, unit yang sudah tercatat pada
+ * `currentOrderId` tetap ditampilkan agar bisa dipertahankan atau dilepas.
+ */
+export function getAvailablePrWaitingUnits(
+  waitingUnits: ToolUnit[],
+  reservedPrMap: Record<string, string>,
+  currentOrderId?: string | null,
+  currentPlannedIds: string[] = []
+): ToolUnit[] {
+  const currentPlannedSet = new Set(currentPlannedIds);
+  return waitingUnits.filter((u) => {
+    if (currentOrderId && currentPlannedSet.has(u.unitId)) return true;
+    const holder = reservedPrMap[u.unitId];
+    if (!holder) return true;
+    return Boolean(currentOrderId && holder === currentOrderId);
+  });
+}
