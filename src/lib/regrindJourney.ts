@@ -47,7 +47,7 @@ export function classifyOrderSopStage(
   if (order.status === 'SELESAI') {
     return {
       stage: 'RETURNED_PT',
-      stageLabel: 'Kembali ke PT',
+      stageLabel: 'Kembali ke Pabrik',
       isNonBc,
       refDate: order.tglTerima || order.tglKirim || order.tglPr || '',
       stdLeadDays: 0,
@@ -519,7 +519,7 @@ export function buildRegrindJourney(params: {
     activeItems.push({
       id: `QC-${u.unitId}`,
       stageStep: 5,
-      stageLabel: 'QC Kembali PT',
+      stageLabel: 'QC Kembali ke Pabrik',
       title: u.unitId,
       subtitle: `${spec || u.toolCode} · Perlu cek hasil asah`,
       qtyText: '1 unit',
@@ -600,7 +600,7 @@ export function buildRegrindJourney(params: {
           id: `ORD-${o.orderId}`,
           kind: 'ORDER_DONE',
           title: `${o.orderId} · ${o.vendorId}`,
-          subtitle: `${o.vendorName} · ${o.qtyReceived}/${o.qtySent} unit kembali ke PT`,
+          subtitle: `${o.vendorName} · ${o.qtyReceived}/${o.qtySent} unit kembali ke pabrik`,
           qtyText: `${o.qtyReceived} unit`,
           vendorId: o.vendorId,
           orderId: o.orderId,
@@ -887,7 +887,7 @@ export function buildOrderJourneyDetail(params: {
         outcomeTone = 'scrap';
       } else {
         readyDate = returnDate;
-        outcomeLabel = 'Diterima PT';
+        outcomeLabel = 'Diterima Pabrik';
         outcomeTone = 'ready';
       }
     } else if (sentSet.has(uid)) {
@@ -1037,13 +1037,13 @@ export function buildOrderJourneyDetail(params: {
         prPrepDays !== null && prPrepDays > SOP_STAGE_LEAD_DAYS.SERAH_TERIMA_PR,
       detailText:
         plannedCount > 0
-          ? `${plannedCount} Unit_ID direncanakan untuk pengasahan`
+          ? `${plannedCount} ID Unit direncanakan untuk pengasahan`
           : 'Pilih unit tumpul pada Rencana Unit PR jika sudah siap diajukan',
     },
     {
       step: 3,
       code: 'PURCHASING_PO',
-      title: '3. RFQ, Approval PR & Terbit PO',
+      title: '3. RFQ, Persetujuan PR & Terbit PO',
       pic: 'Purchasing (Input WH)',
       sopRef: 'SOP #5–7 · Std 22 hari',
       status: poDone
@@ -1060,7 +1060,7 @@ export function buildOrderJourneyDetail(params: {
         poDuration !== null && poDuration > SOP_STAGE_LEAD_DAYS.PR_TO_PO,
       detailText: order.noPo
         ? `PO ${order.noPo}${poDate ? ` terbit ${poDate}` : ''}`
-        : 'Menunggu RFQ, Approval PR & nomor PO dari Purchasing',
+        : 'Menunggu RFQ, Persetujuan PR & nomor PO dari Purchasing',
     },
     {
       step: 4,
@@ -1163,7 +1163,7 @@ export function buildOrderJourneyDetail(params: {
     {
       step: 7,
       code: 'KEMBALI_SIAP',
-      title: '7. Terima PT, Cek QC & Rilis Siap Pakai',
+      title: '7. Terima Pabrik, Cek QC & Rilis Siap Pakai',
       pic: 'Warehouse',
       sopRef: 'SOP #21–23 · Std 90 mnt',
       status: isCompleted
@@ -1182,7 +1182,7 @@ export function buildOrderJourneyDetail(params: {
       isOverdue: qcCount > 0 && (qcDuration ?? 0) > 2,
       detailText:
         receivedCount === 0
-          ? 'Menunggu kedatangan unit kembali ke gudang PT'
+          ? 'Menunggu kedatangan unit kembali ke gudang pabrik'
           : qcCount > 0
           ? `${qcCount} unit masih berstatus PERLU CEK QC sebelum dirilis ke rak Siap Pakai`
           : isCompleted

@@ -702,21 +702,21 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const primaryAction = useMemo(() => {
     if (stockoutSkuCount > 0) {
       return {
-        label: `Cek ${stockoutSkuCount} SKU Kritis`,
+        label: `Cek ${stockoutSkuCount} Kode Kritis`,
         icon: AlertOctagon,
         onClick: () => onNavigate('stock', undefined, undefined, 'KRITIS'),
       };
     }
     if (pendingApprovals.length > 0) {
       return {
-        label: `Tinjau ${pendingApprovals.length} Approval`,
+        label: `Tinjau ${pendingApprovals.length} Persetujuan`,
         icon: ClipboardCheck,
         onClick: () => onNavigate('approvals'),
       };
     }
     if (counts['PERLU CEK'] > 0) {
       return {
-        label: `Periksa ${counts['PERLU CEK']} Karantina`,
+        label: `Periksa ${counts['PERLU CEK']} Hold QC`,
         icon: ShieldAlert,
         onClick: () => onNavigate('units', undefined, 'PERLU CEK'),
       };
@@ -734,7 +734,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
   const actionQueueRows = [
     {
       key: 'stockout',
-      label: 'SKU Siap = 0 (Risiko Line Stop)',
+      label: 'Stok Siap = 0 (Risiko Line Stop)',
       count: stockoutSkuCount,
       sub: lowStockSkuCount > 0 ? `+${lowStockSkuCount} tipis` : undefined,
       icon: AlertOctagon,
@@ -743,7 +743,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     },
     {
       key: 'quarantine',
-      label: 'Karantina / Perlu Cek (ISO)',
+      label: 'Hold QC / Perlu Pemeriksaan',
       count: counts['PERLU CEK'],
       icon: ShieldAlert,
       tone: counts['PERLU CEK'] > 0 ? 'text-orange-700 dark:text-orange-400' : 'text-slate-600 dark:text-slate-400',
@@ -751,7 +751,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     },
     {
       key: 'approvals',
-      label: 'Approval SPV Tertunda',
+      label: 'Menunggu Persetujuan SPV',
       count: pendingApprovals.length,
       icon: ClipboardCheck,
       tone: pendingApprovals.length > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-400',
@@ -759,11 +759,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     },
     {
       key: 'orders-bc',
-      label: 'Order Parsial / Tanpa No BC',
+      label: 'Order Parsial / Tanpa No. BC',
       count: complianceOrders.totalFlagged,
       sub:
         complianceOrders.missingBcCount > 0
-          ? `${complianceOrders.missingBcCount} no BC`
+          ? `${complianceOrders.missingBcCount} tanpa BC`
           : undefined,
       icon: FileWarning,
       tone:
@@ -780,7 +780,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     },
     {
       key: 'problems',
-      label: 'Problem Action Terbuka',
+      label: 'Masalah & Tindakan Terbuka',
       count: openProblems.length,
       icon: AlertTriangle,
       tone: openProblems.length > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-600 dark:text-slate-400',
@@ -792,8 +792,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
     <div className="space-y-5">
       {/* Header + Inline Filter Controls */}
       <PageHeader
-        title="Overview"
-        subtitle="Ringkasan stok alat potong, progres pengasahan, dan tindak lanjut."
+        title="Ringkasan"
+        subtitle="Ringkasan ketersediaan alat potong, progres pengasahan, dan tindak lanjut."
         actions={
           <div className="no-print flex flex-wrap items-center gap-2">
             <select
@@ -872,11 +872,11 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             </div>
             <div>
               <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                Database Firestore siap — Data belum diimpor
+                Sistem Siap — Data Master Belum Dimuat
               </h2>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
                 Buka menu <strong>Administrasi — Impor Master</strong> untuk menarik data Google Sheets
-                atau mengimpor paket master awal.
+                atau mengimpor data awal pabrik.
               </p>
             </div>
           </div>
@@ -902,8 +902,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           value={counts.activeTotal.toLocaleString('id-ID')}
           sub={
             stockoutSkuCount > 0
-              ? `${stockoutSkuCount} SKU siap 0 · ${counts['PERLU CEK']} cek`
-              : `${skuHealthList.length} SKU aktif · ${counts.SCRAP} scrap`
+              ? `${stockoutSkuCount} tipe siap 0 · ${counts['PERLU CEK']} hold QC`
+              : `${skuHealthList.length} tipe aktif · ${counts.SCRAP} scrap`
           }
           trend={stockoutSkuCount > 0 ? 'down' : 'neutral'}
           loading={loadingData}
@@ -980,7 +980,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             onChange={setJourneyTab}
             tabs={[
               { id: 'active', label: 'Berjalan', count: regrindJourney.activeItems.length },
-              { id: 'returned', label: 'Kembali ke PT', count: regrindJourney.returnedItems.length },
+              { id: 'returned', label: 'Kembali ke Pabrik', count: regrindJourney.returnedItems.length },
             ]}
           />
         </div>
@@ -990,13 +990,13 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
           {[
             {
               step: '01',
-              title: 'Tumpul di Gudang',
+              title: 'Antrean Asah (Gudang)',
               value: regrindJourney.summary.antreAsahCount,
               unitLabel: 'unit',
               sub:
                 regrindJourney.summary.antreOverdueCount > 0
-                  ? `${regrindJourney.summary.antreOverdueCount} lewat batas aging`
-                  : `${regrindJourney.summary.tiketTumpulCount} tiket · ${regrindJourney.summary.antreUnplannedCount} belum PR`,
+                  ? `${regrindJourney.summary.antreOverdueCount} lewat batas tunggu`
+                  : `${regrindJourney.summary.tiketTumpulCount} permintaan · ${regrindJourney.summary.antreUnplannedCount} belum PR`,
               icon: Clock,
               toneClass: 'text-amber-800 dark:text-amber-300',
               isAlert: regrindJourney.summary.antreOverdueCount > 0 || regrindJourney.summary.tiketTumpulCount > 0,
@@ -1011,10 +1011,10 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               step: '02',
               title: 'Tunggu No. PO',
               value: regrindJourney.summary.prToPoUnitCount,
-              unitLabel: `unit · ${regrindJourney.summary.prToPoOrderCount} ord`,
+              unitLabel: `unit · ${regrindJourney.summary.prToPoOrderCount} order`,
               sub:
                 regrindJourney.summary.prToPoOverdueCount > 0
-                  ? `${regrindJourney.summary.prToPoOverdueCount} lewat Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO}h`
+                  ? `${regrindJourney.summary.prToPoOverdueCount} lewat Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hr`
                   : regrindJourney.summary.prToPoMaxAgeDays !== null
                   ? `Terlama ${regrindJourney.summary.prToPoMaxAgeDays} hari`
                   : `Std ${SOP_STAGE_LEAD_DAYS.PR_TO_PO} hari`,
@@ -1027,10 +1027,10 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               step: '03',
               title: 'Proses Bea Cukai',
               value: regrindJourney.summary.eximBcUnitCount,
-              unitLabel: `unit · ${regrindJourney.summary.eximBcOrderCount} ord`,
+              unitLabel: `unit · ${regrindJourney.summary.eximBcOrderCount} order`,
               sub:
                 regrindJourney.summary.eximBcOverdueCount > 0
-                  ? `${regrindJourney.summary.eximBcOverdueCount} lewat Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC}h`
+                  ? `${regrindJourney.summary.eximBcOverdueCount} lewat Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hr`
                   : regrindJourney.summary.eximBcMaxAgeDays !== null
                   ? `Terlama ${regrindJourney.summary.eximBcMaxAgeDays} hari`
                   : `Std ${SOP_STAGE_LEAD_DAYS.EXIM_BC} hari`,
@@ -1041,12 +1041,12 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             },
             {
               step: '04',
-              title: 'Siap Pickup',
+              title: 'Siap Diambil Vendor',
               value: regrindJourney.summary.pickupUnitCount,
-              unitLabel: `unit · ${regrindJourney.summary.pickupOrderCount} ord`,
+              unitLabel: `unit · ${regrindJourney.summary.pickupOrderCount} order`,
               sub:
                 regrindJourney.summary.pickupOverdueCount > 0
-                  ? `${regrindJourney.summary.pickupOverdueCount} lewat Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP}h`
+                  ? `${regrindJourney.summary.pickupOverdueCount} lewat Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hr`
                   : regrindJourney.summary.pickupMaxAgeDays !== null
                   ? `Terlama ${regrindJourney.summary.pickupMaxAgeDays} hari`
                   : `Std ${SOP_STAGE_LEAD_DAYS.READY_PICKUP} hari`,
@@ -1059,7 +1059,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               step: '05',
               title: 'Diasah Vendor',
               value: regrindJourney.summary.diasahVendorCount,
-              unitLabel: `unit · ${regrindJourney.summary.openVendorOrdersCount} ord`,
+              unitLabel: `unit · ${regrindJourney.summary.openVendorOrdersCount} order`,
               sub:
                 regrindJourney.summary.vendorOverdueCount > 0
                   ? `${regrindJourney.summary.vendorOverdueCount} unit lewat SLA`
@@ -1075,7 +1075,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             },
             {
               step: '06',
-              title: 'Kembali ke PT',
+              title: 'Kembali ke Pabrik',
               value:
                 regrindJourney.summary.returnedUnitCount > 0
                   ? regrindJourney.summary.returnedUnitCount
@@ -1241,17 +1241,17 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                       </span>
                       <span className="text-slate-600 dark:text-slate-400">
                         {item.tumpulDate
-                          ? `Tumpul ${item.tumpulDate} s/d PT ${item.returnDate}`
+                          ? `Tumpul ${item.tumpulDate} s/d Pabrik ${item.returnDate}`
                           : item.sentDate
-                          ? `Kirim ${item.sentDate} s/d PT ${item.returnDate}`
-                          : `Kembali PT ${item.returnDate}`}
+                          ? `Kirim ${item.sentDate} s/d Pabrik ${item.returnDate}`
+                          : `Kembali Pabrik ${item.returnDate}`}
                       </span>
                       {(item.leadTimeDays !== null || item.totalCycleDays !== null) && (
                         <span className="text-slate-700 dark:text-slate-200 font-semibold tabular-nums">
                           (
-                          {item.leadTimeDays !== null ? `${item.leadTimeDays}h vendor` : ''}
+                          {item.leadTimeDays !== null ? `${item.leadTimeDays} hr vendor` : ''}
                           {item.leadTimeDays !== null && item.totalCycleDays !== null ? ' · ' : ''}
-                          {item.totalCycleDays !== null ? `${item.totalCycleDays}h siklus` : ''}
+                          {item.totalCycleDays !== null ? `${item.totalCycleDays} hr siklus` : ''}
                           )
                         </span>
                       )}
@@ -1452,17 +1452,17 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                   ? 'Prioritas Stok per Kode Alat'
                   : tableMode === 'aging'
                   ? agingPriorityRows.isFallback
-                    ? 'Unit Mendekati Batas Regrind'
-                    : 'Unit Melewati Batas Aging'
+                    ? 'Unit Mendekati Batas Maksimal Asah'
+                    : 'Unit Terlambat (Lewat Batas Waktu)'
                   : tableMode === 'vendor'
                   ? 'Performa Vendor Asah'
-                  : 'Evaluasi Umur per Brand'}
+                  : 'Evaluasi Umur Pakai per Brand'}
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 {tableMode === 'sku'
-                  ? `Safety Stock minimal ${settings.minSafetyStock} unit atau 50% unit dipakai.`
+                  ? `Safety Stock minimal ${settings.minSafetyStock} unit atau 50% unit terpasang.`
                   : tableMode === 'aging'
-                  ? `Batas tunggu asah ${settings.waitingAgingLimitDays} hari · SLA vendor default ${settings.vendorAgingLimitDays} hari.`
+                  ? `Batas tunggu kirim ${settings.waitingAgingLimitDays} hari · SLA vendor standar ${settings.vendorAgingLimitDays} hari.`
                   : tableMode === 'vendor' && hasActiveFilter
                   ? 'Lead time global · jumlah unit di vendor mengikuti filter aktif.'
                   : 'Ringkasan volume dan performa pengasahan.'}
@@ -1476,7 +1476,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                 { id: 'sku', label: 'Stok Kritis' },
                 {
                   id: 'aging',
-                  label: 'Aging',
+                  label: 'Keterlambatan',
                   count: agingAlerts.waitingOverdue.length + agingAlerts.vendorOverdue.length || undefined,
                 },
                 { id: 'vendor', label: 'Vendor' },
@@ -1646,7 +1646,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               <div className="divide-y divide-slate-100 dark:divide-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)]">
                 {agingPriorityRows.items.length === 0 ? (
                   <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
-                    Tidak ada unit yang melewati batas aging.
+                    Tidak ada unit yang melewati batas waktu tunggu atau SLA.
                   </div>
                 ) : (
                   agingPriorityRows.items.map((u) => (
@@ -1931,7 +1931,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
               {tableMode === 'sku'
                 ? `Menampilkan 6 dari ${skuHealthList.length} kode alat aktif · ${stockoutSkuCount} kritis, ${lowStockSkuCount} tipis.`
                 : tableMode === 'aging'
-                ? `Total ${agingAlerts.waitingOverdue.length} tunggu asah & ${agingAlerts.vendorOverdue.length} vendor overdue.`
+                ? `Total ${agingAlerts.waitingOverdue.length} tunggu kirim asah & ${agingAlerts.vendorOverdue.length} terlambat di vendor.`
                 : `Grafik Vol. Asah menampilkan tren ${sparkBuckets.monthCount} bulan terakhir.`}
             </span>
             <button
@@ -1952,7 +1952,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
             >
               <span>
                 {tableMode === 'aging'
-                  ? 'Lihat Semua Aging'
+                  ? 'Lihat Unit Terlambat'
                   : tableMode === 'vendor'
                   ? 'Detail Vendor'
                   : 'Lihat Semua Stok'}
@@ -2006,8 +2006,8 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
           <div className="border-t border-slate-200 dark:border-[var(--surface-border)] pt-3.5 space-y-2.5">
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              <strong className="font-mono text-slate-900 dark:text-white">{pendingTickets.length}</strong> tiket tumpul ·{' '}
-              <strong className="font-mono text-slate-900 dark:text-white">{agingAlerts.nearMaxRegrind.length}</strong> unit mendekati maks regrind.
+              <strong className="font-mono text-slate-900 dark:text-white">{pendingTickets.length}</strong> permintaan asah ·{' '}
+              <strong className="font-mono text-slate-900 dark:text-white">{agingAlerts.nearMaxRegrind.length}</strong> unit mendekati batas maksimal asah.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -2023,7 +2023,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
                 onClick={() => onNavigate(openProblems.length > 0 ? 'problems' : 'orders')}
                 className="exec-touch exec-btn-secondary rounded-lg px-3 py-2 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>{openProblems.length > 0 ? 'Lihat Problem' : 'Kontrol Asah'}</span>
+                <span>{openProblems.length > 0 ? 'Lihat Masalah' : 'Kontrol Asah'}</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
@@ -2033,7 +2033,7 @@ export const DashboardPage: React.FC<Props> = ({ onNavigate }) => {
 
       {/* Quiet Footer */}
       <footer className="pt-1 text-center text-xs text-slate-600 dark:text-slate-400">
-        Sinkron terakhir {lastSyncedAt || '—'} · Cutover {settings.cutoverDate} · Sumber: Cloud Firestore BladeTrack
+        Sinkron terakhir {lastSyncedAt || '—'} · Tanggal cutover {settings.cutoverDate} · Plant RDJ-01 BladeTrack
       </footer>
 
       {journeyOrder && (

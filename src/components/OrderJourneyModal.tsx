@@ -143,7 +143,7 @@ export const OrderJourneyModal: React.FC<Props> = ({
 
           <div className="rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] p-3">
             <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Kembali ke PT
+              Kembali ke Pabrik
             </div>
             <div className="mt-1 font-display text-lg font-extrabold tabular-nums text-blue-700 dark:text-cyan-400">
               {detail.receivedCount} / {detail.sentCount}
@@ -171,7 +171,7 @@ export const OrderJourneyModal: React.FC<Props> = ({
 
           <div className="rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] p-3">
             <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-              Sudah Berapa Lama
+              Total Durasi Siklus
             </div>
             <div className="mt-1 font-display text-lg font-extrabold tabular-nums text-slate-900 dark:text-white">
               {detail.totalElapsedDays !== null ? `${detail.totalElapsedDays} hari` : '—'}
@@ -192,10 +192,10 @@ export const OrderJourneyModal: React.FC<Props> = ({
         <div className="rounded-xl border border-slate-200 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-xs font-bold tracking-wide text-slate-800 dark:text-slate-100">
-              Diagram Alur 7 Fase SOP (Tumpul → Warehouse Siap Pakai)
+              Alur 7 Tahap SOP Pengasahan (Tumpul → Siap Pakai)
             </h3>
             <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
-              Input oleh Warehouse · Std Flow SOP Saw Blade &amp; Cutter
+              Diperbarui Gudang · Standar Alur Saw Blade &amp; Cutter
             </span>
           </div>
 
@@ -322,13 +322,13 @@ export const OrderJourneyModal: React.FC<Props> = ({
               Jejak Per Unit ({detail.unitTraces.length} unit)
             </h3>
             <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
-              Tumpul → Kirim Vendor → Kembali PT → Siap Pakai (maks. 450 log terbaru)
+              Tumpul → Kirim Vendor → Kembali Pabrik → Siap Pakai
             </span>
           </div>
 
           {detail.unitTraces.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-600 dark:text-slate-400">
-              Belum ada Unit_ID yang direncanakan atau dikirim pada order ini. Isi{' '}
+              Belum ada ID Unit yang direncanakan atau dikirim pada order ini. Isi{' '}
               <strong>Rencana Unit PR</strong> lewat tombol <strong>Edit</strong> atau langsung jalankan{' '}
               <strong>Kirim Unit</strong>.
             </div>
@@ -393,10 +393,10 @@ export const OrderJourneyModal: React.FC<Props> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] text-slate-600 dark:text-slate-300">
-                      <th className="px-3 py-2 font-semibold">Unit_ID / Ukuran</th>
-                      <th className="px-3 py-2 font-semibold">Tumpul</th>
+                      <th className="px-3 py-2 font-semibold">ID Unit / Spesifikasi</th>
+                      <th className="px-3 py-2 font-semibold">Tgl Tumpul</th>
                       <th className="px-3 py-2 font-semibold">Kirim Vendor</th>
-                      <th className="px-3 py-2 font-semibold">Kembali PT</th>
+                      <th className="px-3 py-2 font-semibold">Kembali Pabrik</th>
                       <th className="px-3 py-2 font-semibold text-right">Durasi</th>
                       <th className="px-3 py-2 font-semibold text-right">Hasil / Status</th>
                     </tr>

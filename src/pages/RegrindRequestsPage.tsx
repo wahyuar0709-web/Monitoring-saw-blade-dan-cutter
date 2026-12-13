@@ -113,7 +113,7 @@ export const RegrindRequestsPage: React.FC = () => {
         rejectTarget.ticketId,
         rejectReason.trim() || 'Ditolak oleh gudang'
       );
-      notify(`Tiket ${rejectTarget.ticketId} ditolak.`, 'info');
+      notify(`Permintaan ${rejectTarget.ticketId} ditolak.`, 'info');
       setRejectTarget(null);
       setRejectReason('');
       await refreshTickets();
@@ -146,14 +146,14 @@ export const RegrindRequestsPage: React.FC = () => {
         notes,
         photoUrl,
       });
-      notify(`Tiket pengajuan ${id} berhasil dibuat.`, 'success');
+      notify(`Permintaan pengasahan ${id} berhasil dibuat.`, 'success');
       setOpenNew(false);
       setActualUsage('');
       setNotes('');
       setPhotoUrl('');
       await refreshTickets();
     } catch (err) {
-      notify(formatUserError(err, 'Gagal membuat tiket.'), 'error');
+      notify(formatUserError(err, 'Gagal membuat permintaan asah.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -163,7 +163,7 @@ export const RegrindRequestsPage: React.FC = () => {
     const candidates = getCandidates(req);
     const chosenId = unitChoice[req.ticketId] || (candidates.length === 1 ? candidates[0].unitId : '');
     if (!chosenId) {
-      notify('Pilih Unit_ID kandidat yang dikembalikan dari mesin terlebih dahulu.', 'warning');
+      notify('Pilih ID Unit kandidat yang dikembalikan dari mesin terlebih dahulu.', 'warning');
       return;
     }
     setConfirmTarget({ req, unitId: chosenId });
@@ -197,8 +197,8 @@ export const RegrindRequestsPage: React.FC = () => {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Tiket Pengajuan Asah"
-        subtitle={`${pendingCount} menunggu verifikasi gudang · Operator mengajukan alat tumpul dari mesin, Warehouse memverifikasi kandidat Unit_ID lalu mencatat transaksi.`}
+        title="Permintaan Asah"
+        subtitle={`${pendingCount} menunggu penerimaan gudang · Operator mengajukan alat tumpul dari mesin, Warehouse memverifikasi kandidat ID Unit lalu mencatat penerimaan.`}
         actions={
           canCreate ? (
             <button
@@ -215,7 +215,7 @@ export const RegrindRequestsPage: React.FC = () => {
               className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Buat Tiket Tumpul
+              Buat Permintaan Asah
             </button>
           ) : undefined
         }
@@ -244,25 +244,25 @@ export const RegrindRequestsPage: React.FC = () => {
             setSearch(val);
             setPage(1);
           }}
-          ariaLabel="Cari tiket pengajuan asah"
-          placeholder="Cari Ticket_ID, Mesin, Ukuran, Operator..."
+          ariaLabel="Cari permintaan pengasahan"
+          placeholder="Cari ID Permintaan, Mesin, Ukuran, Operator..."
           className="w-full lg:max-w-xs"
         />
       </div>
 
       {loadingData && regrindRequests.length === 0 ? (
-        <LoadingState label="Memuat daftar tiket asah..." />
+        <LoadingState label="Memuat daftar permintaan asah..." />
       ) : filteredRequests.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
           title={
             regrindRequests.length === 0
-              ? 'Belum ada tiket pengajuan asah'
-              : 'Tidak ada tiket yang cocok'
+              ? 'Belum ada permintaan asah'
+              : 'Tidak ada permintaan yang cocok'
           }
           description={
             regrindRequests.length === 0
-              ? 'Belum ada tiket pengajuan asah dari operator sejak cutover.'
+              ? 'Belum ada permintaan pengasahan dari operator produksi.'
               : 'Ubah kata kunci pencarian atau pilih tab status lainnya.'
           }
         />
@@ -273,11 +273,11 @@ export const RegrindRequestsPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5">Ticket_ID</th>
+                  <th className="px-3 py-2.5">ID Permintaan</th>
                   <th className="px-3 py-2.5">Tanggal / Operator</th>
                   <th className="px-3 py-2.5">Mesin / Kode</th>
                   <th className="px-3 py-2.5">Kondisi / Pemakaian</th>
-                  <th className="px-3 py-2.5">Kandidat Unit_ID</th>
+                  <th className="px-3 py-2.5">Kandidat ID Unit</th>
                   <th className="px-3 py-2.5">Status</th>
                   {operable && <th className="px-3 py-2.5 text-right">Aksi</th>}
                 </tr>
@@ -328,7 +328,7 @@ export const RegrindRequestsPage: React.FC = () => {
                           <span className="text-orange-700 dark:text-orange-400 font-medium">0 unit terpasang cocok</span>
                         ) : (
                           <select
-                            aria-label={`Pilih Unit_ID kandidat untuk ${r.ticketId}`}
+                            aria-label={`Pilih ID Unit kandidat untuk ${r.ticketId}`}
                             value={val}
                             onChange={(e) =>
                               setUnitChoice((p) => ({ ...p, [r.ticketId]: e.target.value }))
@@ -460,7 +460,7 @@ export const RegrindRequestsPage: React.FC = () => {
                       </div>
                     ) : (
                       <select
-                        aria-label={`Pilih Unit_ID kandidat untuk ${r.ticketId}`}
+                        aria-label={`Pilih ID Unit kandidat untuk ${r.ticketId}`}
                         value={val}
                         onChange={(e) =>
                           setUnitChoice((p) => ({ ...p, [r.ticketId]: e.target.value }))
@@ -524,7 +524,7 @@ export const RegrindRequestsPage: React.FC = () => {
         onClose={() => setOpenNew(false)}
         closeDisabled={busy}
         size="md"
-        title="Buat Tiket Pengajuan Asah"
+        title="Buat Permintaan Asah"
       >
         <form onSubmit={handleCreate} className="space-y-3 text-xs">
           <div>
@@ -684,7 +684,7 @@ export const RegrindRequestsPage: React.FC = () => {
         onClose={() => setRejectTarget(null)}
         closeDisabled={busy}
         size="md"
-        title={rejectTarget ? `Tolak Tiket ${rejectTarget.ticketId}` : undefined}
+        title={rejectTarget ? `Tolak Permintaan ${rejectTarget.ticketId}` : undefined}
       >
         {rejectTarget && (
           <form onSubmit={handleConfirmReject} className="space-y-3 text-xs">
@@ -733,8 +733,8 @@ export const RegrindRequestsPage: React.FC = () => {
         onClose={() => setConfirmTarget(null)}
         closeDisabled={busy}
         size="md"
-        title="Konfirmasi Catat Log Tiket"
-        subtitle="Periksa kesesuaian Unit_ID sebelum memindahkan status unit."
+        title="Konfirmasi Pencatatan ke Gudang"
+        subtitle="Periksa kesesuaian ID Unit sebelum memindahkan status unit."
         footer={
           <>
             <button
@@ -760,7 +760,7 @@ export const RegrindRequestsPage: React.FC = () => {
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 text-xs">
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Ticket_ID
+                ID Permintaan
               </dt>
               <dd className="font-mono font-bold text-slate-900 dark:text-white mt-0.5">
                 {confirmTarget.req.ticketId}
@@ -776,7 +776,7 @@ export const RegrindRequestsPage: React.FC = () => {
             </div>
             <div className="sm:col-span-2 space-y-1.5">
               <dt className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Unit_ID Terpilih
+                ID Unit Terpilih
               </dt>
               <dd className="font-mono font-bold text-blue-700 dark:text-cyan-400">
                 {confirmTarget.unitId}
@@ -807,7 +807,7 @@ export const RegrindRequestsPage: React.FC = () => {
                     : 'text-amber-700 dark:text-amber-400'
                 }`}
               >
-                {confirmTarget.req.condition === 'Karat' ? 'PERLU CEK (Karantina)' : 'MENUNGGU ASAH'}
+                {confirmTarget.req.condition === 'Karat' ? 'PERLU CEK (Hold QC)' : 'MENUNGGU ASAH'}
               </dd>
             </div>
           </dl>

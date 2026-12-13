@@ -122,7 +122,7 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
     <div className="space-y-4">
       <PageHeader
         title={`Stok Alat (${rows.length})`}
-        subtitle={`Ringkasan ketersediaan per Kode Alat · Safety stock min ${settings.minSafetyStock} unit.`}
+        subtitle={`Ringkasan ketersediaan per Kode Alat · Stok pengaman minimal ${settings.minSafetyStock} unit.`}
         actions={
           <button
             type="button"
@@ -162,7 +162,7 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
         >
           <option value="ALL">Semua Kondisi Stok</option>
           <option value="KRITIS">KRITIS (Siap = 0)</option>
-          <option value="TIPIS">TIPIS (≤ Safety Stock)</option>
+          <option value="TIPIS">TIPIS (≤ Batas Pengaman)</option>
           <option value="AMAN">AMAN</option>
         </select>
       </div>
@@ -225,7 +225,7 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
                       Aktif: <strong className="text-slate-900 dark:text-slate-100">{r.activeTotal}</strong> · Cek: {r.check}
                     </span>
                     <span>
-                      SS: {r.safetyStock} · Scrap: {r.scrap}
+                      Min. Stok: {r.safetyStock} · Scrap: {r.scrap}
                     </span>
                   </div>
                 </div>
@@ -248,7 +248,7 @@ export const StockStatusPage: React.FC<Props> = ({ initialLevelFilter }) => {
                   <th className="px-3 py-2.5 text-right">Cek</th>
                   <th className="px-3 py-2.5 text-right">Aktif</th>
                   <th className="px-3 py-2.5 text-right">Scrap</th>
-                  <th className="px-3 py-2.5 text-right">SS</th>
+                  <th className="px-3 py-2.5 text-right" title="Stok Pengaman Minimal">Min. Stok</th>
                   <th className="px-3 py-2.5 text-right">Kondisi</th>
                 </tr>
               </thead>

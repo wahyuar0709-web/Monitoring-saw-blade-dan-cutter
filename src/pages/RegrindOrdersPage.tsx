@@ -545,12 +545,12 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         note: discNote,
         pic: profile?.displayName || 'Warehouse',
       });
-      notify(`Order ${discOrder.orderId} ditandai DISCREPANCY & dicatat di Problem & Action.`, 'warning');
+      notify(`Order ${discOrder.orderId} ditandai SELISIH PENGIRIMAN & dicatat di Masalah & Tindakan.`, 'warning');
       setDiscOrder(null);
       setDiscNote('');
       await Promise.all([refreshOrders(), refreshProblems()]);
     } catch (err) {
-      notify(formatUserError(err, 'Gagal menandai discrepancy.'), 'error');
+      notify(formatUserError(err, 'Gagal menandai selisih pengiriman.'), 'error');
     } finally {
       setBusy(false);
     }
@@ -683,9 +683,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({
             <option value="ALL">Semua Tahap</option>
             <option value="PR_TO_PO">02 · PR → PO</option>
             <option value="EXIM_BC">03 · EXIM / Bea Cukai</option>
-            <option value="READY_PICKUP">04 · Siap Pickup</option>
+            <option value="READY_PICKUP">04 · Siap Diambil Vendor</option>
             <option value="AT_VENDOR">05 · Proses Vendor</option>
-            <option value="RETURNED_PT">06 · Kembali ke PT</option>
+            <option value="RETURNED_PT">06 · Kembali ke Pabrik</option>
           </select>
 
           <SearchInput
@@ -695,7 +695,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
               setPage(1);
             }}
             ariaLabel="Cari order pengasahan"
-            placeholder="Cari Order_ID, No. BC, No. SJ, Vendor, Unit_ID, atau Ukuran..."
+            placeholder="Cari ID Order, No. BC, No. SJ, Vendor, ID Unit, atau Ukuran..."
             className="flex-1 min-w-[200px]"
           />
 
@@ -853,7 +853,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                           : 'text-slate-600 dark:text-slate-400'
                       }
                     >
-                      LT {lt !== null ? `${lt}h` : '—'} (SLA {sla}h)
+                      LT {lt !== null ? `${lt} hr` : '—'} (SLA {sla} hr)
                     </span>
                   </div>
                 </div>
@@ -953,7 +953,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                           <thead className="sticky top-0 z-10">
                             <tr>
                               <th className="py-2 px-2.5 w-10 text-right font-semibold">No</th>
-                              <th className="py-2 px-2.5 font-semibold">Unit ID</th>
+                              <th className="py-2 px-2.5 font-semibold">ID Unit</th>
                               <th className="py-2 px-2.5 font-semibold">Brand</th>
                               <th className="py-2 px-2.5 font-semibold">Tipe Alat</th>
                               <th className="py-2 px-2.5 font-semibold">Material</th>
@@ -1133,7 +1133,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                             className="exec-touch inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-red-700 dark:text-red-400 hover:underline disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
                           >
                             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                            Discrepancy
+                            Selisih
                           </button>
                         )}
                       </>
@@ -1262,7 +1262,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                   type="text"
                   value={createPlanSearch}
                   onChange={(e) => setCreatePlanSearch(e.target.value)}
-                  placeholder="Cari Unit_ID, brand, tipe, material, atau spesifikasi..."
+                  placeholder="Cari ID Unit, brand, tipe, material, atau spesifikasi..."
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                 />
                 <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
@@ -1509,7 +1509,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         title={editOrder ? `Edit Order — ${editOrder.orderId}` : undefined}
         subtitle={
           editOrder
-            ? `${editOrder.vendorId} — ${editOrder.vendorName} · Perubahan dokumen & biaya tidak mengubah Movement Log`
+            ? `${editOrder.vendorId} — ${editOrder.vendorName} · Perubahan dokumen & biaya tidak mengubah Riwayat Transaksi`
             : undefined
         }
       >
@@ -1734,7 +1734,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                     type="text"
                     value={editPlanSearch}
                     onChange={(e) => setEditPlanSearch(e.target.value)}
-                    placeholder="Cari Unit_ID, brand, tipe, material, atau spesifikasi..."
+                    placeholder="Cari ID Unit, brand, tipe, material, atau spesifikasi..."
                     className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                   />
                   <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1E2D45] border border-slate-200 dark:border-[#1E2D45] rounded">
@@ -1830,14 +1830,14 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         onClose={() => setDiscOrder(null)}
         closeDisabled={busy}
         size="md"
-        title={discOrder ? `Tandai Discrepancy — ${discOrder.orderId}` : undefined}
+        title={discOrder ? `Tandai Selisih Pengiriman — ${discOrder.orderId}` : undefined}
       >
         {discOrder && (
           <form onSubmit={handleConfirmDiscrepancy} className="space-y-3 text-xs">
             <p className="text-slate-700 dark:text-slate-300">
               Order ini sudah diterima <strong>{discOrder.qtyReceived}</strong> dari{' '}
-              <strong>{discOrder.qtySent}</strong> unit. Menandai <strong>DISCREPANCY</strong> akan
-              otomatis membuat 1 tiket investigasi di menu <strong>Problem & Action</strong>.
+              <strong>{discOrder.qtySent}</strong> unit. Menandai <strong>SELISIH PENGIRIMAN</strong> akan
+              otomatis membuat 1 catatan investigasi di menu <strong>Masalah &amp; Tindakan</strong>.
             </p>
             <div>
               <label htmlFor="ord-disc-note" className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
@@ -1866,7 +1866,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                 disabled={busy}
                 className="exec-touch rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 font-semibold disabled:opacity-50 cursor-pointer"
               >
-                {busy ? 'Memproses...' : 'Konfirmasi Discrepancy'}
+                {busy ? 'Memproses...' : 'Konfirmasi Selisih'}
               </button>
             </div>
           </form>
@@ -1943,7 +1943,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                     type="text"
                     value={sendSearch}
                     onChange={(e) => setSendSearch(e.target.value)}
-                    placeholder="Mis. LEUCO, TCT, 400X4,4, atau Unit_ID..."
+                    placeholder="Mis. LEUCO, TCT, 400X4,4, atau ID Unit..."
                     className="w-full rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-1.5"
                   />
                 </div>
@@ -2041,7 +2041,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                               {atMax && (
                                 <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-rose-700 dark:text-rose-400">
                                   <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                  Max Regrind ({u.regrindCount}/{maxR})
+                                  Batas Maksimal Asah ({u.regrindCount}/{maxR})
                                 </span>
                               )}
                             </div>
@@ -2072,7 +2072,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         onClose={() => setRecvOrder(null)}
         closeDisabled={busy}
         size="xl"
-        title={recvOrder ? `Terima Hasil Asah — ${recvOrder.orderId} (Parsial OK)` : undefined}
+        title={recvOrder ? `Terima Hasil Asah — ${recvOrder.orderId} (Terima Parsial OK)` : undefined}
         subtitle="Centang hanya unit yang sudah datang. Unit yang tidak dicentang tetap berstatus DIASAH."
         footer={
           recvOrder ? (
@@ -2194,9 +2194,9 @@ export const RegrindOrdersPage: React.FC<Props> = ({
                         }
                         className="rounded-lg border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2 py-1.5 font-mono text-xs disabled:opacity-40 shrink-0"
                       >
-                        <option value="SIAP PAKAI">Layak → SIAP PAKAI (+1)</option>
-                        <option value="PERLU CEK">Tidak cocok → PERLU CEK</option>
-                        <option value="SCRAP">Rusak → SCRAP</option>
+                        <option value="SIAP PAKAI">Lolos QC → Siap Pakai (+1 Asah)</option>
+                        <option value="PERLU CEK">Hold QC → Perlu Pemeriksaan</option>
+                        <option value="SCRAP">Afkir / Reject → Scrap</option>
                       </select>
                     </div>
                   );
@@ -2237,7 +2237,7 @@ export const RegrindOrdersPage: React.FC<Props> = ({
         {deleteDraftTarget && (
           <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
             Order <strong className="font-mono">{deleteDraftTarget.orderId}</strong> ({deleteDraftTarget.vendorName}) berstatus{' '}
-            <strong className="font-mono">DRAFT</strong> dengan 0 unit terkirim akan dihapus permanen dan dicatat di Audit Log.
+            <strong className="font-mono">DRAFT</strong> dengan 0 unit terkirim akan dihapus permanen dan dicatat di Riwayat Audit.
           </p>
         )}
       </Modal>

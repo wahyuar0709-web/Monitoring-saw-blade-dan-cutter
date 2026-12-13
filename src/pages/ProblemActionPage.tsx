@@ -101,7 +101,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         dueDate,
         actionPlan,
       });
-      notify(`Issue ${id} dicatat.`, 'success');
+      notify(`Catatan ${id} disimpan.`, 'success');
       setOpenNew(false);
       setUnitId('');
       setOrderId('');
@@ -129,7 +129,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         pic: editItem.pic,
         dueDate: editItem.dueDate,
       });
-      notify(`Issue ${editItem.issueId} diperbarui.`, 'success');
+      notify(`Catatan ${editItem.issueId} diperbarui.`, 'success');
       setEditItem(null);
       await refreshProblems();
     } catch (err) {
@@ -151,8 +151,8 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Problem & Action"
-        subtitle={`${rows.length} catatan · Pelacakan kasus karat, mismatch spesifikasi, discrepancy vendor, aging, dan investigasi unit hilang.`}
+        title="Masalah & Tindakan"
+        subtitle={`${rows.length} catatan · Pelacakan karat, ketidaksesuaian spek, selisih pengiriman vendor, keterlambatan, dan unit hilang.`}
         actions={
           <>
             <button
@@ -220,8 +220,8 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         <SearchInput
           value={search}
           onChange={setSearch}
-          ariaLabel="Cari Issue_ID, Unit_ID, Ukuran/Spesifikasi, Order_ID, atau PIC"
-          placeholder="Cari Issue_ID, Unit_ID, Ukuran, Order_ID, PIC..."
+          ariaLabel="Cari ID Masalah, ID Unit, Spesifikasi, ID Order, atau PIC"
+          placeholder="Cari ID Masalah, ID Unit, Ukuran, ID Order, PIC..."
           className="flex-1"
         />
 
@@ -232,22 +232,22 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
           className="exec-touch rounded-xl border border-slate-300 dark:border-[#1E2D45] bg-white dark:bg-[#0B1220] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 min-h-10 shrink-0"
         >
           <option value="ALL">Semua Kategori</option>
-          <option value="HILANG">HILANG</option>
+          <option value="HILANG">HILANG / TIDAK KEMBALI</option>
           <option value="KARAT">KARAT</option>
-          <option value="MISMATCH_SPEC">MISMATCH_SPEC</option>
-          <option value="DISCREPANCY">DISCREPANCY</option>
-          <option value="AGING">AGING</option>
+          <option value="MISMATCH_SPEC">KETIDAKSESUAIAN SPEK</option>
+          <option value="DISCREPANCY">SELISIH PENGIRIMAN</option>
+          <option value="AGING">KETERLAMBATAN / OVERDUE</option>
           <option value="LAINNYA">LAINNYA</option>
         </select>
       </div>
 
       {loadingData && problemActions.length === 0 ? (
-        <LoadingState label="Memuat catatan Problem & Action..." />
+        <LoadingState label="Memuat catatan Masalah & Tindakan..." />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={AlertCircle}
           title="Tidak ada catatan masalah"
-          description="Belum ada catatan Problem & Action yang sesuai dengan filter saat ini."
+          description="Belum ada catatan Masalah & Tindakan yang sesuai dengan filter saat ini."
         />
       ) : (
         <div className="space-y-2.5">
@@ -294,7 +294,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                 })()}
                 <p className="text-slate-700 dark:text-slate-200">{p.description}</p>
                 <div className="text-xs text-slate-600 dark:text-slate-400">
-                  PIC: <strong>{p.pic}</strong> · Due: <span className="font-mono">{p.dueDate || '—'}</span>
+                  PIC: <strong>{p.pic}</strong> · Target Selesai: <span className="font-mono">{p.dueDate || '—'}</span>
                   {p.actionPlan ? ` · Rencana: ${p.actionPlan}` : ''}
                 </div>
                 {p.resolution && (
@@ -322,7 +322,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                     onClick={() => setEditItem({ ...p })}
                     className="exec-touch exec-btn-secondary rounded-xl px-3 py-1.5 font-medium cursor-pointer"
                   >
-                    Update
+                    Perbarui
                   </button>
                 )}
               </div>
@@ -349,7 +349,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         open={openNew}
         onClose={() => setOpenNew(false)}
         closeDisabled={saving}
-        title="Catat Problem & Action"
+        title="Catat Masalah & Tindakan"
         size="lg"
       >
         <form onSubmit={handleCreate} className="space-y-3 text-xs">
@@ -366,21 +366,21 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
               >
                 <option value="HILANG">HILANG / TIDAK KEMBALI</option>
                 <option value="KARAT">KARAT</option>
-                <option value="MISMATCH_SPEC">MISMATCH_SPEC</option>
-                <option value="DISCREPANCY">DISCREPANCY VENDOR</option>
-                <option value="AGING">AGING</option>
+                <option value="MISMATCH_SPEC">KETIDAKSESUAIAN SPEK</option>
+                <option value="DISCREPANCY">SELISIH PENGIRIMAN VENDOR</option>
+                <option value="AGING">KETERLAMBATAN / OVERDUE</option>
                 <option value="LAINNYA">LAINNYA</option>
               </select>
             </div>
             <div className="relative">
               <label htmlFor="pa-new-unit" className="block text-slate-600 dark:text-slate-400 mb-1">
-                Unit_ID / Cari Brand, Material, Ukuran (opsional)
+                ID Unit / Cari Brand, Material, Ukuran (opsional)
               </label>
               <input
                 id="pa-new-unit"
                 value={unitId}
                 onChange={(e) => setUnitId(e.target.value.toUpperCase())}
-                placeholder="Ketik Unit_ID, brand, tipe, material, atau spesifikasi..."
+                placeholder="Ketik ID Unit, brand, tipe, material, atau spesifikasi..."
                 className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-slate-900 dark:text-slate-100"
               />
               {unitSuggestions.length > 0 && (
@@ -422,7 +422,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
             </div>
             <div>
               <label htmlFor="pa-new-due" className="block text-slate-600 dark:text-slate-400 mb-1">
-                Due Date
+                Target Selesai
               </label>
               <input
                 id="pa-new-due"
@@ -482,7 +482,7 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
         open={Boolean(editItem)}
         onClose={() => setEditItem(null)}
         closeDisabled={saving}
-        title={editItem ? `Update ${editItem.issueId}` : ''}
+        title={editItem ? `Perbarui ${editItem.issueId}` : ''}
         size="lg"
       >
         {editItem && (
@@ -509,14 +509,14 @@ export const ProblemActionPage: React.FC<Props> = ({ onNavigate }) => {
                   onChange={(e) => setEditItem({ ...editItem, status: e.target.value as IssueStatus })}
                   className="w-full rounded border border-slate-300 dark:border-[#1E2D45] bg-slate-50 dark:bg-[#0B1220] px-2.5 py-2 font-mono text-slate-900 dark:text-slate-100"
                 >
-                  <option value="OPEN">OPEN</option>
-                  <option value="IN_PROGRESS">IN_PROGRESS</option>
-                  <option value="CLOSED">CLOSED</option>
+                  <option value="OPEN">TERBUKA (OPEN)</option>
+                  <option value="IN_PROGRESS">DALAM PROSES</option>
+                  <option value="CLOSED">SELESAI (CLOSED)</option>
                 </select>
               </div>
               <div>
                 <label htmlFor="pa-edit-due" className="block text-slate-600 dark:text-slate-400 mb-1">
-                  Due Date
+                  Target Selesai
                 </label>
                 <input
                   id="pa-edit-due"

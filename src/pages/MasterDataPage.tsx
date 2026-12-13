@@ -103,7 +103,7 @@ export const MasterDataPage: React.FC = () => {
     setSaving(true);
     try {
       await upsertToolType(editTool, profile?.displayName);
-      notify(`Master Tool ${editTool.toolCode} disimpan.`, 'success');
+      notify(`Master Jenis Alat ${editTool.toolCode} disimpan.`, 'success');
       setEditTool(null);
       await refreshMaster();
     } catch (err) {
@@ -175,9 +175,9 @@ export const MasterDataPage: React.FC = () => {
               setSearch('');
             }}
             tabs={[
-              { id: 'tools', label: 'Tools', count: toolTypes.length },
+              { id: 'tools', label: 'Katalog Alat', count: toolTypes.length },
               { id: 'machines', label: 'Mesin', count: machines.length },
-              { id: 'relations', label: 'Tool–Mesin', count: toolMachines.length },
+              { id: 'relations', label: 'Alat–Mesin', count: toolMachines.length },
               { id: 'vendors', label: 'Vendor', count: vendors.length },
             ]}
           />
@@ -217,7 +217,7 @@ export const MasterDataPage: React.FC = () => {
             className="exec-touch inline-flex items-center justify-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Tambah Tool
+            Tambah Jenis Alat
           </button>
         )}
         {editable && tab === 'machines' && (
@@ -263,8 +263,8 @@ export const MasterDataPage: React.FC = () => {
         filteredTools.length === 0 ? (
           <EmptyState
             icon={Database}
-            title="Tidak ada master tool yang cocok"
-            description="Ubah kata kunci pencarian atau tambah tipe alat baru."
+            title="Tidak ada jenis alat yang cocok"
+            description="Ubah kata kunci pencarian atau tambah jenis alat baru."
           />
         ) : (
         <>
@@ -295,7 +295,7 @@ export const MasterDataPage: React.FC = () => {
                   <span>{t.toolType} · {t.material}</span>
                   <span>Rak: {t.defaultRack || '—'}</span>
                   <span>Vendor: {t.defaultVendorId || '—'}</span>
-                  <span>Max Asah: {t.maxRegrind}</span>
+                  <span>Batas Asah: {t.maxRegrind}x</span>
                 </div>
               </div>
             ))}
@@ -311,7 +311,7 @@ export const MasterDataPage: React.FC = () => {
                   <th className="px-3 py-2.5">Spesifikasi</th>
                   <th className="px-3 py-2.5">Rak</th>
                   <th className="px-3 py-2.5">Vendor</th>
-                  <th className="px-3 py-2.5 text-right">Max Asah</th>
+                  <th className="px-3 py-2.5 text-right">Batas Asah</th>
                   {editable && <th className="px-3 py-2.5 text-right">Aksi</th>}
                 </tr>
               </thead>
@@ -393,7 +393,7 @@ export const MasterDataPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5">Machine_ID</th>
+                  <th className="px-4 py-2.5">ID Mesin</th>
                   <th className="px-4 py-2.5">Nama Mesin</th>
                   <th className="px-4 py-2.5">Area / Line</th>
                   <th className="px-4 py-2.5">Status</th>
@@ -630,7 +630,7 @@ export const MasterDataPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-4 py-2.5">Vendor_ID</th>
+                  <th className="px-4 py-2.5">ID Vendor</th>
                   <th className="px-4 py-2.5">Nama Vendor</th>
                   <th className="px-4 py-2.5">Status</th>
                   <th className="px-4 py-2.5 text-right">SLA (Hari)</th>
@@ -672,7 +672,7 @@ export const MasterDataPage: React.FC = () => {
         open={Boolean(editTool)}
         onClose={() => setEditTool(null)}
         closeDisabled={saving}
-        title="Master Tool"
+        title="Master Jenis Alat"
         size="lg"
       >
         {editTool && (
@@ -752,7 +752,7 @@ export const MasterDataPage: React.FC = () => {
               </div>
               <div>
                 <label htmlFor="md-tool-rack" className="block text-slate-600 dark:text-slate-400 mb-1">
-                  Default Rak
+                  Rak Bawaan
                 </label>
                 <input
                   id="md-tool-rack"
@@ -763,7 +763,7 @@ export const MasterDataPage: React.FC = () => {
               </div>
               <div>
                 <label htmlFor="md-tool-regrind" className="block text-slate-600 dark:text-slate-400 mb-1">
-                  Max Regrind *
+                  Batas Maksimal Asah *
                 </label>
                 <input
                   id="md-tool-regrind"
@@ -777,7 +777,7 @@ export const MasterDataPage: React.FC = () => {
               </div>
               <div>
                 <label htmlFor="md-tool-vendor" className="block text-slate-600 dark:text-slate-400 mb-1">
-                  Default Vendor
+                  Vendor Utama
                 </label>
                 <select
                   id="md-tool-vendor"
@@ -837,7 +837,7 @@ export const MasterDataPage: React.FC = () => {
           <form onSubmit={saveMachine} className="space-y-3 text-xs">
             <div>
               <label htmlFor="md-machine-id" className="block text-slate-600 dark:text-slate-400 mb-1">
-                Machine_ID *
+                ID Mesin *
               </label>
               <input
                 id="md-machine-id"
@@ -913,7 +913,7 @@ export const MasterDataPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="md-vendor-id" className="block text-slate-600 dark:text-slate-400 mb-1">
-                  Vendor_ID *
+                  ID Vendor *
                 </label>
                 <input
                   id="md-vendor-id"

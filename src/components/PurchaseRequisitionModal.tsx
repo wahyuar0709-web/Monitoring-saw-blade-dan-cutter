@@ -533,7 +533,7 @@ export const PurchaseRequisitionModal: React.FC<Props> = ({
                     type="text"
                     value={pickerSearch}
                     onChange={(e) => setPickerSearch(e.target.value)}
-                    placeholder="Cari Unit_ID, Ident Nr, Brand, Tipe, Material, atau Spesifikasi..."
+                    placeholder="Cari ID Unit, No. Identifikasi, Brand, Tipe, Material, atau Spesifikasi..."
                     className="w-full rounded-lg border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] pl-8 pr-3 py-1.5 text-xs"
                   />
                 </div>

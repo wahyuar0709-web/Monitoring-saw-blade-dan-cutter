@@ -66,18 +66,18 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
       if (!silent) {
         notify(
           res.mode === 'ALREADY_COMMITTED'
-            ? `Draft ${draft.id} sudah tercatat sebelumnya di server.`
-            : `Draft ${draft.id} diterima server.`,
+            ? `Transaksi ${draft.id} sudah tercatat sebelumnya di server.`
+            : `Transaksi ${draft.id} berhasil dicatat.`,
           'success'
         );
         await refreshAll();
       }
       return true;
     } catch (err) {
-      const msg = formatUserError(err, 'Gagal menyinkronkan draft.');
+      const msg = formatUserError(err, 'Gagal menyinkronkan transaksi tertunda.');
       await saveOfflineDraft({ ...draft, status: 'NEEDS_REVIEW', errorMessage: msg });
       await refreshOfflineDrafts();
-      if (!silent) notify(`Draft ${draft.id} ditolak server: ${msg}`, 'error');
+      if (!silent) notify(`Transaksi ${draft.id} ditolak sistem: ${msg}`, 'error');
       return false;
     } finally {
       setBusyId(null);
@@ -99,7 +99,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
       }
       await refreshAll();
       notify(
-        `Sync selesai: ${ok} diterima${fail > 0 ? `, ${fail} perlu dicek` : ''}.`,
+        `Sinkronisasi selesai: ${ok} diterima${fail > 0 ? `, ${fail} perlu dicek` : ''}.`,
         fail > 0 ? 'warning' : 'success'
       );
     } finally {
@@ -111,8 +111,8 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
     return (
       <div className="space-y-4">
         <PageHeader
-          title="Antrean Approval Warehouse SPV"
-          subtitle={`Status fitur: ${settings.requireSpvApproval ? 'Aktif' : 'Nonaktif (dapat diaktifkan kapan saja di Pengaturan)'}`}
+          title="Antrean Persetujuan Warehouse SPV"
+          subtitle={`Status kebijakan: ${settings.requireSpvApproval ? 'Aktif' : 'Nonaktif (dapat diaktifkan kapan saja di Pengaturan)'}`}
           actions={
             canOpenAdmin ? (
               <button
@@ -120,7 +120,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                 onClick={() => onNavigate('admin')}
                 className="exec-touch inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
               >
-                <span>Atur Feature Flag</span>
+                <span>Atur Kebijakan Sistem</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             ) : undefined
@@ -131,9 +131,9 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
           <div className="exec-card p-4 flex items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
             <ShieldCheck className="h-5 w-5 text-blue-700 dark:text-cyan-400 shrink-0" aria-hidden="true" />
             <span>
-              Sesuai kesepakatan tahap awal, Approval SPV sedang <strong>nonaktif</strong> (operator bisa
+              Sesuai kebijakan operasional saat ini, Persetujuan SPV sedang <strong>nonaktif</strong> (operator bisa
               langsung menyimpan transaksi). Aktifkan kapan saja melalui menu{' '}
-              <strong>Administrasi &gt; Pengaturan &amp; Feature Flags</strong>.
+              <strong>Administrasi &gt; Pengaturan</strong>.
             </span>
           </div>
         )}
@@ -141,8 +141,8 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
         {approvalRequests.length === 0 ? (
           <EmptyState
             icon={ShieldCheck}
-            title="Belum ada pengajuan approval SPV"
-            description="Permintaan approval transaksi khusus dari operator akan tampil di sini saat fitur aktif."
+            title="Belum ada pengajuan persetujuan SPV"
+            description="Permintaan persetujuan transaksi khusus dari operator akan tampil di sini saat kebijakan aktif."
           />
         ) : (
           <div className="space-y-2.5">
@@ -255,7 +255,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                                 noteMap[r.requestId] || `Konflik status unit: ${conflictMap[r.requestId]}`.slice(0, 240),
                                 profile?.displayName || 'SPV'
                               );
-                              notify(`Pengajuan ${r.requestId} ditandai CONFLICT.`, 'warning');
+                              notify(`Pengajuan ${r.requestId} ditandai Konflik.`, 'warning');
                               await refreshApprovals();
                             } catch (err) {
                               notify(formatUserError(err, 'Gagal menandai konflik.'), 'error');
@@ -303,8 +303,8 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Antrean Transaksi Offline"
-        subtitle={`Status fitur: ${settings.enableOfflineQueue ? 'Aktif' : 'Nonaktif'} · Koneksi: ${isOnline ? 'Online' : 'Offline'}`}
+        title="Transaksi Tertunda (Offline)"
+        subtitle={`Penyimpanan offline: ${settings.enableOfflineQueue ? 'Aktif' : 'Nonaktif'} · Koneksi: ${isOnline ? 'Online' : 'Offline'}`}
         actions={
           <>
             {pendingDrafts.length > 0 && (
@@ -315,7 +315,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                 className="exec-touch inline-flex items-center gap-1.5 rounded-xl exec-btn-primary px-3.5 py-2 text-xs font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
-                {syncingAll ? 'Menyinkronkan...' : `Sync Semua (${pendingDrafts.length})`}
+                {syncingAll ? 'Menyinkronkan...' : `Sinkronkan Semua (${pendingDrafts.length})`}
               </button>
             )}
             {canOpenAdmin && (
@@ -324,7 +324,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                 onClick={() => onNavigate('admin')}
                 className="exec-touch inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-cyan-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
               >
-                <span>Atur Feature Flag</span>
+                <span>Atur Kebijakan Sistem</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}
@@ -335,17 +335,17 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
       <div className="exec-card p-4 flex items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
         <WifiOff className="h-5 w-5 text-blue-700 dark:text-cyan-400 shrink-0" aria-hidden="true" />
         <span>
-          Transaksi yang dibuat saat offline disimpan lokal per akun sebagai{' '}
-          <span className="font-mono">PENDING_SYNC</span>. Status resmi alat{' '}
-          <strong>tidak berubah</strong> sebelum divalidasi ulang oleh Firestore saat koneksi kembali.
+          Transaksi yang dibuat saat koneksi terputus disimpan lokal per akun dengan status{' '}
+          <strong>menunggu sinkronisasi</strong>. Status resmi alat{' '}
+          <strong>tidak berubah</strong> sebelum divalidasi ulang saat koneksi kembali.
         </span>
       </div>
 
       {offlineDrafts.length === 0 ? (
         <EmptyState
           icon={WifiOff}
-          title="Tidak ada antrean transaksi offline"
-          description="Draft transaksi yang disimpan perangkat ini saat offline akan muncul di sini."
+          title="Tidak ada transaksi tertunda"
+          description="Transaksi yang disimpan perangkat ini saat koneksi terputus akan muncul di sini."
         />
       ) : (
         <div className="space-y-2.5">
@@ -393,7 +393,7 @@ export const QueuesPage: React.FC<Props> = ({ mode, onNavigate }) => {
                 )}
                 <button
                   type="button"
-                  aria-label={`Hapus draft ${d.id}`}
+                  aria-label={`Hapus transaksi tertunda ${d.id}`}
                   onClick={async () => {
                     await removeOfflineDraft(d.id);
                     await refreshOfflineDrafts();

@@ -72,19 +72,19 @@ type PageId =
   | 'admin';
 
 const PAGE_LABELS: Record<PageId, string> = {
-  dashboard: 'Overview',
+  dashboard: 'Ringkasan',
   scan: 'Scan QR',
-  units: 'Tool Unit',
+  units: 'Unit Alat',
   stock: 'Stok Alat',
-  movements: 'Log Aktivitas',
-  requests: 'Tiket Asah',
+  movements: 'Riwayat Transaksi',
+  requests: 'Permintaan Asah',
   orders: 'Kontrol Asah',
   machines: 'Mesin & Vendor',
   vendors: 'Mesin & Vendor',
-  problems: 'Problem & Action',
+  problems: 'Masalah & Tindakan',
   master: 'Master Data',
-  approvals: 'Approval SPV',
-  'offline-queue': 'Antrean Offline',
+  approvals: 'Persetujuan SPV',
+  'offline-queue': 'Transaksi Tertunda',
   admin: 'Administrasi',
 };
 
@@ -254,7 +254,7 @@ const Shell: React.FC = () => {
   if (showApprovalsNav) {
     systemItems.push({
       id: 'approvals',
-      label: 'Approval SPV',
+      label: 'Persetujuan SPV',
       icon: ShieldCheck,
       count: pendingApprovals,
     });
@@ -262,7 +262,7 @@ const Shell: React.FC = () => {
   if (showOfflineNav) {
     systemItems.push({
       id: 'offline-queue',
-      label: 'Antrean Offline',
+      label: 'Transaksi Tertunda',
       icon: WifiOff,
       count: pendingOffline,
     });
@@ -275,20 +275,20 @@ const Shell: React.FC = () => {
     {
       title: 'Operasional',
       items: [
-        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+        { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
         { id: 'scan', label: 'Scan QR', icon: QrCode },
-        { id: 'units', label: 'Tool Unit', icon: Wrench, count: agingCount > 0 ? agingCount : undefined },
+        { id: 'units', label: 'Unit Alat', icon: Wrench, count: agingCount > 0 ? agingCount : undefined },
         { id: 'stock', label: 'Stok Alat', icon: Boxes },
-        { id: 'movements', label: 'Log Aktivitas', icon: History },
+        { id: 'movements', label: 'Riwayat Transaksi', icon: History },
       ],
     },
     {
       title: 'Pengasahan & Kontrol',
       items: [
-        { id: 'requests', label: 'Tiket Asah', icon: ClipboardList, count: pendingTickets },
+        { id: 'requests', label: 'Permintaan Asah', icon: ClipboardList, count: pendingTickets },
         { id: 'orders', label: 'Kontrol Asah', icon: Truck },
         { id: 'machines', label: 'Mesin & Vendor', icon: Cpu },
-        { id: 'problems', label: 'Problem & Action', icon: AlertTriangle, count: openProblems },
+        { id: 'problems', label: 'Masalah & Tindakan', icon: AlertTriangle, count: openProblems },
       ],
     },
     {
@@ -314,7 +314,7 @@ const Shell: React.FC = () => {
               BladeTrack
             </div>
             <div className="text-[11px] font-medium text-cyan-300/90 truncate">
-              Tool Control Tower
+              Kontrol Alat Potong
             </div>
           </div>
         </button>
@@ -363,7 +363,7 @@ const Shell: React.FC = () => {
                         className={`font-mono text-xs font-semibold tabular-nums ${
                           active ? 'text-white' : item.id === 'units' ? 'text-amber-300' : 'text-cyan-300'
                         }`}
-                        title={item.id === 'units' ? `${item.count} unit melewati batas aging` : undefined}
+                        title={item.id === 'units' ? `${item.count} unit melewati batas waktu tunggu / SLA` : undefined}
                       >
                         {item.count}
                       </span>
@@ -376,7 +376,7 @@ const Shell: React.FC = () => {
         ))}
       </nav>
 
-      {/* Compact User Footer + Aging Alert + Theme Toggle + Logout */}
+      {/* Compact User Footer + Overdue Alert + Theme Toggle + Logout */}
       <div className="px-3.5 pb-3.5 pt-2 shrink-0 space-y-2.5">
         {agingCount > 0 && (
           <button
@@ -386,7 +386,7 @@ const Shell: React.FC = () => {
           >
             <span className="flex items-center gap-2 truncate font-medium">
               <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-              <span className="truncate">Unit melewati aging</span>
+              <span className="truncate">Unit lewat batas waktu</span>
             </span>
             <span className="font-mono font-bold tabular-nums shrink-0">{agingCount}</span>
           </button>
@@ -559,7 +559,7 @@ const Shell: React.FC = () => {
                   onClick={() => navigate('dashboard')}
                   className="exec-btn-primary rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
                 >
-                  Kembali ke Overview
+                  Kembali ke Ringkasan
                 </button>
               </div>
             ))}
@@ -572,7 +572,7 @@ const Shell: React.FC = () => {
         className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 safe-bottom border-t border-slate-200 dark:border-[var(--surface-border)] bg-white dark:bg-[#09122F] grid grid-cols-5"
       >
         {[
-          { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+          { id: 'dashboard', label: 'Ringkas', icon: LayoutDashboard },
           { id: 'units', label: 'Unit', icon: Wrench },
           { id: 'scan', label: 'Scan', icon: QrCode, accent: true },
           { id: 'orders', label: 'Asah', icon: Truck },

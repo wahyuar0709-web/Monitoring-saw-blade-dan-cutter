@@ -106,7 +106,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
         subtitle={
           tab === 'machines'
             ? 'Daftar alat potong yang sedang terpasang aktif pada setiap mesin produksi.'
-            : 'SLA target, unit aktif di vendor, keterlambatan, dan rata-rata lead time.'
+            : 'Target SLA, unit aktif di vendor, keterlambatan, dan rata-rata lead time.'
         }
         actions={
           <SegmentedTabs
@@ -130,13 +130,13 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
           onChange={setSearch}
           ariaLabel={
             tab === 'machines'
-              ? 'Cari Machine_ID, nama mesin, area, atau Unit_ID terpasang'
-              : 'Cari Vendor_ID atau nama vendor'
+              ? 'Cari ID Mesin, nama mesin, area, atau ID Unit terpasang'
+              : 'Cari ID Vendor atau nama vendor'
           }
           placeholder={
             tab === 'machines'
-              ? 'Cari mesin, area, Unit_ID, atau ukuran terpasang...'
-              : 'Cari Vendor_ID atau nama vendor...'
+              ? 'Cari mesin, area, ID Unit, atau ukuran terpasang...'
+              : 'Cari ID Vendor atau nama vendor...'
           }
           className="w-full sm:max-w-sm"
         />
@@ -163,7 +163,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
           {unmappedInUse.length > 0 && (
             <div className="exec-card px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
               <strong>{unmappedInUse.length} unit</strong> berstatus <span className="font-mono">DIPAKAI</span>{' '}
-              dari saldo awal belum memiliki <span className="font-mono">Machine_ID</span> terverifikasi.
+              dari saldo awal belum memiliki <span className="font-mono">ID Mesin</span> terverifikasi.
             </div>
           )}
 
@@ -298,7 +298,7 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Discrepancy</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Selisih Kirim</div>
                     <div className={`font-bold ${v.discrepancyCount > 0 ? 'text-red-700 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'}`}>
                       {v.discrepancyCount}
                     </div>
@@ -323,8 +323,8 @@ export const MonitoringPage: React.FC<Props> = ({ initialTab = 'machines', onNav
                   <th className="px-4 py-2.5 text-right">Unit di Vendor</th>
                   <th className="px-4 py-2.5 text-right">Lewat SLA</th>
                   <th className="px-4 py-2.5 text-right">Order (Selesai)</th>
-                  <th className="px-4 py-2.5 text-right">Rata-rata LT</th>
-                  <th className="px-4 py-2.5 text-right">Discrepancy</th>
+                  <th className="px-4 py-2.5 text-right">Rata-rata Lead Time</th>
+                  <th className="px-4 py-2.5 text-right">Selisih Kirim</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[#1E2D45]">

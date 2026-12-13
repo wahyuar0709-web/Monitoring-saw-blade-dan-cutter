@@ -180,7 +180,7 @@ export const AdminPage: React.FC = () => {
         .then(setAudits)
         .catch((err) => {
           setAudits([]);
-          notify(formatUserError(err, 'Gagal memuat audit log.'), 'error');
+          notify(formatUserError(err, 'Gagal memuat riwayat audit.'), 'error');
         })
         .finally(() => setLoadingSub(false));
     } else if (tab === 'id-corrections') {
@@ -311,7 +311,7 @@ export const AdminPage: React.FC = () => {
     try {
       const token = await connectGoogleSheets();
       if (token) {
-        notify('Google Sheets berhasil terhubung (read-only).', 'success');
+        notify('Google Sheets berhasil terhubung (akses baca).', 'success');
       }
     } catch (err) {
       notify(formatUserError(err, 'Gagal menghubungkan akun Google Sheets.'), 'error');
@@ -642,7 +642,7 @@ export const AdminPage: React.FC = () => {
     setSavingSettings(true);
     try {
       await saveSystemSettings(formSettings, profile?.displayName);
-      notify('Pengaturan sistem & feature flags disimpan.', 'success');
+      notify('Pengaturan sistem & kebijakan operasional disimpan.', 'success');
       await refreshSettings();
     } catch (err) {
       notify(formatUserError(err, 'Gagal menyimpan pengaturan.'), 'error');
@@ -655,7 +655,7 @@ export const AdminPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader
         title="Administrasi & Data"
-        subtitle="Kelola sinkronisasi Google Sheets, parameter SLA/aging, feature flags, pengguna, dan audit trail."
+        subtitle="Kelola sinkronisasi Google Sheets, batas waktu & SLA, kebijakan persetujuan/offline, pengguna, dan riwayat audit."
         actions={
           <SegmentedTabs
             ariaLabel="Navigasi Administrasi"
@@ -664,9 +664,9 @@ export const AdminPage: React.FC = () => {
             tabs={[
               { id: 'import', label: 'Impor Master' },
               { id: 'settings', label: 'Pengaturan' },
-              ...(isAdmin ? [{ id: 'users' as const, label: 'Users' }] : []),
+              ...(isAdmin ? [{ id: 'users' as const, label: 'Pengguna' }] : []),
               { id: 'id-corrections', label: 'Koreksi ID' },
-              ...(canViewAudit ? [{ id: 'audit' as const, label: 'Audit Log' }] : []),
+              ...(canViewAudit ? [{ id: 'audit' as const, label: 'Riwayat Audit' }] : []),
             ]}
           />
         }
@@ -679,7 +679,7 @@ export const AdminPage: React.FC = () => {
           <div className="exec-card p-5 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Ringkasan Koleksi Firestore Saat Ini
+                Ringkasan Data Sistem Saat Ini
               </div>
               {settings.masterImported && (
                 <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
@@ -694,13 +694,13 @@ export const AdminPage: React.FC = () => {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 border-t border-slate-100 dark:border-[#1E2D45] pt-3 text-xs">
               {[
-                { label: 'Tools', seed: fullInfo?.counts.toolTypes ?? 72, live: toolTypes.length },
+                { label: 'Jenis Alat', seed: fullInfo?.counts.toolTypes ?? 72, live: toolTypes.length },
                 { label: 'Unit', seed: fullInfo?.counts.toolUnits ?? 610, live: toolUnits.length },
                 { label: 'Mesin', seed: fullInfo?.counts.machines ?? 19, live: machines.length },
                 { label: 'Relasi', seed: fullInfo?.counts.toolMachines ?? 87, live: toolMachines.length },
                 { label: 'Vendor', seed: fullInfo?.counts.vendors ?? 4, live: vendors.length },
                 { label: 'Order Asah', seed: fullInfo?.counts.regrindOrders ?? 251, live: liveCounts.regrindOrders },
-                { label: 'Movement Log', seed: fullInfo?.counts.movementLogs ?? 1761, live: liveCounts.movementLogs },
+                { label: 'Riwayat Transaksi', seed: fullInfo?.counts.movementLogs ?? 1761, live: liveCounts.movementLogs },
               ].map((c) => (
                 <div key={c.label}>
                   <div className="text-slate-500 dark:text-slate-400 text-[11px] truncate">{c.label}</div>
@@ -760,7 +760,7 @@ export const AdminPage: React.FC = () => {
                       1. Tarik &amp; Audit Langsung dari Google Sheets
                     </h2>
                     <span className="font-mono text-xs font-medium text-blue-700 dark:text-cyan-400">
-                      · Read-only
+                      · Akses Baca Saja
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
@@ -875,7 +875,7 @@ export const AdminPage: React.FC = () => {
                           { key: 'machinesTab', label: 'Master Mesin' },
                           { key: 'toolMachinesTab', label: 'Relasi Tool–Mesin' },
                           { key: 'vendorsTab', label: 'Master Vendor' },
-                          { key: 'dashboardTab', label: 'Dashboard Stok (Audit Bug)' },
+                          { key: 'dashboardTab', label: 'Dashboard Stok (Verifikasi Saldo)' },
                         ] as const
                       ).map((field) => (
                         <div key={field.key}>
@@ -951,7 +951,7 @@ export const AdminPage: React.FC = () => {
                             value: sheetsAuditResult.payload.counts.toolUnits,
                           },
                           {
-                            label: 'Master Tools',
+                            label: 'Master Jenis Alat',
                             value: sheetsAuditResult.payload.counts.toolTypes,
                           },
                           {
@@ -1058,7 +1058,7 @@ export const AdminPage: React.FC = () => {
                               value={auditSearch}
                               onChange={setAuditSearch}
                               ariaLabel="Cari perubahan audit Google Sheets"
-                              placeholder="Cari Unit_ID atau kategori..."
+                              placeholder="Cari ID Unit atau kategori..."
                               className="w-full sm:w-64"
                             />
                           </div>
@@ -1388,7 +1388,7 @@ export const AdminPage: React.FC = () => {
           <div className="space-y-3">
             <h2 className="font-display text-sm font-semibold flex items-center gap-2">
               <Shield className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-              Feature Flags (Aktifkan Bertahap)
+              Kebijakan Persetujuan &amp; Mode Offline
             </h2>
 
             <label
@@ -1397,11 +1397,11 @@ export const AdminPage: React.FC = () => {
             >
               <div>
                 <div className="font-semibold text-slate-900 dark:text-slate-100">
-                  Wajib Approval Warehouse SPV (Keputusan B)
+                  Wajib Persetujuan Warehouse SPV
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 mt-0.5">
                   Jika aktif, transaksi SCRAP / RUSAK, LOLOS CEK KARAT, dan DIALIHKAN KE ASAH dari
-                  operator akan masuk ke Antrean Approval SPV sebelum mengubah status resmi.
+                  operator akan masuk ke Antrean Persetujuan SPV sebelum mengubah status resmi alat.
                 </p>
               </div>
               <input
@@ -1422,11 +1422,11 @@ export const AdminPage: React.FC = () => {
             >
               <div>
                 <div className="font-semibold text-slate-900 dark:text-slate-100">
-                  Izinkan Antrean Transaksi Offline — PENDING_SYNC (Keputusan C)
+                  Izinkan Simpan Transaksi Saat Offline
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 mt-0.5">
-                  Jika aktif, operator dapat menyimpan draft transaksi ke IndexedDB saat internet
-                  terputus. Status resmi baru berubah setelah sinkronisasi & validasi server.
+                  Jika aktif, operator dapat menyimpan transaksi sementara di perangkat saat koneksi internet
+                  terputus. Status resmi baru berubah setelah sinkronisasi &amp; validasi sistem.
                 </p>
               </div>
               <input
@@ -1443,14 +1443,14 @@ export const AdminPage: React.FC = () => {
           </div>
 
           <div className="border-t border-slate-200 dark:border-[#1E2D45] pt-4 space-y-3">
-            <h2 className="font-display text-sm font-semibold">Parameter Operasional (Master Configuration)</h2>
+            <h2 className="font-display text-sm font-semibold">Parameter Operasional &amp; Batas SLA</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label
                   htmlFor="setting-waiting-aging"
                   className="block text-slate-600 dark:text-slate-400 mb-1"
                 >
-                  Batas Aging Menunggu Asah (hari)
+                  Batas Tunggu Kirim Asah (hari)
                 </label>
                 <input
                   id="setting-waiting-aging"
@@ -1468,7 +1468,7 @@ export const AdminPage: React.FC = () => {
                   htmlFor="setting-vendor-aging"
                   className="block text-slate-600 dark:text-slate-400 mb-1"
                 >
-                  Batas Aging di Vendor (hari)
+                  Batas Maksimal Proses Vendor (hari)
                 </label>
                 <input
                   id="setting-vendor-aging"
@@ -1486,7 +1486,7 @@ export const AdminPage: React.FC = () => {
                   htmlFor="setting-usage-window"
                   className="block text-slate-600 dark:text-slate-400 mb-1"
                 >
-                  Window Pemakaian (hari)
+                  Rentang Hitung Pemakaian (hari)
                 </label>
                 <input
                   id="setting-usage-window"
@@ -1504,7 +1504,7 @@ export const AdminPage: React.FC = () => {
                   htmlFor="setting-z-service"
                   className="block text-slate-600 dark:text-slate-400 mb-1"
                 >
-                  Z Service Level (95% = 1.65)
+                  Faktor Layanan Stok / Z-Score (95% = 1.65)
                 </label>
                 <input
                   id="setting-z-service"
@@ -1523,7 +1523,7 @@ export const AdminPage: React.FC = () => {
                   htmlFor="setting-min-safety"
                   className="block text-slate-600 dark:text-slate-400 mb-1"
                 >
-                  Minimum Safety Stock (unit)
+                  Stok Pengaman Minimal (unit)
                 </label>
                 <input
                   id="setting-min-safety"
@@ -1568,7 +1568,7 @@ export const AdminPage: React.FC = () => {
             </button>
           ) : (
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Hanya Admin Sistem atau Warehouse SPV yang dapat mengubah pengaturan & feature flags.
+              Hanya Admin Sistem atau Warehouse SPV yang dapat mengubah pengaturan &amp; kebijakan sistem.
             </p>
           )}
         </form>
@@ -1667,8 +1667,8 @@ export const AdminPage: React.FC = () => {
               <thead className="whitespace-nowrap">
                 <tr>
                   <th className="px-4 py-2.5">Nama / Email</th>
-                  <th className="px-4 py-2.5">Plant</th>
-                  <th className="px-4 py-2.5">Role</th>
+                  <th className="px-4 py-2.5">Area / Plant</th>
+                  <th className="px-4 py-2.5">Peran Akses</th>
                   <th className="px-4 py-2.5">Aktif</th>
                   <th className="px-4 py-2.5 text-right">Aksi</th>
                 </tr>
@@ -1737,7 +1737,7 @@ export const AdminPage: React.FC = () => {
           <div className="px-4 py-3 border-b border-slate-200 dark:border-[#1E2D45] flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold flex items-center gap-2">
               <History className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
-              Audit Log ({audits.length} terbaru)
+              Riwayat Audit ({audits.length} terbaru)
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -1757,7 +1757,7 @@ export const AdminPage: React.FC = () => {
                     }));
                     await exportRowsToXlsx(rows, 'Audit Log', `Audit_Log_${todayISO()}.xlsx`);
                   } catch (err) {
-                    notify(formatUserError(err, 'Gagal mengekspor audit log.'), 'error');
+                    notify(formatUserError(err, 'Gagal mengekspor riwayat audit.'), 'error');
                   }
                 }}
                 className="exec-touch exec-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium disabled:opacity-40 cursor-pointer"
@@ -1767,16 +1767,16 @@ export const AdminPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                aria-label="Segarkan audit log"
+                aria-label="Segarkan riwayat audit"
                 onClick={() => {
                   setLoadingSub(true);
                   fetchAuditLogs(150)
                     .then(setAudits)
-                    .catch((err) => notify(formatUserError(err, 'Gagal memuat audit log.'), 'error'))
+                    .catch((err) => notify(formatUserError(err, 'Gagal memuat riwayat audit.'), 'error'))
                     .finally(() => setLoadingSub(false));
                 }}
                 className="exec-touch inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-cyan-400 cursor-pointer"
-                title="Segarkan audit log"
+                title="Segarkan riwayat audit"
               >
                 <RefreshCw className={`h-4 w-4 ${loadingSub ? 'animate-spin' : ''}`} />
               </button>
@@ -1787,7 +1787,7 @@ export const AdminPage: React.FC = () => {
           <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
             {audits.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
-                {loadingSub ? 'Memuat audit log...' : 'Belum ada catatan audit.'}
+                {loadingSub ? 'Memuat riwayat audit...' : 'Belum ada catatan audit.'}
               </div>
             ) : (
               audits.map((a) => (
@@ -1823,11 +1823,11 @@ export const AdminPage: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="whitespace-nowrap">
                 <tr>
-                  <th className="px-3 py-2.5">Audit_ID</th>
-                  <th className="px-3 py-2.5">Actor</th>
-                  <th className="px-3 py-2.5">Action</th>
+                  <th className="px-3 py-2.5">ID Audit</th>
+                  <th className="px-3 py-2.5">Pelaku</th>
+                  <th className="px-3 py-2.5">Aksi</th>
                   <th className="px-3 py-2.5">Target</th>
-                  <th className="px-3 py-2.5">Outcome</th>
+                  <th className="px-3 py-2.5">Hasil</th>
                   <th className="px-3 py-2.5">Ringkasan</th>
                 </tr>
               </thead>
@@ -1835,7 +1835,7 @@ export const AdminPage: React.FC = () => {
                 {audits.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
-                      {loadingSub ? 'Memuat audit log...' : 'Belum ada catatan audit.'}
+                      {loadingSub ? 'Memuat riwayat audit...' : 'Belum ada catatan audit.'}
                     </td>
                   </tr>
                 ) : (
@@ -1878,7 +1878,7 @@ export const AdminPage: React.FC = () => {
             >
               <div>
                 <label htmlFor="corr-old-id" className="block text-slate-600 dark:text-slate-400 mb-1">
-                  Unit_ID Lama *
+                  ID Unit Lama *
                 </label>
                 <input
                   id="corr-old-id"
@@ -1892,7 +1892,7 @@ export const AdminPage: React.FC = () => {
               </div>
               <div>
                 <label htmlFor="corr-new-id" className="block text-slate-600 dark:text-slate-400 mb-1">
-                  Unit_ID Kanonik (Baru) *
+                  ID Unit Resmi (Baru) *
                 </label>
                 <input
                   id="corr-new-id"
@@ -1934,7 +1934,7 @@ export const AdminPage: React.FC = () => {
             <div className="md:hidden divide-y divide-slate-200 dark:divide-[#1E2D45]">
               {idCorrections.length === 0 ? (
                 <div className="px-4 py-8 text-center text-xs text-slate-600 dark:text-slate-400">
-                  {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi Unit_ID.'}
+                  {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi ID Unit.'}
                 </div>
               ) : (
                 idCorrections.map((c) => (
@@ -1965,7 +1965,7 @@ export const AdminPage: React.FC = () => {
                 <thead className="whitespace-nowrap">
                   <tr>
                     <th className="px-3 py-2.5">ID Lama</th>
-                    <th className="px-3 py-2.5">ID Kanonik</th>
+                    <th className="px-3 py-2.5">ID Resmi Baru</th>
                     <th className="px-3 py-2.5">Alasan</th>
                     <th className="px-3 py-2.5">Tanggal</th>
                     <th className="px-3 py-2.5">Disetujui Oleh</th>
@@ -1975,7 +1975,7 @@ export const AdminPage: React.FC = () => {
                   {idCorrections.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-slate-600 dark:text-slate-400">
-                        {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi Unit_ID.'}
+                        {loadingSub ? 'Memuat koreksi ID...' : 'Belum ada catatan koreksi ID Unit.'}
                       </td>
                     </tr>
                   ) : (
@@ -2110,7 +2110,7 @@ export const AdminPage: React.FC = () => {
       >
         <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
           Profil <strong>{deleteUserTarget?.displayName}</strong> (
-          <span className="font-mono">{deleteUserTarget?.email}</span>) akan dihapus dari daftar pengguna BladeTrack. Histori transaksi &amp; audit log lama tetap aman tersimpan.
+          <span className="font-mono">{deleteUserTarget?.email}</span>) akan dihapus dari daftar pengguna BladeTrack. Riwayat transaksi &amp; audit lama tetap aman tersimpan.
         </p>
       </Modal>
     </div>

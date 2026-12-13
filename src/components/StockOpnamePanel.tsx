@@ -249,7 +249,7 @@ export const StockOpnamePanel: React.FC<Props> = ({
           </div>
         </div>
         <div className="rounded-xl border border-red-500/30 bg-red-50/70 dark:bg-red-950/20 p-3">
-          <div className="text-xs text-red-800 dark:text-red-300">Anomali</div>
+          <div className="text-xs text-red-800 dark:text-red-300">Selisih / Tidak Cocok</div>
           <div className="font-mono text-lg font-bold tabular-nums text-red-800 dark:text-red-300">
             {anomalyEntries.length}
           </div>
@@ -264,7 +264,7 @@ export const StockOpnamePanel: React.FC<Props> = ({
         tabs={[
           { id: 'MISSING', label: 'Belum Scan', count: missingUnits.length },
           { id: 'MATCH', label: 'Cocok', count: matchedEntries.length },
-          { id: 'ANOMALY', label: 'Anomali', count: anomalyEntries.length },
+          { id: 'ANOMALY', label: 'Selisih', count: anomalyEntries.length },
         ]}
       />
 
@@ -353,7 +353,7 @@ export const StockOpnamePanel: React.FC<Props> = ({
         {viewTab === 'ANOMALY' &&
           (anomalyEntries.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-600 dark:text-slate-400">
-              Tidak ada anomali terdeteksi.
+              Tidak ada selisih atau temuan yang tidak cocok.
             </div>
           ) : (
             anomalyEntries.map((e) => {

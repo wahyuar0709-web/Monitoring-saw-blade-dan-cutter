@@ -80,8 +80,8 @@ export const OfflineIndicator: React.FC<{ pendingCount?: number }> = ({ pendingC
     >
       <WifiOff className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
       <span>
-        Mode Offline — data cache ditampilkan
-        {pendingCount > 0 ? ` · ${pendingCount} antrean tertunda (PENDING_SYNC)` : ''}
+        Mode Offline — menampilkan data tersimpan
+        {pendingCount > 0 ? ` · ${pendingCount} transaksi menunggu sinkronisasi` : ''}
       </span>
     </div>
   );

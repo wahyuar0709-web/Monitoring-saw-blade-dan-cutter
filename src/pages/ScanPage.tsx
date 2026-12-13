@@ -205,10 +205,10 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           return;
         }
         setUnit(null);
-        setLookupError(`Unit_ID "${cleaned}" tidak terdaftar di database.`);
+        setLookupError(`ID Unit "${cleaned}" tidak terdaftar di sistem.`);
       } else {
         setUnit(null);
-        setLookupError(`Unit_ID "${cleaned}" tidak terdaftar di database.`);
+        setLookupError(`ID Unit "${cleaned}" tidak terdaftar di sistem.`);
       }
     } catch (err) {
       setLookupError(formatUserError(err, 'Gagal membaca unit.'));
@@ -279,7 +279,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
     setOpnameEntries((prev) => [entry, ...prev]);
     setSearchInput('');
     if (!matched) {
-      notify(`Anomali: ${cleaned} tidak terdaftar di database.`, 'warning');
+      notify(`Tidak terdaftar: ${cleaned} belum ada di sistem.`, 'warning');
     } else {
       const statusOk =
         opnameScope === 'BOTH'
@@ -298,7 +298,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         );
       } else {
         notify(
-          `Anomali: ${matched.unitId} berstatus ${matched.currentStatus}${unitRack ? ` · Rak ${unitRack}` : ''}.`,
+          `Selisih status/rak: ${matched.unitId} berstatus ${matched.currentStatus}${unitRack ? ` · Rak ${unitRack}` : ''}.`,
           'warning'
         );
       }
@@ -417,11 +417,11 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
   );
 
   const validateBeforeConfirm = (): string | null => {
-    if (!unit) return 'Pilih atau scan Unit_ID terlebih dahulu.';
+    if (!unit) return 'Pilih atau pindai ID Unit terlebih dahulu.';
     if (!activity || !activeRule) return 'Pilih aktivitas resmi terlebih dahulu.';
     if (activeRule.needMachine && !machineId) return 'Pilih mesin tujuan pemasangan.';
     if (activeRule.needVendor && !vendorId) return 'Pilih vendor pengasahan.';
-    if (activeRule.needOrder && !orderId) return 'Pilih Order_ID pengasahan (buat dulu di menu Kontrol Asah bila belum ada).';
+    if (activeRule.needOrder && !orderId) return 'Pilih ID Order pengasahan (buat dulu di menu Kontrol Asah bila belum ada).';
     if (activity === 'SCRAP / RUSAK' && !remark.trim()) {
       return 'Alasan scrap / nomor berita acara wajib diisi.';
     }
@@ -487,10 +487,10 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           id: draftId,
           unitId: unit.unitId,
           activity,
-          toStatus: 'PENDING_SYNC (status resmi belum berubah)',
+          toStatus: 'Menunggu sinkronisasi (status resmi belum berubah)',
         });
         setConfirmOpen(false);
-        notify(`Disimpan ke antrean offline (${draftId}).`, 'warning');
+        notify(`Disimpan ke Transaksi Tertunda (${draftId}).`, 'warning');
         return;
       }
 
@@ -530,7 +530,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
       setIntentTxId(makeId('TRX'));
       notify(
         res.mode === 'PENDING_APPROVAL'
-          ? `Pengajuan approval SPV dibuat (${res.id}).`
+          ? `Pengajuan persetujuan SPV dibuat (${res.id}).`
           : `Transaksi berhasil (${res.id}) → ${res.toStatus}`,
         'success'
       );
@@ -556,7 +556,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         subtitle={
           scanMode === 'OPNAME'
             ? 'Pindai QR beruntun untuk mencocokkan fisik rak dengan status di sistem.'
-            : 'Cari atau pindai Unit_ID untuk mencatat aktivitas resmi alat potong.'
+            : 'Cari atau pindai ID Unit untuk mencatat aktivitas resmi alat potong.'
         }
         actions={
           <SegmentedTabs
@@ -583,7 +583,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               htmlFor="scan-manual-input"
               className="block font-display text-sm font-bold text-slate-900 dark:text-white"
             >
-              Cari Unit_ID / Ukuran / Ident Nr
+              Cari ID Unit / Ukuran / No. Seri
             </label>
             <form
               onSubmit={(e) => {
@@ -608,7 +608,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder={
                     scanMode === 'OPNAME'
-                      ? 'Scan barcode / ketik Unit_ID lalu Enter...'
+                      ? 'Pindai barcode / ketik ID Unit lalu Enter...'
                       : 'Contoh: 300x3.2 atau AKE-SB-01-001'
                   }
                   className="w-full rounded-xl border border-slate-300 dark:border-[var(--surface-border)] bg-slate-50 dark:bg-[#0B1220] pl-9 pr-8 py-2 font-mono text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-h-10"
@@ -683,7 +683,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                     Kamera QR
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                    {cameraActive ? 'Arahkan kamera ke label QR Unit_ID' : 'Aktifkan untuk pindai langsung'}
+                    {cameraActive ? 'Arahkan kamera ke label QR ID Unit' : 'Aktifkan untuk pindai langsung'}
                   </p>
                 </div>
               </div>
@@ -792,7 +792,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                       ? 'Transaksi resmi tercatat'
                       : lastResult.mode === 'PENDING_APPROVAL'
                       ? 'Menunggu persetujuan Warehouse SPV'
-                      : 'Masuk antrean offline (PENDING_SYNC)'}
+                      : 'Tersimpan di Transaksi Tertunda (menunggu sinkronisasi)'}
                   </div>
                   <div className="mt-1 font-mono text-slate-600 dark:text-slate-300">
                     ID: {lastResult.id} · {lastResult.unitId} · {lastResult.activity} →{' '}
@@ -846,7 +846,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                 Belum ada unit dipilih
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Pindai QR Code atau cari <span className="font-mono">Unit_ID</span> di sebelah kiri
+                Pindai QR Code atau cari <span className="font-mono">ID Unit</span> di sebelah kiri
                 untuk menampilkan detail alat dan menjalankan transaksi.
               </p>
             </div>
@@ -874,21 +874,21 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                     {unit.currentVendorId ? ` · ${unit.currentVendorId}` : ''}
                   </div>
                   <div className="mt-1 text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-                    Regrind {unit.regrindCount}/{spec?.maxRegrind ?? 4} · Rak {spec?.defaultRack || '—'}
+                    Asah {unit.regrindCount}/{spec?.maxRegrind ?? 4} · Rak {spec?.defaultRack || '—'}
                   </div>
                 </div>
               </div>
 
               {unit.regrindCount >= (spec?.maxRegrind ?? 4) && unit.currentStatus !== 'SCRAP' && (
                 <div className="rounded-md border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
-                  Peringatan: Jumlah asah ({unit.regrindCount}) telah mencapai batas{' '}
-                  <strong>Max_Regrind ({spec?.maxRegrind ?? 4})</strong>. Evaluasi kelayakan / scrap.
+                  Peringatan: Jumlah asah ({unit.regrindCount}) telah mencapai{' '}
+                  <strong>Batas Maksimal Asah ({spec?.maxRegrind ?? 4}x)</strong>. Evaluasi kelayakan / afkir.
                 </div>
               )}
 
               {!hasOperatePerm ? (
                 <div className="text-xs text-slate-600 dark:text-slate-400 py-4">
-                  Peran Anda bersifat baca saja (read-only). Tidak dapat mencatat transaksi.
+                  Peran Anda hanya memiliki akses lihat (tidak dapat mencatat transaksi).
                 </div>
               ) : validActivities.length === 0 ? (
                 <div className="text-xs text-red-700 dark:text-red-400 py-4">
@@ -962,7 +962,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                             htmlFor="scan-counter"
                             className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                           >
-                            Counter / Pemakaian (opsional)
+                            Pemakaian / Counter (opsional)
                           </label>
                           <input
                             id="scan-counter"
@@ -1058,7 +1058,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                               htmlFor="scan-order-id"
                               className="text-xs font-medium text-slate-700 dark:text-slate-300"
                             >
-                              Order_ID Pengasahan *
+                              ID Order Pengasahan *
                               {activity === 'KIRIM KE VENDOR ASAH' && vendorId && (
                                 <span className="ml-1 text-blue-700 dark:text-cyan-400">
                                   (khusus {vendorId})
@@ -1121,9 +1121,9 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {(
                               [
-                                { val: 'SIAP PAKAI', label: 'Layak (Regrind +1)' },
-                                { val: 'PERLU CEK', label: 'Perlu Cek QC' },
-                                { val: 'SCRAP', label: 'Rusak / Scrap' },
+                                { val: 'SIAP PAKAI', label: 'Lolos QC → Siap Pakai (+1 Asah)' },
+                                { val: 'PERLU CEK', label: 'Hold QC → Perlu Pemeriksaan' },
+                                { val: 'SCRAP', label: 'Afkir / Reject → Scrap' },
                               ] as const
                             ).map((opt) => (
                               <button
@@ -1165,7 +1165,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           htmlFor="scan-remark"
                           className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                         >
-                          Keterangan / Remark{' '}
+                          Keterangan{' '}
                           {activity === 'SCRAP / RUSAK' || activity === 'KARAT' ? '*' : '(opsional)'}
                         </label>
                         <textarea
@@ -1190,7 +1190,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                         <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                           <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>
-                            Mode Approval SPV aktif — transaksi ini akan masuk antrean persetujuan Warehouse SPV sebelum mengubah stok resmi.
+                            Persetujuan SPV aktif — transaksi ini akan masuk antrean persetujuan Warehouse SPV sebelum mengubah stok resmi.
                           </span>
                         </div>
                       )}
@@ -1200,8 +1200,8 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
                           <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>
                             {settings.enableOfflineQueue
-                              ? 'Sedang offline — transaksi akan disimpan sebagai PENDING_SYNC dan divalidasi saat online.'
-                              : 'Sedang offline — aktifkan fitur antrean offline di Pengaturan untuk menyimpan draft.'}
+                              ? 'Sedang offline — transaksi akan disimpan di Transaksi Tertunda dan disinkronkan saat koneksi kembali.'
+                              : 'Sedang offline — aktifkan fitur transaksi tertunda di Pengaturan untuk menyimpan data offline.'}
                           </span>
                         </div>
                       )}
@@ -1254,7 +1254,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
         closeDisabled={submitting}
         size="md"
         title="Konfirmasi Transaksi"
-        subtitle="Movement Log bersifat append-only (tidak dapat dihapus operator). Pastikan detail benar."
+        subtitle="Catatan keluar-masuk tersimpan permanen (tidak dapat dihapus operator). Pastikan seluruh detail benar."
         footer={
           <>
             <button
@@ -1274,9 +1274,9 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
               {submitting
                 ? 'Memproses...'
                 : !isOnline
-                ? 'Simpan ke Antrean Offline'
+                ? 'Simpan ke Transaksi Tertunda'
                 : willNeedApproval
-                ? 'Ajukan Approval SPV'
+                ? 'Ajukan Persetujuan SPV'
                 : 'Simpan Transaksi'}
             </button>
           </>
@@ -1287,7 +1287,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
           return (
           <dl className="space-y-2.5 text-xs">
             <div className="flex justify-between gap-2">
-              <dt className="text-slate-600 dark:text-slate-400 shrink-0">Unit_ID</dt>
+              <dt className="text-slate-600 dark:text-slate-400 shrink-0">ID Unit</dt>
               <dd className="font-mono font-semibold text-slate-900 dark:text-slate-100 text-right">
                 {unit.unitId}
               </dd>
@@ -1335,7 +1335,7 @@ export const ScanPage: React.FC<Props> = ({ initialUnitId, onNavigate }) => {
             )}
             {orderId && (
               <div className="flex justify-between gap-2">
-                <dt className="text-slate-600 dark:text-slate-400 shrink-0">Order_ID</dt>
+                <dt className="text-slate-600 dark:text-slate-400 shrink-0">ID Order</dt>
                 <dd className="font-mono text-right">{orderId}</dd>
               </div>
             )}

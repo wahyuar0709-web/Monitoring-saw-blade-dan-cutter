@@ -43,7 +43,7 @@ export const MovementLogPage: React.FC = () => {
       setHasMore(pageRes.hasMore);
       if (liveCounts) setTotalServerCount(liveCounts.movementLogs);
     } catch (err) {
-      notify(formatUserError(err, 'Gagal memuat Log Aktivitas.'), 'error');
+      notify(formatUserError(err, 'Gagal memuat Riwayat Transaksi.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -134,8 +134,8 @@ export const MovementLogPage: React.FC = () => {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={`Log Aktivitas (${filtered.length.toLocaleString('id-ID')})`}
-        subtitle={`Histori transaksi terkunci (${logs.length.toLocaleString('id-ID')} dimuat${
+        title={`Riwayat Transaksi (${filtered.length.toLocaleString('id-ID')})`}
+        subtitle={`Catatan keluar-masuk alat yang tersimpan permanen (${logs.length.toLocaleString('id-ID')} dimuat${
           totalServerCount !== null ? ` dari ${totalServerCount.toLocaleString('id-ID')}` : ''
         }).`}
         actions={
@@ -167,8 +167,8 @@ export const MovementLogPage: React.FC = () => {
           className="flex-1 min-w-[200px]"
           value={search}
           onChange={setSearch}
-          placeholder="Cari Unit_ID, Kode, Ukuran, ID_Transaksi, Cycle_ID, Order_ID, PIC..."
-          ariaLabel="Cari Unit_ID, Kode, Spesifikasi, ID_Transaksi, Cycle_ID, Order_ID, atau PIC"
+          placeholder="Cari ID Unit, Kode, Spesifikasi, ID Transaksi, ID Siklus, ID Order, PIC..."
+          ariaLabel="Cari ID Unit, Kode, Spesifikasi, ID Transaksi, ID Siklus, ID Order, atau PIC"
         />
         <select
           aria-label="Filter aktivitas transaksi"
@@ -215,11 +215,11 @@ export const MovementLogPage: React.FC = () => {
       </div>
 
       {loading ? (
-        <LoadingState label="Memuat Log Aktivitas..." />
+        <LoadingState label="Memuat Riwayat Transaksi..." />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={History}
-          title="Belum ada log yang cocok"
+          title="Belum ada riwayat transaksi yang cocok"
           description="Catat aktivitas baru lewat menu Scan QR atau ubah filter tanggal dan pencarian."
         />
       ) : (
@@ -255,7 +255,7 @@ export const MovementLogPage: React.FC = () => {
                   {(l.machineId || l.machineName) && (
                     <span>Mesin: {l.machineId || l.machineName}</span>
                   )}
-                  {l.cycleId && <span>Cycle: {l.cycleId}</span>}
+                  {l.cycleId && <span>Siklus: {l.cycleId}</span>}
                   {l.counter && <span>Ctr: {l.counter}</span>}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-[var(--surface-border)] pt-1.5">
@@ -273,17 +273,17 @@ export const MovementLogPage: React.FC = () => {
                 <tr>
                   <th className="px-3 py-2.5">Tanggal</th>
                   <th className="px-3 py-2.5">Kode Alat</th>
-                  <th className="px-3 py-2.5">Unit_ID</th>
-                  <th className="px-3 py-2.5">ID_Transaksi</th>
+                  <th className="px-3 py-2.5">ID Unit</th>
+                  <th className="px-3 py-2.5">ID Transaksi</th>
                   <th className="px-3 py-2.5">Spesifikasi</th>
                   <th className="px-3 py-2.5">Mesin</th>
                   <th className="px-3 py-2.5">Kode Mesin</th>
-                  <th className="px-3 py-2.5">Activity</th>
+                  <th className="px-3 py-2.5">Aktivitas</th>
                   <th className="px-3 py-2.5 text-right">Qty</th>
-                  <th className="px-3 py-2.5">Cycle_ID</th>
-                  <th className="px-3 py-2.5">Counter</th>
+                  <th className="px-3 py-2.5">ID Siklus</th>
+                  <th className="px-3 py-2.5">Pemakaian</th>
                   <th className="px-3 py-2.5">PIC</th>
-                  <th className="px-3 py-2.5">Remark</th>
+                  <th className="px-3 py-2.5">Keterangan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-[var(--surface-border)]">

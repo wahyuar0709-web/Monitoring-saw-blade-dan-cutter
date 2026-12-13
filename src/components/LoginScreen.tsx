@@ -59,7 +59,7 @@ export const LoginScreen: React.FC = () => {
               BladeTrack
             </div>
             <div className="text-[11px] font-medium text-cyan-300/90">
-              Tool Control Tower
+              Kontrol Alat Potong
             </div>
           </div>
         </div>
@@ -150,14 +150,14 @@ export const LoginScreen: React.FC = () => {
                     Monitoring Saw Blade & Cutter
                   </h1>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Plant RDJ-01 · Warehouse Tool Control
+                    Plant RDJ-01 · Kontrol Gudang Alat Potong
                   </p>
                 </div>
               </div>
 
               <p className="mt-5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                Sistem pelacakan siklus hidup alat potong berbasis <strong>Unit_ID</strong>, pemindaian
-                QR Code, Movement Log append-only, dan kontrol pengasahan vendor.
+                Sistem pelacakan pemakaian alat potong berbasis <strong>ID Unit</strong>, pemindaian
+                label QR, catatan keluar-masuk alat, dan kontrol pengasahan vendor.
               </p>
 
               <div className="mt-6 border-t border-slate-200 dark:border-[var(--surface-border)] pt-6">
@@ -213,7 +213,7 @@ export const LoginScreen: React.FC = () => {
       </main>
 
       <footer className="max-w-5xl w-full mx-auto text-center text-xs text-slate-300">
-        BladeTrack · 10 Aktivitas Resmi · Cloud Firestore
+        BladeTrack · Sistem Kontrol Saw Blade &amp; Cutter
       </footer>
     </div>
   );

@@ -57,7 +57,7 @@ export const QrLabelModal: React.FC<Props> = ({ items, onClose }) => {
       onClose={onClose}
       size="2xl"
       title={`Label QR Code (${items.length} unit)`}
-      subtitle="QR hanya memuat identifier Unit_ID yang aman untuk pemindaian gudang."
+      subtitle="QR hanya memuat kode ID Unit yang aman untuk pemindaian gudang."
       closeLabel="Tutup label QR"
       headerExtra={
         <div className="no-print flex items-center gap-2">

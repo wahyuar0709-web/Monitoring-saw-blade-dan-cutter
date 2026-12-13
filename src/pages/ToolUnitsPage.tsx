@@ -285,7 +285,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
     }
     if (collidingIds.length > 0) {
       notify(
-        `Unit_ID sudah terdaftar: ${collidingIds.slice(0, 3).join(', ')}${collidingIds.length > 3 ? ` (+${collidingIds.length - 3})` : ''}.`,
+        `ID Unit sudah terdaftar: ${collidingIds.slice(0, 3).join(', ')}${collidingIds.length > 3 ? ` (+${collidingIds.length - 3})` : ''}.`,
         'warning'
       );
       return;
@@ -352,8 +352,8 @@ export const ToolUnitsPage: React.FC<Props> = ({
   return (
     <div className="space-y-4">
       <PageHeader
-        title={`Tool Unit (${filtered.length})`}
-        subtitle="Daftar seluruh alat fisik. Status hanya berubah melalui transaksi resmi."
+        title={`Unit Alat (${filtered.length})`}
+        subtitle="Daftar seluruh unit alat fisik. Status hanya berubah melalui transaksi resmi."
         actions={
           <>
             {selectedIds.length > 0 && (
@@ -409,8 +409,8 @@ export const ToolUnitsPage: React.FC<Props> = ({
             setSearch(val);
             setPage(1);
           }}
-          placeholder="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi..."
-          ariaLabel="Cari Unit_ID, Kode Alat, Ident Nr, Mesin, atau Spesifikasi"
+          placeholder="Cari ID Unit, Kode Alat, No. Seri, Mesin, atau Spesifikasi..."
+          ariaLabel="Cari ID Unit, Kode Alat, No. Seri, Mesin, atau Spesifikasi"
         />
         <select
           aria-label="Filter status unit"
@@ -455,7 +455,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
               : 'border-slate-300 dark:border-[var(--surface-border)] bg-white dark:bg-[var(--surface-bg)] text-slate-700 dark:text-slate-300'
           }`}
         >
-          Aging Overdue
+          Lewat Batas Waktu
         </button>
       </div>
 
@@ -463,11 +463,11 @@ export const ToolUnitsPage: React.FC<Props> = ({
       <div className="md:hidden space-y-2.5">
         {loadingData && toolUnits.length === 0 ? (
           <div className="exec-card bg-white dark:bg-[#111B2E] p-8 text-center text-xs text-slate-600 dark:text-slate-400">
-            Memuat daftar Tool Unit...
+            Memuat daftar Unit Alat...
           </div>
         ) : pageRows.length === 0 ? (
           <div className="exec-card bg-white dark:bg-[#111B2E] p-8 text-center text-xs text-slate-600 dark:text-slate-400">
-            Tidak ada Tool Unit yang cocok dengan filter.
+            Tidak ada Unit Alat yang cocok dengan filter.
           </div>
         ) : (
           pageRows.map((u) => {
@@ -516,7 +516,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                     Asah: {u.regrindCount}/{maxR}
                   </span>
                   <span className={isOverdue ? 'text-amber-800 dark:text-amber-300 font-semibold' : ''}>
-                    Aging: {days !== null ? `${days} hari` : '—'}
+                    Lama Status: {days !== null ? `${days} hari` : '—'}
                   </span>
                 </div>
                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 dark:border-[#1E2D45] pt-2">
@@ -568,13 +568,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
                     className="accent-blue-600 h-4 w-4"
                   />
                 </th>
-                <th className="px-3 py-2.5">Unit_ID</th>
+                <th className="px-3 py-2.5">ID Unit</th>
                 <th className="px-3 py-2.5">Kode / Kategori</th>
                 <th className="px-3 py-2.5">Spesifikasi</th>
                 <th className="px-3 py-2.5">Status</th>
                 <th className="px-3 py-2.5">Lokasi / Mesin</th>
                 <th className="px-3 py-2.5 text-right">Asah</th>
-                <th className="px-3 py-2.5 text-right">Aging</th>
+                <th className="px-3 py-2.5 text-right">Lama Status</th>
                 <th className="px-3 py-2.5 text-right">Aksi</th>
               </tr>
             </thead>
@@ -582,13 +582,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
               {loadingData && toolUnits.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-4 py-10 text-center text-slate-600 dark:text-slate-400">
-                    Memuat daftar Tool Unit...
+                    Memuat daftar Unit Alat...
                   </td>
                 </tr>
               ) : pageRows.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-4 py-10 text-center text-slate-600 dark:text-slate-400">
-                    Tidak ada Tool Unit yang cocok dengan filter.
+                    Tidak ada Unit Alat yang cocok dengan filter.
                   </td>
                 </tr>
               ) : (
@@ -753,13 +753,13 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 );
               })()}
               <div>
-                <dt className="text-slate-600 dark:text-slate-400">Regrind / Life</dt>
+                <dt className="text-slate-600 dark:text-slate-400">Jumlah Asah / Masa Pakai</dt>
                 <dd className="font-mono mt-0.5 tabular-nums">
-                  {detailUnit.regrindCount}/{toolTypeMap[detailUnit.toolCode]?.maxRegrind ?? 4} (Life #{detailUnit.lifeNo})
+                  {detailUnit.regrindCount}/{toolTypeMap[detailUnit.toolCode]?.maxRegrind ?? 4} (Siklus #{detailUnit.lifeNo})
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-600 dark:text-slate-400">Ident Nr / Rak</dt>
+                <dt className="text-slate-600 dark:text-slate-400">No. Seri / Rak</dt>
                 <dd className="font-mono mt-0.5">
                   {detailUnit.identNr || '—'} · Rak {detailUnit.storageArea || toolTypeMap[detailUnit.toolCode]?.defaultRack || '—'}
                 </dd>
@@ -772,7 +772,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
               </div>
               {detailUnit.currentCycleId && (
                 <div className="col-span-2">
-                  <dt className="text-slate-600 dark:text-slate-400">Cycle_ID Aktif</dt>
+                  <dt className="text-slate-600 dark:text-slate-400">ID Siklus Aktif</dt>
                   <dd className="font-mono mt-0.5 text-blue-700 dark:text-cyan-400 font-semibold">{detailUnit.currentCycleId}</dd>
                 </div>
               )}
@@ -792,7 +792,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                 className="rounded-xl border border-blue-500/30 dark:border-cyan-500/30 bg-slate-50 dark:bg-[#0B1120] p-4 space-y-3 text-xs"
               >
                 <div className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Edit Metadata Minor (tanpa ubah status/log)
+                  Edit Informasi Unit (tidak mengubah status/riwayat)
                 </div>
                 <div>
                   <label htmlFor="tu-meta-ident" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
@@ -881,10 +881,10 @@ export const ToolUnitsPage: React.FC<Props> = ({
 
             <div>
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
-                Histori Movement Log (Sejak Cutover)
+                Riwayat Transaksi Unit
               </h3>
               {loadingLogs ? (
-                <p className="text-xs text-slate-600 dark:text-slate-400">Memuat histori...</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Memuat riwayat...</p>
               ) : detailLogs.length === 0 ? (
                 <p className="text-xs text-slate-600 dark:text-slate-400">
                   Belum ada transaksi baru sejak saldo awal ({detailUnit.openingDate || settings.cutoverDate}).
@@ -964,7 +964,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
             </div>
             <div className="sm:col-span-4">
               <label htmlFor="tu-reg-unitid" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-                {newQty > 1 ? 'Unit_ID Awal *' : 'Unit_ID Unik *'}
+                {newQty > 1 ? 'ID Unit Awal *' : 'ID Unit Unik *'}
               </label>
               <input
                 id="tu-reg-unitid"
@@ -1002,7 +1002,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
               </div>
               {collidingIds.length > 0 && (
                 <div className="text-red-700 dark:text-red-400 mt-0.5 font-semibold">
-                  Bentrok dengan ID existing: {collidingIds.slice(0, 4).join(', ')}
+                  Bentrok dengan ID terdaftar: {collidingIds.slice(0, 4).join(', ')}
                   {collidingIds.length > 4 ? ` (+${collidingIds.length - 4})` : ''}
                 </div>
               )}
@@ -1011,7 +1011,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
 
           {batchPreviewIds.length === 1 && collidingIds.length > 0 && (
             <div role="alert" className="text-xs text-red-700 dark:text-red-400 font-medium">
-              Unit_ID {collidingIds[0]} sudah terdaftar. Gunakan ID lain.
+              ID Unit {collidingIds[0]} sudah terdaftar. Gunakan ID lain.
             </div>
           )}
 
@@ -1019,7 +1019,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
             <ToolSpecSummaryBox
               toolType={toolTypeMap[newToolCode]}
               toolCode={newToolCode}
-              extraNote={`Nama: ${toolTypeMap[newToolCode].toolName || '—'} · Max Regrind ${toolTypeMap[newToolCode].maxRegrind} · Rak ${toolTypeMap[newToolCode].defaultRack || '—'}`}
+              extraNote={`Nama: ${toolTypeMap[newToolCode].toolName || '—'} · Batas Asah ${toolTypeMap[newToolCode].maxRegrind}x · Rak ${toolTypeMap[newToolCode].defaultRack || '—'}`}
             />
           )}
 
@@ -1088,7 +1088,7 @@ export const ToolUnitsPage: React.FC<Props> = ({
                   onChange={() => setSpecMatches(false)}
                   className="accent-orange-500 h-4 w-4"
                 />
-                <span>Tidak Sesuai (Mismatch) &rarr; <strong>PERLU CEK</strong></span>
+                <span>Tidak Sesuai Spek &rarr; <strong>PERLU CEK</strong></span>
               </label>
             </div>
             {!specMatches && (
